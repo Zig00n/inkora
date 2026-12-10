@@ -1,4 +1,4 @@
-// Veröffentlicht Windows + macOS als ein GitHub-Release. Schlägt der Mac-Build fehl, wird nichts veröffentlicht.
+// Veröffentlicht Windows sofort und ergänzt die Mac-App im selben GitHub-Release, sobald GitHub sie gebaut hat (ca. 15 Min.).
 // Voraussetzung: gh angemeldet, signierter Windows-Build, alles committet, Schlüssel in ~/.inkora-keys/updater.key
 // Aufruf:  node scripts/release.mjs "Was ist neu"
 import fs from 'node:fs';
@@ -19,11 +19,20 @@ const exe = path.join(nsis, `Inkora_${version}_x64-setup.exe`);
 for (const f of [exe, exe + '.sig']) if (!fs.existsSync(f)) throw new Error('Fehlt: ' + f);
 if (run('git', 'status', '--porcelain')) throw new Error('Bitte zuerst alles committen.');
 
-// 1. Tag hochladen → GitHub baut die Mac-App
+const entry = (f) => ({ signature: fs.readFileSync(f + '.sig', 'utf8').trim(), url: `https://github.com/${repo}/releases/download/${tag}/${path.basename(f)}` });
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkora-release-'));
+const latest = path.join(dir, 'latest.json');
+const info = { version, notes, pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe) } };
+const writeLatest = () => fs.writeFileSync(latest, JSON.stringify(info, null, 2));
+
+// 1. Tag hochladen → GitHub baut die Mac-App. Windows gleich veröffentlichen.
 if (!run('git', 'tag', '--list', tag)) run('git', 'tag', tag);
 const sha = run('git', 'rev-parse', 'HEAD');
 if (run('git', 'rev-parse', tag) !== sha) throw new Error(`${tag} zeigt auf einen anderen Stand`);
 show('git', 'push', 'origin', 'main', tag);
+writeLatest();
+show('gh', 'release', 'create', tag, exe, exe + '.sig', latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
+console.log('Windows ist online.');
 let id = '';
 for (let i = 0; i < 30 && !id; i++) {
   await sleep(4000);
@@ -34,17 +43,15 @@ console.log('Mac-Build läuft:', `https://github.com/${repo}/actions/runs/${id}`
 execFileSync('gh', ['run', 'watch', id, '--repo', repo, '--exit-status', '--interval', '20'], { stdio: 'ignore' });
 
 // 2. Mac-App holen und hier signieren (der Schlüssel verlässt den PC nicht)
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkora-release-'));
 show('gh', 'run', 'download', id, '--repo', repo, '--name', 'macos', '--dir', dir);
 const macTar = path.join(dir, `Inkora_${version}_universal.app.tar.gz`), dmg = path.join(dir, `Inkora_${version}_universal.dmg`);
 fs.renameSync(path.join(dir, 'Inkora.app.tar.gz'), macTar);
 fs.renameSync(path.join(dir, 'Inkora.dmg'), dmg);
 execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'sign', '-f', path.join(os.homedir(), '.inkora-keys', 'updater.key'), '-p', '', macTar], { stdio: 'ignore' });
 
-// 3. Update-Info + Release
-const entry = (f) => ({ signature: fs.readFileSync(f + '.sig', 'utf8').trim(), url: `https://github.com/${repo}/releases/download/${tag}/${path.basename(f)}` });
-const mac = entry(macTar);
-const latest = path.join(dir, 'latest.json');
-fs.writeFileSync(latest, JSON.stringify({ version, notes, pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe), 'darwin-aarch64': mac, 'darwin-x86_64': mac } }, null, 2));
-show('gh', 'release', 'create', tag, exe, exe + '.sig', dmg, macTar, macTar + '.sig', latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
-console.log('Veröffentlicht. Dateien:', dir);
+// 3. Mac-App ins Release, Update-Info ergänzen
+info.platforms['darwin-aarch64'] = info.platforms['darwin-x86_64'] = entry(macTar);
+writeLatest();
+show('gh', 'release', 'upload', tag, dmg, macTar, macTar + '.sig', '--repo', repo);
+show('gh', 'release', 'upload', tag, latest, '--clobber', '--repo', repo);
+console.log('Mac ist online. Dateien:', dir);

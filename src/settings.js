@@ -310,13 +310,13 @@ export function openSettings(app, start = 'Design') {
           dl.disabled = true;
           await UP.downloadUpdate(upd, (p) => setStatus('Lade Update herunter … ' + Math.round(p * 100) + ' %'));
           loaded = true;
-          setStatus('Update ' + upd.version + ' heruntergeladen', 'Beim Installieren startet Inkora neu – vorher speichern!');
+          setStatus('Update ' + upd.version + ' heruntergeladen', 'Beim Installieren startet Inkora neu. Ungespeicherte Dokumente gehen dabei nicht verloren.');
           inst.disabled = false;
         } catch (err) { setStatus('Download fehlgeschlagen', String(err)); dl.disabled = false; }
       } }, 'Update herunterladen');
       const inst = h('button.btn.primary', { disabled: true, onclick: async () => {
         if (!loaded) return;
-        if (app.docs.some((d) => d.dirty)) return setStatus('Bitte zuerst alle Dokumente speichern');
+        if (!(await UP.prepareInstall(app))) return;
         try { setStatus('Installiere …'); await UP.installUpdate(upd); } catch (err) { setStatus('Installation fehlgeschlagen', String(err)); }
       } }, 'Installieren & neu starten');
       const chk = h('button.btn', { onclick: async () => {

@@ -245,6 +245,16 @@ export async function saveAttachment(at) {
 
 /* ---------- Automatisch wiederherstellen ---------- */
 const REC = 'recovery';
+/** Vor einem Neustart alle ungespeicherten Dokumente sichern. false = mindestens eines ließ sich nicht sichern */
+export async function saveRecoveryNow(app) {
+  const store = (await idbGet(REC)) || {};
+  try {
+    for (const d of app.docs) if (d.dirty) store[d.id] = { name: d.name, path: d.path, t: Date.now(), bytes: await buildPdf(d, { overlay: false }), restart: true };
+    await idbSet(REC, store);
+    return true;
+  } catch (e) { console.warn('Sichern vor dem Neustart', e); return false; }
+}
+
 export function startRecovery(app) {
   const tick = async () => {
     clearTimeout(app.recT);
@@ -276,7 +286,7 @@ export async function offerRecovery(app) {
   const items = Object.values(store || {});
   if (!items.length) return;
   const list = h('ul', {}, items.map((it) => h('li', {}, `${it.name} – ${new Date(it.t).toLocaleString('de-DE')}`)));
-  const r = await modal('Ungespeicherte Änderungen gefunden', h('div', {}, h('p', {}, 'Inkora wurde nicht ordnungsgemäß beendet. Diese Dokumente können wiederhergestellt werden:'), list), [
+  const r = await modal('Ungespeicherte Änderungen gefunden', h('div', {}, h('p', {}, items.every((it) => it.restart) ? 'Vor dem Update waren diese Dokumente nicht gespeichert:' : 'Inkora wurde nicht ordnungsgemäß beendet. Diese Dokumente können wiederhergestellt werden:'), list), [
     { label: 'Verwerfen', value: false, danger: true }, { label: 'Wiederherstellen', value: true, primary: true },
   ]);
   await idbSet(REC, {});

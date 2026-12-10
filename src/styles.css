@@ -141,7 +141,7 @@ input.mini[type="number"] { width: 58px; }
 .viewer.panning, .viewer.panning .page { cursor: grabbing; }
 .viewer.tool-draw .page { cursor: crosshair; touch-action: none; }
 /* touch-action gilt auch für den Stift: Würde der Browser hier scrollen, bräche er jeden Strich ab. Finger scrollen daher in input.js. */
-.viewer.pen-only { touch-action: none; }
+.viewer.pen-only, .viewer.pen-near { touch-action: none; }
 .viewer.tool-text .page { cursor: text; }
 .viewer.tool-laser .page { cursor: none; touch-action: none; }
 
