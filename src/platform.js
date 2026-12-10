@@ -1,0 +1,143 @@
+// Abstraktion Desktop (Tauri) vs. Browser (nur zum Testen in der Entwicklung).
+import { invoke } from '@tauri-apps/api/core';
+
+export const isTauri = !!window.__TAURI_INTERNALS__;
+
+const baseName = (p) => p.split(/[\\/]/).pop();
+
+function pickViaInput(accept, multiple) {
+  return new Promise((resolve) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = accept;
+    inp.multiple = multiple;
+    inp.onchange = () => resolve([...inp.files]);
+    inp.oncancel = () => resolve([]);
+    inp.click();
+  });
+}
+
+/** Lässt eine Textdatei (z. B. JSON) wählen und liefert ihren Inhalt oder null */
+export async function pickTextFile(accept = '.json,application/json') {
+  const [f] = await pickViaInput(accept, false);
+  return f ? f.text() : null;
+}
+
+/** Speichert Text über den Speichern-Dialog (Browser: Download). false = abgebrochen */
+export async function saveTextAs(defaultName, text, ext = 'json', label = 'Inkora-Einstellungen') {
+  const path = await pickSavePath(defaultName, ext, label);
+  if (!path) return false;
+  await saveBytes(path, new TextEncoder().encode(text));
+  return true;
+}
+
+/** Öffnet PDF-Dateien. Liefert [{name, path, bytes}] */
+export async function pickPdfs() {
+  if (isTauri) {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    let sel = await open({ multiple: true, filters: [{ name: 'PDF-Dokumente', extensions: ['pdf'] }] });
+    if (!sel) return [];
+    if (!Array.isArray(sel)) sel = [sel];
+    return Promise.all(sel.map(async (path) => ({ name: baseName(path), path, bytes: await readFile(path) })));
+  }
+  const files = await pickViaInput('application/pdf', true);
+  return Promise.all(files.map(async (f) => ({ name: f.name, path: null, bytes: new Uint8Array(await f.arrayBuffer()) })));
+}
+
+export async function pickImageDataUrl() {
+  const [f] = await pickViaInput('image/*', false);
+  if (!f) return null;
+  return new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.readAsDataURL(f);
+  });
+}
+
+export async function readFile(path) {
+  const buf = await invoke('read_file', { path });
+  return new Uint8Array(buf);
+}
+
+export async function writeFile(path, bytes) {
+  await invoke('write_file', bytes, { headers: { 'x-path': encodeURIComponent(path) } });
+}
+
+/** Fragt Speicherort ab. Browser: null (dann wird heruntergeladen). */
+export async function pickSavePath(defaultName, ext = 'pdf', label = 'PDF-Dokument') {
+  if (!isTauri) return 'download:' + defaultName;
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  return save({ defaultPath: defaultName, filters: [{ name: label, extensions: [ext] }] });
+}
+
+export async function saveBytes(path, bytes) {
+  if (path.startsWith('download:')) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: /\.pdf$/i.test(path) ? 'application/pdf' : 'application/octet-stream' }));
+    a.download = path.slice(9);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return;
+  }
+  await writeFile(path, bytes);
+}
+
+export async function startupFiles() {
+  if (!isTauri) return [];
+  try {
+    const paths = await invoke('startup_files');
+    return Promise.all(paths.map(async (path) => ({ name: baseName(path), path, bytes: await readFile(path) })));
+  } catch {
+    return [];
+  }
+}
+
+/** Dateien, die ein zweiter Programmstart weiterreicht (Modus „als Tab öffnen“) */
+export async function onOpenFiles(cb) {
+  if (!isTauri) return;
+  const { listen } = await import('@tauri-apps/api/event');
+  await listen('open-files', async (e) => {
+    for (const path of e.payload || []) {
+      try { cb({ name: baseName(path), path, bytes: await readFile(path) }); } catch { /* Datei nicht lesbar */ }
+    }
+  });
+}
+
+export async function setOpenMode(mode) {
+  if (isTauri) await invoke('set_open_mode', { mode }).catch(() => {});
+}
+
+export async function setFullscreen(on) {
+  if (isTauri) {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    await getCurrentWindow().setFullscreen(on);
+  } else if (on) {
+    await document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (document.fullscreenElement) {
+    await document.exitFullscreen().catch(() => {});
+  }
+}
+
+export async function setWindowTitle(t) {
+  document.title = t;
+  if (isTauri) {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    getCurrentWindow().setTitle(t).catch(() => {});
+  }
+}
+
+/** Ruft cb() vor dem Schließen; gibt cb false zurück, bleibt das Fenster offen. */
+export async function onCloseRequested(cb) {
+  if (isTauri) {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    getCurrentWindow().onCloseRequested(async (e) => {
+      if (!(await cb())) e.preventDefault();
+    });
+  } else {
+    window.addEventListener('beforeunload', (e) => {
+      if (window.__inkoraHasDirty?.()) e.preventDefault();
+    });
+  }
+}
+
+export { baseName };

@@ -1,0 +1,196 @@
+// Seitenverwaltung: einfügen, löschen, drehen, verschieben, duplizieren.
+import { uid, menu, toast, h } from './util.js';
+import * as platform from './platform.js';
+import { buildPdf } from './export.js';
+import { Doc, PAPER, PAGE_SIZES } from './doc.js';
+
+const MM = 72 / 25.4;
+/** Größe neuer leerer Seiten laut Einstellung; null = wie die benachbarte Seite */
+export function newPageSize(s) {
+  const k = s.newPageSize || 'match';
+  if (k === 'match') return null;
+  if (k === 'custom') return [Math.max(20, +s.newPageW || 210) * MM, Math.max(20, +s.newPageH || 297) * MM];
+  const [w, h] = PAPER[k.slice(0, -1)] || PAPER.A4;
+  return k.endsWith('L') ? [h, w] : [w, h];
+}
+import { rotateAnnot90, PATTERNS } from './draw.js';
+
+export class Pages {
+  constructor(app) { this.app = app; }
+  get doc() { return this.app.doc; }
+  done(scrollTo) {
+    this.app.afterPagesChanged();
+    if (scrollTo != null) this.app.viewer.scrollToPage(scrollTo);
+  }
+
+  rotate(indices, deg = 90) {
+    const doc = this.doc;
+    if (!doc) return;
+    doc.checkpoint();
+    for (const i of indices) {
+      const p = doc.pages[i];
+      for (let k = 0; k < deg / 90; k++) {
+        const { h } = doc.pageSize(p);
+        for (const a of p.annots) rotateAnnot90(a, h);
+        p.rot = (p.rot + 90) % 360;
+      }
+    }
+    this.done();
+  }
+
+  insertBlank(at, pattern = this.app.settings.defaultPattern) {
+    const doc = this.doc;
+    if (!doc) return;
+    const ref = doc.pages[Math.min(at, doc.pages.length - 1)] || doc.pages[at - 1];
+    let w = 595.28, hh = 841.89;
+    const fixed = newPageSize(this.app.settings);
+    if (fixed) [w, hh] = fixed;
+    else if (ref) {
+      const s = doc.pageSize(ref);
+      w = s.w; hh = s.h;
+    }
+    // „Wie vorherige Seite“: Muster der Seite davor übernehmen (PDF-Seite → leer)
+    if (pattern === 'same') pattern = doc.pages[at - 1]?.pattern || doc.pages[at]?.pattern || 'blank';
+    doc.checkpoint();
+    doc.pages.splice(at, 0, Doc.blankPage(pattern, w, hh));
+    this.done(at);
+  }
+
+  duplicate(i) {
+    const doc = this.doc;
+    doc.checkpoint();
+    const copy = structuredClone(doc.pages[i]);
+    copy.id = uid();
+    copy.annots.forEach((a) => (a.id = uid()));
+    doc.pages.splice(i + 1, 0, copy);
+    this.done(i + 1);
+  }
+
+  remove(indices) {
+    const doc = this.doc;
+    if (!doc) return;
+    if (indices.length >= doc.pages.length) {
+      toast('Die letzte Seite kann nicht gelöscht werden.', true);
+      return;
+    }
+    doc.checkpoint();
+    const del = new Set(indices.map((i) => doc.pages[i].id));
+    doc.pages = doc.pages.filter((p) => !del.has(p.id));
+    this.done();
+    toast(`${indices.length === 1 ? 'Seite' : indices.length + ' Seiten'} gelöscht – Strg+Z macht es rückgängig`);
+  }
+
+  /** to = Einfügeposition (vor dem Entfernen gezählt) */
+  move(from, to) {
+    const doc = this.doc;
+    if (to === from || to === from + 1 || to < 0 || to > doc.pages.length) return;
+    doc.checkpoint();
+    const [p] = doc.pages.splice(from, 1);
+    const dest = to > from ? to - 1 : to;
+    doc.pages.splice(dest, 0, p);
+    this.done(dest);
+  }
+
+  clearAnnots(i) {
+    const doc = this.doc;
+    if (!doc.pages[i].annots.length) return;
+    doc.checkpoint();
+    doc.pages[i].annots = [];
+    this.done();
+  }
+
+  changePattern(i) {
+    const doc = this.doc;
+    const r = document.querySelector('.thumb.current')?.getBoundingClientRect() || { left: 200, top: 200 };
+    menu(r.left + 40, r.top + 40, Object.entries(PATTERNS).map(([k, label]) => ({
+      label,
+      onclick: () => {
+        doc.checkpoint();
+        doc.pages[i].pattern = k;
+        this.done();
+      },
+    })));
+  }
+
+  /** Seiten anderer PDFs an Position at einfügen (at = Länge → anhängen) */
+  async insertPdf(at) {
+    const doc = this.doc;
+    if (!doc) return;
+    const files = await platform.pickPdfs();
+    if (!files.length) return;
+    let pos = at;
+    doc.checkpoint();
+    for (const f of files) {
+      try {
+        const pages = await doc.addPdf(f.bytes);
+        doc.pages.splice(pos, 0, ...pages);
+        pos += pages.length;
+      } catch (e) {
+        toast(`„${f.name}“ konnte nicht eingefügt werden: ${e.message || e}`, true, 5000);
+      }
+    }
+    this.done(at);
+    toast(`${pos - at} Seite(n) eingefügt`);
+  }
+
+  /** Seiten als neue PDF speichern */
+  async extract(indices) {
+    const doc = this.doc;
+    if (!doc || !indices.length) return;
+    const sub = Object.create(Object.getPrototypeOf(doc));
+    Object.assign(sub, doc, { pages: indices.map((i) => doc.pages[i]), attachments: [], bookmarks: [] });
+    const name = doc.name.replace(/\.pdf$/i, '') + ` (Seite ${indices.map((i) => i + 1).join(', ')}).pdf`;
+    const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name);
+    if (!path) return;
+    await platform.saveBytes(path, await buildPdf(sub, { scale: this.app.settings.exportScale }));
+    toast('Seiten extrahiert ✓');
+  }
+
+  copyPages(indices) {
+    this.app.pageClipboard = { doc: this.doc, pages: structuredClone(indices.map((i) => this.doc.pages[i])) };
+    toast(`${indices.length} Seite(n) kopiert`);
+  }
+
+  async pastePages(at) {
+    const cb = this.app.pageClipboard;
+    const doc = this.doc;
+    if (!cb || !doc) return;
+    const pages = structuredClone(cb.pages);
+    if (cb.doc !== doc) {
+      // PDF-Quellen der anderen Datei mitnehmen
+      for (const p of pages) {
+        if (p.kind !== 'pdf') continue;
+        const s = p.src || 'main';
+        const key = cb.doc.id + ':' + s;
+        if (!doc.sources.has(key)) doc.sources.set(key, (await Doc.loadSource(cb.doc.sources.get(s).bytes, key)).src);
+        p.src = key;
+      }
+      Object.assign(doc.assets, cb.doc.assets);
+    }
+    doc.checkpoint();
+    for (const p of pages) { p.id = uid(); p.annots.forEach((a) => (a.id = uid())); }
+    doc.pages.splice(at, 0, ...pages);
+    this.done(at);
+  }
+
+  newPageMenu(x, y, at) {
+    const s = this.app.settings;
+    const def = s.defaultPattern;
+    // Seitengröße direkt im Menü wählen (gilt für alle Einträge darunter)
+    const num = (key, fb) => h('input.mini', { type: 'number', min: 20, max: 2000, value: s[key] || fb, style: { width: '58px' }, onchange: (e) => { s[key] = +e.target.value || fb; this.app.saveSettings(); }, onkeydown: (e) => e.stopPropagation() });
+    const custom = h('div.menu-row', { hidden: s.newPageSize !== 'custom' }, 'B', num('newPageW', 210), '× H', num('newPageH', 297), 'mm');
+    const sizeRow = h('div.menu-row', {}, 'Größe:', h('select.mini', { onchange: (e) => { s.newPageSize = e.target.value; this.app.saveSettings(); custom.hidden = s.newPageSize !== 'custom'; } },
+      Object.entries(PAGE_SIZES).map(([v, t]) => h('option', { value: v, selected: (s.newPageSize || 'match') === v }, t))));
+    menu(x, y, [
+      sizeRow, custom, '-',
+      { label: 'Neue Seite (Standard: ' + (def === 'same' ? 'wie vorherige' : PATTERNS[def] || def) + ')', icon: 'FilePlus', onclick: () => this.insertBlank(at) },
+      { label: 'Leere Seite am Ende anhängen', icon: 'FilePlus2', onclick: () => this.insertBlank(this.doc.pages.length) },
+      '-',
+      ...Object.entries(PATTERNS).map(([k, label]) => ({ label: 'Neue Seite: ' + label, icon: 'FilePlus', onclick: () => this.insertBlank(at, k) })),
+      '-',
+      { label: 'PDF-Datei hier einfügen…', icon: 'FileInput', onclick: () => this.insertPdf(at) },
+      { label: 'PDF-Datei am Ende anhängen…', icon: 'FileStack', onclick: () => this.insertPdf(this.doc.pages.length) },
+      { label: 'Kopierte Seiten einfügen', icon: 'ClipboardPaste', disabled: !this.app.pageClipboard, onclick: () => this.pastePages(at) },
+    ]);
+  }
+}

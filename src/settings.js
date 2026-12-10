@@ -1,0 +1,477 @@
+// Personalisierung: Designs, Farben, Hintergrundbild, Größen, Verhalten.
+import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText } from './util.js';
+import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs } from './platform.js';
+import * as UP from './update.js';
+import { PAGE_SIZES } from './doc.js';
+
+export const THEMES = {
+  hell: { name: 'Hell', accent: '#7c5cff', barBg: '#ffffff', barFg: '#1f2330', sideBg: '#f6f7fb', workBg: '#e9ebf1', panelBg: '#ffffff' },
+  dunkel: { name: 'Dunkel', accent: '#9d86ff', barBg: '#1d1f27', barFg: '#e7e9f0', sideBg: '#191b22', workBg: '#2a2d37', panelBg: '#262934' },
+  ozean: { name: 'Ozean', accent: '#0ea5e9', barBg: '#f0f9ff', barFg: '#0c2a3d', sideBg: '#e6f4fb', workBg: '#cfe6f2', panelBg: '#ffffff' },
+  sakura: { name: 'Sakura', accent: '#e64980', barBg: '#fff5f8', barFg: '#3b1d2a', sideBg: '#fdebf1', workBg: '#f6dbe5', panelBg: '#ffffff' },
+  wald: { name: 'Wald', accent: '#2f9e44', barBg: '#f4faf3', barFg: '#1b2e1f', sideBg: '#e8f3e6', workBg: '#d5e6d2', panelBg: '#ffffff' },
+  mitternacht: { name: 'Mitternacht', accent: '#4dabf7', barBg: '#0f172a', barFg: '#e2e8f0', sideBg: '#0b1222', workBg: '#1e293b', panelBg: '#172036' },
+  sonne: { name: 'Sonnenuntergang', accent: '#f76707', barBg: '#fff8f0', barFg: '#3a2414', sideBg: '#fff0e0', workBg: '#f3dcc6', panelBg: '#ffffff' },
+  kontrast: { name: 'Hoher Kontrast', accent: '#ffd400', barBg: '#000000', barFg: '#ffffff', sideBg: '#000000', workBg: '#202020', panelBg: '#111111' },
+};
+
+export const DEFAULTS = {
+  theme: 'hell',
+  ...THEMES.hell,
+  barOpacity: 0.92,
+  glassBlur: 0,
+  bgImage: false,
+  bgOpacity: 0.6,
+  bgBlur: 0,
+  bgFit: 'cover',
+  iconSize: 20,
+  uiFont: 13,
+  radius: 8,
+  pageGap: 18,
+  pageShadow: true,
+  showLabels: false,
+  uiFontFamily: 'Segoe UI Variable',
+  penOnly: false,
+  pressure: true,
+  spellcheck: true,
+  spellLang: 'de',
+  textFont: 'Calibri',
+  textSize: 14,
+  textWidth: 320,
+  textAutoGrow: true, // Textfeld wächst bis zum Seitenrand
+  exportScale: 3,
+  defaultPattern: 'lined',
+  newPageSize: 'match', // match | A4P | A4L | … | custom
+  newPageW: 210, // mm
+  newPageH: 297,
+  gesturePinch: true,
+  gestureStrike: true,
+  backup: false,
+  recovery: true,
+  recoveryMinutes: 3,
+  guideSpacing: 10, // mm
+  guideColor: '#4dabf7',
+  layout: 'single', // single | two | cover
+  favorites: [],
+  // Werkzeugleiste & Oberfläche
+  toolbarAlign: 'left', // left | center | right
+  autostart: false, // mit Windows starten
+  autoUpdate: true, // automatisch nach Updates suchen
+  exportBg: true, // Hintergrundbild beim Export mitnehmen
+  updateInterval: 7, // Tage zwischen zwei Prüfungen; 0 = bei jedem Start
+  lastUpdateCheck: 0,
+  openMode: 'tabs', // tabs | windows: PDF aus dem Explorer öffnen
+  toolbarLayout: null, // {top:[…], sub:[…]} eigene Anordnung der Symbole
+  hiddenTools: [],
+  tooltips: 'full', // full | short | off
+  sidebarSide: 'left',
+  scrollbarLeft: false,
+  followSystem: false,
+  guidesOnStart: false,
+  // Stift (OneNote: Freihand glätten, Freihand-zu-Form, automatisch umschalten)
+  inkSmoothing: 30,
+  inkToShape: 'hold', // hold | always | off
+  mouseSelects: false,
+  penEraserEnd: 'eraser', // Stift umgedreht
+  penBarrel: 'context', // Seitentaste
+  // Text (OneNote: Standardschriftfarbe, AutoKorrektur, Listen, Mathe)
+  textColor: '#000000',
+  autoCorrect: true,
+  acReplace: true,
+  acTwoCaps: true,
+  acCapSentence: true,
+  acWeekdays: true,
+  autoLists: true,
+  autoMath: true,
+  // Speichern (OneNote speichert automatisch)
+  autosave: false,
+  autosaveSeconds: 30,
+  palette: ['#111111', '#d32f2f', '#1971c2', '#2f9e44', '#f08c00', '#7048e8', '#e64980', '#ffffff'],
+  hlPalette: ['#fff176', '#a5f3a1', '#9ad7ff', '#ffb3d9', '#ffcc80'],
+  stamps: [
+    { text: '✔', color: '#2f9e44' }, { text: '✘', color: '#d32f2f' }, { text: '★', color: '#f08c00' }, { text: '?', color: '#1971c2' },
+    { text: 'Wichtig', color: '#d32f2f' }, { text: 'Erledigt', color: '#2f9e44' }, { text: 'Geprüft', color: '#1971c2' }, { text: 'Entwurf', color: '#868e96' },
+  ],
+};
+
+const KEY = 'inkora.settings.v1';
+
+export function loadSettings() {
+  try {
+    return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  } catch {
+    return structuredClone(DEFAULTS);
+  }
+}
+export function storeSettings(s) {
+  localStorage.setItem(KEY, JSON.stringify(s));
+}
+
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+function isDark(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 140;
+}
+
+let bgUrl = null;
+let sysListener = false;
+const sysDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+export async function applySettings(s0) {
+  // „Wie Windows“: hell/dunkel automatisch, eigene Größen & Bild bleiben erhalten
+  const s = s0.followSystem ? { ...s0, ...THEMES[sysDark() ? 'dunkel' : 'hell'] } : s0;
+  if (s0.followSystem && !sysListener) {
+    sysListener = true;
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => s0.followSystem && applySettings(s0));
+  }
+  const r = document.documentElement.style;
+  r.setProperty('--ribbon-justify', { center: 'center', right: 'flex-end' }[s.toolbarAlign] || 'flex-start');
+  document.body.classList.toggle('side-right', s.sidebarSide === 'right');
+  document.body.classList.toggle('scroll-left', !!s.scrollbarLeft);
+  uiPrefs.tips = s.tooltips || 'full';
+  r.setProperty('--accent', s.accent);
+  r.setProperty('--accent-fg', isDark(s.accent) ? '#ffffff' : '#111111');
+  r.setProperty('--bar-bg', rgba(s.barBg, s.barOpacity));
+  r.setProperty('--bar-fg', s.barFg);
+  r.setProperty('--bar-border', isDark(s.barBg) ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.08)');
+  r.setProperty('--side-bg', rgba(s.sideBg, s.barOpacity));
+  r.setProperty('--work-bg', s.workBg);
+  r.setProperty('--panel-bg', s.panelBg);
+  r.setProperty('--muted', `color-mix(in srgb, ${s.barFg} 58%, transparent)`);
+  r.setProperty('--hover', rgba(s.accent, 0.16));
+  r.setProperty('--icon-size', s.iconSize + 'px');
+  r.setProperty('--ui-font', s.uiFont + 'px');
+  r.setProperty('--radius', s.radius + 'px');
+  r.setProperty('--page-gap', s.pageGap + 'px');
+  r.setProperty('--page-shadow', s.pageShadow ? '0 2px 10px rgba(0,0,0,.18)' : 'none');
+  r.setProperty('--blur', s.glassBlur + 'px');
+  r.setProperty('--font-family', `"${s.uiFontFamily}", "Segoe UI", system-ui, sans-serif`);
+  document.body.classList.toggle('show-labels', !!s.showLabels);
+  document.documentElement.style.colorScheme = isDark(s.barBg) ? 'dark' : 'light';
+
+  const bg = document.getElementById('bg-layer');
+  if (s.bgImage) {
+    const data = await idbGet('bgImage');
+    if (data) {
+      if (bgUrl) URL.revokeObjectURL(bgUrl);
+      bgUrl = URL.createObjectURL(data);
+      bg.style.backgroundImage = `url("${bgUrl}")`;
+    }
+    bg.style.opacity = s.bgOpacity;
+    bg.style.filter = `blur(${s.bgBlur}px)`;
+    bg.style.backgroundSize = s.bgFit === 'tile' ? 'auto' : s.bgFit;
+    bg.style.backgroundRepeat = s.bgFit === 'tile' ? 'repeat' : 'no-repeat';
+    document.body.style.background = s.workBg;
+    // Arbeitsfläche transparent, damit das Bild sichtbar ist
+    r.setProperty('--work-bg', 'transparent');
+  } else {
+    bg.style.opacity = 0;
+    bg.style.backgroundImage = '';
+    document.body.style.background = '';
+  }
+}
+
+/* ---------- Dialog ---------- */
+export function openSettings(app, start = 'Design') {
+  const s = app.settings;
+  const save = () => { app.saveSettings(); applySettings(s); app.onSettingsChanged?.(); };
+  const content = h('div.content-wrap');
+  const nav = h('nav');
+  const pane = h('div.set-pane');
+
+  const row = (label, hint, ctrl) => h('div.set-row', {}, h('label', {}, label, hint ? h('small', {}, hint) : null), ctrl);
+  const color = (key, label, hint) => row(label, hint, h('input', { type: 'color', value: s[key], oninput: (e) => { s[key] = e.target.value; s.theme = 'eigen'; save(); } }));
+  const range = (key, label, min, max, step = 1, unit = '', hint) => {
+    const val = h('span.val', {}, s[key] + unit);
+    return row(label, hint, h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+      h('input', { type: 'range', min, max, step, value: s[key], oninput: (e) => { s[key] = +e.target.value; val.textContent = s[key] + unit; save(); } }), val));
+  };
+  const check = (key, label, hint) => row(label, hint, h('input', { type: 'checkbox', checked: !!s[key], onchange: (e) => { s[key] = e.target.checked; save(); } }));
+  const select = (key, label, opts, hint) => row(label, hint, h('select.mini', { onchange: (e) => { s[key] = isNaN(+e.target.value) ? e.target.value : +e.target.value; save(); } },
+    Object.entries(opts).map(([v, t]) => h('option', { value: v, selected: String(s[key]) === v }, t))));
+
+  const sections = {
+    'Design': () => [
+      h('div.presets', {}, Object.entries(THEMES).map(([k, t]) => h('div.preset', {
+        onclick: () => { Object.assign(s, t); s.theme = k; delete s.name; save(); show('Design'); },
+        style: { outline: s.theme === k ? `2px solid ${s.accent}` : '' },
+      }, h('div.pv', { style: { background: t.workBg } }, h('i', { style: { background: t.barBg } }), h('b', { style: { background: t.accent } })), h('span', {}, t.name)))),
+      color('accent', 'Akzentfarbe', 'aktive Werkzeuge, Markierungen'),
+      color('barBg', 'Leisten-Hintergrund'),
+      color('barFg', 'Leisten-Text & Icons'),
+      color('sideBg', 'Seitenleiste'),
+      color('workBg', 'Arbeitsfläche', 'Hintergrund hinter den Seiten'),
+      color('panelBg', 'Dialoge & Karten'),
+      range('barOpacity', 'Deckkraft der Leisten', 0.3, 1, 0.01, '', 'niedrig + Glas-Effekt = durchscheinend'),
+      range('glassBlur', 'Glas-Effekt (Unschärfe)', 0, 30, 1, 'px'),
+      h('div', { style: { display: 'flex', gap: '8px', padding: '12px 0' } },
+        h('button.btn', { onclick: () => exportTheme(s) }, 'Design exportieren…'),
+        h('button.btn', { onclick: () => importTheme(app, () => { save(); show('Design'); }) }, 'Design importieren…'),
+        h('button.btn.danger', { onclick: () => { Object.assign(s, structuredClone(DEFAULTS)); idbSet('bgImage', null); save(); show('Design'); } }, 'Alles zurücksetzen')),
+    ],
+    'Hintergrundbild': () => {
+      const prev = h('div.bg-preview');
+      idbGet('bgImage').then((b) => { if (b && s.bgImage) prev.style.backgroundImage = `url("${URL.createObjectURL(b)}")`; });
+      return [
+        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Eigenes Bild hinter den Seiten. Tipp: Leisten-Deckkraft senken und Glas-Effekt erhöhen.'),
+        prev,
+        h('div', { style: { display: 'flex', gap: '8px', marginBottom: '6px' } },
+          h('button.btn.primary', { onclick: async () => {
+            const url = await pickImageDataUrl_();
+            if (!url) return;
+            const blob = await (await fetch(url)).blob();
+            await idbSet('bgImage', blob);
+            s.bgImage = true;
+            if (s.barOpacity > 0.85) s.barOpacity = 0.78;
+            if (!s.glassBlur) s.glassBlur = 12;
+            save();
+            show('Hintergrundbild');
+          } }, 'Bild wählen…'),
+          h('button.btn', { onclick: async () => { await idbSet('bgImage', null); s.bgImage = false; save(); show('Hintergrundbild'); } }, 'Entfernen')),
+        range('bgOpacity', 'Sichtbarkeit', 0.05, 1, 0.01),
+        range('bgBlur', 'Unschärfe', 0, 40, 1, 'px'),
+        select('bgFit', 'Anpassung', { cover: 'Füllen', contain: 'Einpassen', tile: 'Kacheln' }),
+      ];
+    },
+    'Allgemein': () => [
+      row(isMac ? 'Beim Anmelden starten' : 'Mit Windows starten', 'Inkora öffnet sich automatisch nach dem Anmelden', h('input', { type: 'checkbox', checked: !!s.autostart, onchange: async (e) => {
+        s.autostart = e.target.checked; save();
+        try { await UP.setAutostart(s.autostart); } catch (err) { e.target.checked = s.autostart = !s.autostart; save(); alert('Autostart konnte nicht geändert werden: ' + err); }
+      } })),
+      isMac ? null : row('Neue PDF öffnen (z. B. per Doppelklick im Explorer)', 'Gilt ab dem nächsten Programmstart', h('select.mini', { onchange: (e) => { s.openMode = e.target.value; save(); setOpenMode(s.openMode); } },
+        h('option', { value: 'tabs', selected: s.openMode !== 'windows' }, 'Als neuer Tab im offenen Fenster'),
+        h('option', { value: 'windows', selected: s.openMode === 'windows' }, 'In einem neuen Programmfenster'))),
+      select('toolbarAlign', 'Werkzeugleiste ausrichten', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }, 'auch per Rechtsklick auf die Werkzeugleiste'),
+      select('tooltips', 'QuickInfo-Format', { full: 'Mit Beschreibung und Tastenkürzel', short: 'Nur Name', off: 'Keine QuickInfos' }),
+      check('followSystem', isMac ? 'Hell/Dunkel wie macOS' : 'Hell/Dunkel wie Windows', 'Design folgt automatisch dem Farbmodus des Systems'),
+      select('sidebarSide', 'Seitenleiste', { left: 'Links', right: 'Rechts' }),
+      check('scrollbarLeft', 'Bildlaufleiste links'),
+      check('guidesOnStart', 'Hilfslinien beim Start einblenden'),
+      check('autosave', 'Automatisch speichern', 'Wie OneNote: Änderungen werden ohne Strg+S in die Datei geschrieben (nur bereits gespeicherte Dateien)'),
+      range('autosaveSeconds', 'Speichern nach', 5, 300, 5, ' s', 'Wartezeit nach der letzten Änderung'),
+    ],
+    'Werkzeugleiste': () => {
+      const cat = app.catalog;
+      const hid = new Set(s.hiddenTools || []);
+      const toggle = (k, on) => { on ? hid.delete(k) : hid.add(k); s.hiddenTools = [...hid]; save(); };
+      const item = ([k, label]) => h('label.tool-check', {}, h('input', { type: 'checkbox', checked: !hid.has(k), onchange: (e) => toggle(k, e.target.checked) }), label);
+      return [
+        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Wie „Menüband anpassen“ in OneNote: Haken entfernen blendet Werkzeuge aus. Tastenkürzel funktionieren weiterhin. Anordnen: Rechtsklick auf eine Leiste → „Symbole anordnen“, dann Symbole ziehen – auch in die Optionsleiste darunter.'),
+        select('toolbarAlign', 'Ausrichtung', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }),
+        check('showLabels', 'Beschriftung unter den Werkzeugen'),
+        range('iconSize', 'Icon-Größe', 14, 40, 1, 'px'),
+        h('h4.set-h', {}, 'Werkzeuge'),
+        h('div.tool-grid', {}, [...cat.TOOLS, ...cat.TOOLS2].map(([k, , , label]) => item([k, label]))),
+        h('h4.set-h', {}, 'Bereiche'),
+        h('div.tool-grid', {}, cat.RIBBON_GROUPS.map(item)),
+        h('button.btn', { style: { marginTop: '10px' }, onclick: () => { s.hiddenTools = []; save(); show('Werkzeugleiste'); } }, 'Alle wieder einblenden'),
+      ];
+    },
+    'Oberfläche': () => [
+      range('iconSize', 'Icon-Größe', 14, 40, 1, 'px'),
+      range('uiFont', 'Schriftgröße', 11, 18, 1, 'px'),
+      range('radius', 'Ecken-Rundung', 0, 18, 1, 'px'),
+      check('showLabels', 'Beschriftung unter den Werkzeugen'),
+      select('uiFontFamily', 'Schriftart der Oberfläche', { 'Segoe UI Variable': 'Segoe UI', 'Bahnschrift': 'Bahnschrift', 'Calibri': 'Calibri', 'Verdana': 'Verdana', 'Consolas': 'Consolas', 'Comic Sans MS': 'Comic Sans' }),
+    ],
+    'Seiten': () => [
+      range('pageGap', 'Abstand zwischen Seiten', 0, 60, 1, 'px'),
+      check('pageShadow', 'Schatten unter Seiten'),
+      select('defaultPattern', 'Standard für neue / angehängte leere Seiten', { same: 'Wie vorherige Seite', blank: 'Leer (weiß)', lined: 'Liniert', narrow: 'Liniert (eng)', grid: 'Kariert', grid10: 'Kariert (1 cm)', dots: 'Punktraster', music: 'Notenlinien', cornell: 'Cornell' }),
+      row('Größe neuer leerer Seiten', 'An die Seite davor anpassen (z. B. Foliengröße) oder feste Größe', h('select.mini', { onchange: (e) => { s.newPageSize = e.target.value; save(); show('Seiten'); } },
+        Object.entries(PAGE_SIZES)
+          .map(([v, t]) => h('option', { value: v, selected: (s.newPageSize || 'match') === v }, t)))),
+      s.newPageSize === 'custom' ? row('Eigene Maße (Breite × Höhe in mm)', null, h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+        h('input.mini', { type: 'number', min: 20, max: 2000, value: s.newPageW, style: { width: '70px' }, onchange: (e) => { s.newPageW = +e.target.value || 210; save(); }, onkeydown: (e) => e.stopPropagation() }), '×',
+        h('input.mini', { type: 'number', min: 20, max: 2000, value: s.newPageH, style: { width: '70px' }, onchange: (e) => { s.newPageH = +e.target.value || 297; save(); }, onkeydown: (e) => e.stopPropagation() }), 'mm')) : null,
+      select('exportScale', 'Qualität der Anmerkungen beim Speichern', { 2: 'Normal (kleine Datei)', 3: 'Hoch', 4: 'Sehr hoch' }),
+    ],
+    'Stift & Eingabe': () => [
+      check('pressure', 'Druckempfindlichkeit', 'Strichbreite folgt dem Stiftdruck (Surface, Wacom …)'),
+      check('penOnly', 'Nur mit Stift zeichnen', 'Finger scrollt und zoomt – ideal gegen versehentliche Striche mit der Hand'),
+      check('gesturePinch', 'Zwei-Finger-Zoom', 'Mit zwei Fingern auf dem Touchscreen zoomen'),
+      check('gestureStrike', 'Durchstreich-Geste', 'Mit dem Stift im Zickzack über Anmerkungen fahren löscht sie'),
+      range('inkSmoothing', 'Freihand glätten', 0, 80, 5, ' %', '0 = aus · höher = ruhigere, rundere Striche (leicht verzögert)'),
+      select('inkToShape', 'Freihand in Formen umwandeln', { hold: 'Beim Zeichnen kurz halten', always: 'Immer automatisch', off: 'Aus' }, 'Linie, Rechteck, Ellipse und Dreieck werden erkannt'),
+      check('mouseSelects', 'Maus wählt aus, Stift zeichnet', 'Automatisch umschalten: Mit der Maus wird ausgewählt, auch wenn der Stift aktiv ist'),
+      h('h4.set-h', {}, 'Stift-Tasten (z. B. Surface Slim Pen 2)'),
+      select('penEraserEnd', 'Stift umgedreht (Radierende)', { eraser: 'Radierer (wie eingestellt)', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', lasso: 'Lasso-Auswahl', select: 'Auswählen', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', none: 'Nichts' }),
+      select('penBarrel', 'Seitentaste gedrückt halten', { context: 'Rechtsklick / Kontextmenü (Standard)', lasso: 'Lasso-Auswahl', select: 'Auswählen', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', undo: 'Rückgängig', redo: 'Wiederholen' }, 'Seitentaste halten und den Stift aufsetzen'),
+      h('p', { style: { color: 'var(--muted)', margin: '6px 0 0', fontSize: '12px' } }, 'Die obere Taste (Klick/Doppelklick) des Slim Pen 2 steuert Windows selbst: Einstellungen → Bluetooth und Geräte → Stift und Windows Ink → Stifttastenverknüpfungen.'),
+    ],
+    'Updates': () => {
+      const status = h('div.set-row', {}, h('label', {}, 'Status', h('small', {}, 'Noch nicht geprüft')));
+      const setStatus = (t, hint) => { status.firstChild.replaceChildren(t, h('small', {}, hint || '')); };
+      let upd = null, loaded = false;
+      const dl = h('button.btn', { disabled: true, onclick: async () => {
+        try {
+          dl.disabled = true;
+          await UP.downloadUpdate(upd, (p) => setStatus('Lade Update herunter … ' + Math.round(p * 100) + ' %'));
+          loaded = true;
+          setStatus('Update ' + upd.version + ' heruntergeladen', 'Beim Installieren startet Inkora neu – vorher speichern!');
+          inst.disabled = false;
+        } catch (err) { setStatus('Download fehlgeschlagen', String(err)); dl.disabled = false; }
+      } }, 'Update herunterladen');
+      const inst = h('button.btn.primary', { disabled: true, onclick: async () => {
+        if (!loaded) return;
+        if (app.docs.some((d) => d.dirty)) return setStatus('Bitte zuerst alle Dokumente speichern');
+        try { setStatus('Installiere …'); await UP.installUpdate(upd); } catch (err) { setStatus('Installation fehlgeschlagen', String(err)); }
+      } }, 'Installieren & neu starten');
+      const chk = h('button.btn', { onclick: async () => {
+        setStatus('Suche nach Updates auf GitHub …');
+        try {
+          upd = await UP.checkUpdate();
+          if (upd) { setStatus('Neue Version ' + upd.version + ' verfügbar (installiert: ' + upd.currentVersion + ')', upd.body || ''); dl.disabled = false; }
+          else setStatus('Inkora ist aktuell');
+        } catch (err) { setStatus('Prüfen fehlgeschlagen', String(err.message || err)); }
+      } }, 'Nach Updates prüfen');
+      const ver = h('small', {}, '…');
+      UP.currentVersion().then((v) => { ver.textContent = 'Installierte Version: ' + v; });
+      return [
+        h('p', { style: { margin: '0 0 6px' } }, ver),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', padding: '6px 0' } }, chk, dl, inst),
+        status,
+        check('autoUpdate', 'Automatische Updates', 'Auf GitHub nach Updates suchen, herunterladen und zum Installieren nachfragen'),
+        select('updateInterval', 'Nach Updates suchen', { 0: 'Bei jedem Start', 1: 'Täglich', 7: 'Alle 7 Tage', 14: 'Alle 14 Tage', 30: 'Alle 30 Tage' },
+          s.lastUpdateCheck ? 'Zuletzt geprüft: ' + new Date(s.lastUpdateCheck).toLocaleString('de-DE') : 'Noch nie automatisch geprüft'),
+        h('p', { style: { color: 'var(--muted)', fontSize: '12px', margin: '8px 0 0' } }, 'Updates kommen aus den GitHub-Releases von Inkora und sind digital signiert – veränderte Dateien werden abgelehnt.'),
+      ];
+    },
+    'Import / Export': () => [
+      h('p', { style: { margin: '0 0 10px' } }, 'Alle persönlichen Einstellungen in einer Datei sichern – z. B. für einen neuen PC oder als Backup: Design, Farben, Werkzeugleiste (Anordnung & ausgeblendete Symbole), Favoriten, Stempel, Stift- und Text-Einstellungen, AutoKorrektur, Werkzeug-Optionen und auf Wunsch das Hintergrundbild.'),
+      check('exportBg', 'Hintergrundbild mit exportieren', 'Macht die Datei größer'),
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', padding: '10px 0' } },
+        h('button.btn.primary', { onclick: () => exportAll(app) }, 'Einstellungen exportieren…'),
+        h('button.btn', { onclick: () => importAll(app, () => show('Import / Export')) }, 'Einstellungen importieren…')),
+      h('h4.set-h', {}, 'Nur das Design'),
+      h('div', { style: { display: 'flex', gap: '8px', padding: '6px 0' } },
+        h('button.btn', { onclick: () => exportTheme(s) }, 'Design exportieren…'),
+        h('button.btn', { onclick: () => importTheme(app, () => { save(); show('Import / Export'); }) }, 'Design importieren…')),
+    ],
+    'Speichern': () => [
+      check('backup', 'Sicherungskopie (.bak) anlegen', 'Vor dem Überschreiben wird die alte Datei als „Name.pdf.bak“ gesichert'),
+      check('recovery', 'Automatisch wiederherstellen', 'Ungespeicherte Änderungen werden regelmäßig gesichert und nach einem Absturz angeboten'),
+      range('recoveryMinutes', 'Sichern alle', 1, 15, 1, ' min'),
+    ],
+    'Hilfslinien': () => [
+      h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Raster über den Seiten zum genauen Ausrichten (nur Anzeige, wird nicht gespeichert). Ein-/ausschalten: Strg+H'),
+      range('guideSpacing', 'Abstand', 2, 50, 1, ' mm'),
+      color('guideColor', 'Farbe'),
+    ],
+    'Text': () => [
+      check('spellcheck', 'Rechtschreibprüfung', 'Deutsch + Englisch (Wörterbücher des Systems), Vorschläge per Rechtsklick'),
+      select('spellLang', 'Hauptsprache', { de: 'Deutsch', en: 'Englisch' }),
+      select('textFont', 'Standard-Schrift', Object.fromEntries(['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free'].map((f) => [f, f]))),
+      range('textSize', 'Standard-Schriftgröße', 8, 40, 1, 'px'),
+      check('textAutoGrow', 'Textfelder automatisch erweitern', 'Das Feld wächst beim Schreiben mit und bricht erst am Seitenrand um'),
+      range('textWidth', 'Breite neuer Textfelder (ohne Auto-Erweitern)', 120, 600, 10, 'pt'),
+      row('Standard-Schriftfarbe', null, h('input', { type: 'color', value: s.textColor || '#000000', oninput: (e) => { s.textColor = e.target.value; save(); } })),
+    ],
+    'AutoKorrektur': () => [
+      check('autoCorrect', 'AutoKorrektur während der Eingabe'),
+      check('acCapSentence', 'Jeden Satz mit einem Großbuchstaben beginnen'),
+      check('acTwoCaps', 'ZWei GRoßbuchstaben am Wortanfang korrigieren'),
+      check('acWeekdays', 'Englische Wochentage großschreiben (monday → Monday)'),
+      check('acReplace', 'Während der Eingabe ersetzen', '(c) → ©, -> → →, => → ⇒, -- → –, ... → …, :) → 🙂, +- → ±, != → ≠, 1/2 → ½'),
+      h('h4.set-h', {}, 'Wie OneNote'),
+      check('autoLists', 'Listen automatisch erstellen', '„-“ oder „*“ + Leertaste → Aufzählung, „1.“ + Leertaste → Nummerierung'),
+      check('autoMath', 'Mathematische Ausdrücke automatisch berechnen', '„12*3=“ + Leertaste → „12*3=36“ · auch ^, %, Klammern, sqrt(), sin()'),
+    ],
+    'Tastenkürzel': () => [shortcutTable()],
+  };
+
+  function show(name) {
+    nav.querySelectorAll('.list-item').forEach((n) => n.classList.toggle('active', n.textContent === name));
+    pane.innerHTML = '';
+    pane.append(...sections[name]().filter(Boolean));
+  }
+  for (const name of Object.keys(sections)) nav.append(h('div.list-item', { onclick: () => show(name) }, name));
+  content.append(h('div.settings', {}, nav, pane));
+  show(sections[start] ? start : 'Design');
+  return modal('Design & Einstellungen', content, [{ label: 'Fertig', value: true, primary: true }]);
+}
+
+function shortcutTable() {
+  const rows = [
+    ['V / Esc', 'Auswählen'], ['P', 'Stift'], ['H', 'Textmarker'], ['E', 'Radierer'], ['T', 'Text'], ['L', 'Linie'], ['A', 'Pfeil'],
+    ['R', 'Rechteck'], ['O', 'Ellipse'], ['N', 'Notiz'], ['S', 'Stempel'], ['K', 'Laserpointer'], ['M', 'Text markieren'], ['X', 'Text kopieren'], ['G', 'Polygon (Doppelklick/Enter = fertig)'], ['D', 'Bemaßung'], ['Q', 'Lasso-Auswahl'], ['C', 'Schnappschuss'], ['Z', 'Lupe (Alt = verkleinern)'], ['Leertaste halten', 'Verschieben (Hand)'],
+    ['Strg+O / Strg+N', 'Öffnen / Neues Notizbuch'], ['Strg+S / Strg+Umschalt+S', 'Speichern / Speichern unter'], ['Strg+P', 'Drucken'],
+    ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+C / X / V / D', 'Kopieren / Ausschneiden / Einfügen / Duplizieren'],
+    ['Entf', 'Auswahl löschen'], ['Strg+A', 'Alles auf der Seite auswählen'], ['Pfeiltasten', 'Auswahl bewegen (Umschalt = schneller)'],
+    ['Strg + Mausrad / Strg + + −', 'Zoomen'], ['Strg+0 / Strg+1', 'Ganze Seite / Seitenbreite'], ['Bild↑ / Bild↓', 'Seite zurück / vor'],
+    ['Strg+F', 'Suchen'], ['Strg+W / Strg+Tab', 'Tab schließen / wechseln'], ['F5', 'Präsentation'], ['F11', 'Vollbild'], ['Strg+B', 'Seitenleiste ein/aus'], ['Strg+H', 'Hilfslinien'], ['Strg+Umschalt+H', 'Anmerkungen verstecken'], ['Strg+2 / 3 / 4', 'Eine Seite / Zwei Seiten / Titelseite separat'], ['Strg+Umschalt+B', 'Lesezeichen für die Seite'],
+    ['— im Textfeld —', ''], ['Tab / Umschalt+Tab', 'Tabulator · nächste Tabellenzelle · Listen-Einzug'], ['Strg+1', 'To-do-Kästchen'],
+    ['Strg+Alt+T', 'Tabelle einfügen'], ['Alt+Umschalt+D / T', 'Datum / Uhrzeit'], ['Strg+Umschalt+> / <', 'Schrift größer / kleiner'],
+    ['Einfach lostippen', 'Nach Klick auf eine leere Stelle entsteht ein Textfeld (wie OneNote)'],
+  ];
+  return h('table.kbd-table', {}, h('tbody', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, keyText(k)), h('td', {}, v)))));
+}
+
+const THEME_KEYS = ['accent', 'barBg', 'barFg', 'sideBg', 'workBg', 'panelBg', 'barOpacity', 'glassBlur', 'bgOpacity', 'bgBlur', 'bgFit', 'iconSize', 'uiFont', 'radius', 'pageGap', 'pageShadow', 'showLabels', 'uiFontFamily'];
+function exportTheme(s) {
+  const data = Object.fromEntries(THEME_KEYS.map((k) => [k, s[k]]));
+  saveTextAs('inkora-design.json', JSON.stringify(data, null, 2), 'json', 'Inkora-Design');
+}
+async function importTheme(app, done) {
+  const text = await pickTextFile();
+  if (text == null) return;
+  try {
+    const d = JSON.parse(text);
+    for (const k of THEME_KEYS) if (k in d) app.settings[k] = d[k];
+    app.settings.theme = 'eigen';
+    done();
+  } catch { app.toast('Ungültige Design-Datei', true); }
+}
+
+/* ---------- Alle Einstellungen exportieren / importieren ---------- */
+const NOT_EXPORTED = new Set(['lastUpdateCheck']); // gerätebezogen
+const blobToDataUrl = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+
+export async function exportAll(app) {
+  const s = app.settings;
+  const settings = Object.fromEntries(Object.entries(s).filter(([k]) => !NOT_EXPORTED.has(k)));
+  let bg = null;
+  if (s.exportBg && s.bgImage) { const b = await idbGet('bgImage'); if (b) bg = await blobToDataUrl(b); }
+  const data = { format: 'inkora-settings', version: 1, exported: new Date().toISOString(), settings, toolOpts: app.toolOpts, bgImage: bg };
+  const date = new Date().toISOString().slice(0, 10);
+  if (await saveTextAs(`inkora-einstellungen-${date}.json`, JSON.stringify(data, null, 2))) app.toast('Einstellungen exportiert');
+}
+
+/** Prüft eine Export-Datei und liefert die übernehmbaren Teile (nur bekannte Schlüssel) */
+export function parseSettingsFile(text) {
+  const d = JSON.parse(text);
+  if (d?.format !== 'inkora-settings' || typeof d.settings !== 'object' || !d.settings) throw new Error('Keine Inkora-Einstellungsdatei');
+  const settings = {};
+  for (const [k, v] of Object.entries(d.settings)) {
+    if (!(k in DEFAULTS) || NOT_EXPORTED.has(k)) continue;
+    if (DEFAULTS[k] === null || typeof v === typeof DEFAULTS[k]) settings[k] = v; // falscher Typ: Wert verwerfen
+  }
+  const bgOk = typeof d.bgImage === 'string' && d.bgImage.startsWith('data:image/');
+  if (!bgOk) delete settings.bgImage; // ohne mitgeliefertes Bild das eigene behalten
+  const toolOpts = d.toolOpts && typeof d.toolOpts === 'object' ? d.toolOpts : null;
+  const bg = bgOk ? d.bgImage : null;
+  return { settings, toolOpts, bg };
+}
+
+export async function importAll(app, done) {
+  const text = await pickTextFile();
+  if (text == null) return;
+  let p;
+  try { p = parseSettingsFile(text); } catch (e) { return app.toast('Ungültige Datei: ' + e.message, true); }
+  const ok = await modal('Einstellungen importieren', h('div', { style: { maxWidth: '420px' } }, `${Object.keys(p.settings).length} Einstellungen${p.bg ? ' und ein Hintergrundbild' : ''} werden übernommen. Deine aktuellen Einstellungen werden dabei ersetzt.`),
+    [{ label: 'Abbrechen', value: false }, { label: 'Importieren', value: true, primary: true }]);
+  if (!ok) return;
+  const s = app.settings;
+  Object.assign(s, p.settings);
+  if (p.toolOpts) for (const [t, o] of Object.entries(p.toolOpts)) if (app.toolOpts[t] && o && typeof o === 'object') Object.assign(app.toolOpts[t], o);
+  if (p.bg) { await idbSet('bgImage', await (await fetch(p.bg)).blob()); s.bgImage = true; }
+  app.saveSettings(); app.saveToolOpts();
+  await applySettings(s);
+  app.buildRibbon(); app.onSettingsChanged?.();
+  setOpenMode(s.openMode || 'tabs');
+  UP.setAutostart(!!s.autostart).catch(() => {});
+  app.toast('Einstellungen importiert');
+  done?.();
+}

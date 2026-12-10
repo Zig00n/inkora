@@ -1,0 +1,298 @@
+// Dokument-Funktionen: Neu-Dialog, Kopf-/Fußzeilen, Wasserzeichen, Seitenzahlen, Kamera,
+// Anhänge, Seiten extrahieren, Dateien zusammenfassen, Wiederherstellen, Sicherungskopie.
+import { h, modal, toast, uid, idbGet, idbSet } from './util.js';
+import * as platform from './platform.js';
+import { Doc, PAPER } from './doc.js';
+import { PATTERNS, drawPattern, measureLabel } from './draw.js';
+import { buildPdf } from './export.js';
+
+const row = (label, ctrl) => h('label.form-row', {}, h('span', {}, label), ctrl);
+const btns = (okLabel = 'OK') => [{ label: 'Abbrechen', value: false }, { label: okLabel, value: true, primary: true }];
+
+/* ---------- Neues Notizbuch ---------- */
+export async function newNotebookDialog(app) {
+  let pattern = app.settings.defaultPattern === 'same' ? 'lined' : app.settings.defaultPattern;
+  const grid = h('div.pattern-grid');
+  const renderGrid = () => {
+    grid.innerHTML = '';
+    for (const [k, label] of Object.entries(PATTERNS)) {
+      const c = h('canvas', { width: 84, height: 112 });
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, 84, 112);
+      ctx.scale(84 / 595, 112 / 842);
+      drawPattern(ctx, k, 595, 842);
+      grid.append(h('div.pattern' + (k === pattern ? '.active' : ''), { onclick: () => { pattern = k; renderGrid(); }, ondblclick: () => ok.click() }, c, h('span', {}, label)));
+    }
+  };
+  renderGrid();
+  const size = h('select.mini', {}, Object.keys(PAPER).map((k) => h('option', { value: k, selected: k === 'A4' }, k)));
+  const orient = h('select.mini', {}, h('option', { value: 'p' }, 'Hochformat'), h('option', { value: 'l' }, 'Querformat'));
+  const count = h('input.mini', { type: 'number', min: 1, max: 500, value: 1 });
+  const ok = h('button', { hidden: true });
+  const body = h('div', {}, grid, h('div.form-grid', {}, row('Größe', size), row('Ausrichtung', orient), row('Seiten', count)), ok);
+  const p = modal('Neues Notizbuch', body, btns('Erstellen'), { enterValue: true });
+  ok.onclick = () => document.querySelector('.modal-back .btn.primary')?.click();
+  if (!(await p)) return;
+  const n = app.docs.filter((d) => !d.path && d.name.startsWith('Neues Notizbuch')).length;
+  const doc = Doc.blank(pattern, size.value, Math.max(1, Math.min(500, +count.value || 1)), orient.value === 'l');
+  if (n) doc.name += ' ' + (n + 1);
+  app.addDoc(doc);
+  app.setTool('pen');
+}
+
+/* ---------- Dateien zusammenfassen ---------- */
+export async function mergeFiles(app) {
+  const files = await platform.pickPdfs();
+  if (!files.length) return;
+  const doc = Doc.blank('blank', 'A4', 0);
+  doc.name = files.length > 1 ? 'Zusammengefasst.pdf' : files[0].name;
+  for (const f of files) {
+    try { doc.pages.push(...(await doc.addPdf(f.bytes))); } catch (e) { toast(`„${f.name}“: ${e.message || e}`, true, 5000); }
+  }
+  if (!doc.pages.length) return;
+  doc.dirty = true;
+  app.addDoc(doc);
+  toast(`${files.length} Datei(en), ${doc.pages.length} Seiten zusammengefasst – mit Strg+S speichern`);
+}
+
+/* ---------- Seiten extrahieren ---------- */
+export function parseRange(str, n) {
+  const out = new Set();
+  for (const part of str.split(/[,;]\s*/)) {
+    const m = part.trim().match(/^(\d+)?\s*(-\s*(\d+)?)?$/);
+    if (!m || (!m[1] && !m[2])) continue;
+    const a = m[1] ? +m[1] : 1, b = m[2] ? (m[3] ? +m[3] : n) : a;
+    for (let i = Math.max(1, Math.min(a, b)); i <= Math.min(n, Math.max(a, b)); i++) out.add(i - 1);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+export async function extractDialog(app) {
+  const doc = app.doc;
+  if (!doc) return;
+  const inp = h('input.mini', { value: String(app.viewer.current + 1), style: { width: '200px' }, placeholder: 'z. B. 1-3, 5' });
+  setTimeout(() => inp.select(), 50);
+  const ok = await modal('Seiten extrahieren', h('div', {}, row('Seiten', inp), h('small', { style: { color: 'var(--muted)' } }, `Bereiche wie „1-3, 5, 8-“ · ${doc.pages.length} Seiten`)), btns('Speichern…'), { enterValue: true });
+  if (!ok) return;
+  const idx = parseRange(inp.value, doc.pages.length);
+  if (!idx.length) return toast('Keine gültigen Seiten angegeben', true);
+  app.pages.extract(idx);
+}
+
+/* ---------- Kopf-/Fußzeilen, Seitenzahlen, Wasserzeichen ---------- */
+function fillVars(t, i, n, doc) {
+  const now = new Date();
+  return t.replaceAll('{seite}', i + 1).replaceAll('{seiten}', n).replaceAll('{datum}', now.toLocaleDateString('de-DE'))
+    .replaceAll('{zeit}', now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })).replaceAll('{datei}', doc.name.replace(/\.pdf$/i, ''));
+}
+
+function applyLabels(app, tag, make, range) {
+  const doc = app.doc;
+  doc.checkpoint();
+  const n = doc.pages.length;
+  doc.pages.forEach((p, i) => {
+    p.annots = p.annots.filter((a) => a.tag !== tag);
+    if (!range.includes(i)) return;
+    for (const a of make(p, i, n)) if (a.text) p.annots.push({ id: uid(), type: 'label', tag, ...a });
+  });
+  app.afterPagesChanged();
+}
+
+function removeTag(app, tag) {
+  const doc = app.doc;
+  doc.checkpoint();
+  for (const p of doc.pages) p.annots = p.annots.filter((a) => a.tag !== tag);
+  app.afterPagesChanged();
+}
+
+function textLabel(text, size, color, x, y, align, page, extra = {}) {
+  const a = { text, size, color, align, ...extra };
+  const w = measureLabel(a) + 4, hh = size * 1.4;
+  const left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+  return { ...a, x: left, y: y - hh / 2, w, h: hh };
+}
+
+export async function headerFooterDialog(app, mode = 'header') {
+  const doc = app.doc;
+  if (!doc) return;
+  const s = app.settings;
+  const last = s.lastHF || {};
+  const f = (k, def) => h('input.mini', { value: last[k] ?? def, style: { width: '160px' } });
+  const fields = mode === 'pagenum'
+    ? { fl: f('pfl', ''), fc: f('pfc', 'Seite {seite} von {seiten}'), fr: f('pfr', '') }
+    : { hl: f('hl', ''), hc: f('hc', '{datei}'), hr: f('hr', '{datum}'), fl: f('fl', ''), fc: f('fc', ''), fr: f('fr', 'Seite {seite} / {seiten}') };
+  const size = h('input.mini', { type: 'number', min: 6, max: 48, value: last.size ?? 10 });
+  const color = h('input', { type: 'color', value: last.color ?? '#555555' });
+  const margin = h('input.mini', { type: 'number', min: 2, max: 60, value: last.margin ?? 12, title: 'Abstand zum Rand in mm' });
+  const range = h('input.mini', { value: '1-', style: { width: '120px' } });
+  const grid = mode === 'pagenum'
+    ? h('div.hf-grid', {}, h('b', {}, 'Fußzeile'), fields.fl, fields.fc, fields.fr)
+    : h('div.hf-grid', {}, h('span'), h('small', {}, 'links'), h('small', {}, 'Mitte'), h('small', {}, 'rechts'),
+      h('b', {}, 'Kopfzeile'), fields.hl, fields.hc, fields.hr, h('b', {}, 'Fußzeile'), fields.fl, fields.fc, fields.fr);
+  const body = h('div', {}, grid,
+    h('small', { style: { color: 'var(--muted)', display: 'block', margin: '6px 0 10px' } }, 'Platzhalter: {seite} {seiten} {datum} {zeit} {datei}'),
+    h('div.form-grid', {}, row('Schriftgröße', size), row('Farbe', color), row('Randabstand (mm)', margin), row('Seiten', range)));
+  const tag = mode === 'pagenum' ? 'pagenum' : 'headfoot';
+  const r = await modal(mode === 'pagenum' ? 'Seitenzahlen' : 'Kopf- & Fußzeilen', body, [
+    { label: 'Entfernen', value: 'remove', danger: true }, ...btns('Anwenden'),
+  ], { enterValue: true });
+  if (r === 'remove') return removeTag(app, tag);
+  if (!r) return;
+  const vals = Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value]));
+  s.lastHF = { ...last, ...(mode === 'pagenum' ? { pfl: vals.fl, pfc: vals.fc, pfr: vals.fr } : vals), size: +size.value, color: color.value, margin: +margin.value };
+  app.saveSettings();
+  const m = (+margin.value * 72) / 25.4, fs = +size.value;
+  applyLabels(app, tag, (p, i, n) => {
+    const { w, h: hh } = doc.pageSize(p);
+    const out = [];
+    const put = (t, x, y, al) => t && out.push(textLabel(fillVars(t, i, n, doc), fs, color.value, x, y, al, p));
+    if (mode !== 'pagenum') { put(vals.hl, m, m, 'left'); put(vals.hc, w / 2, m, 'center'); put(vals.hr, w - m, m, 'right'); }
+    put(vals.fl, m, hh - m, 'left'); put(vals.fc, w / 2, hh - m, 'center'); put(vals.fr, w - m, hh - m, 'right');
+    return out;
+  }, parseRange(range.value, doc.pages.length));
+}
+
+export async function watermarkDialog(app) {
+  const doc = app.doc;
+  if (!doc) return;
+  const last = app.settings.lastWM || {};
+  const text = h('input.mini', { value: last.text ?? 'ENTWURF', style: { width: '220px' } });
+  const color = h('input', { type: 'color', value: last.color ?? '#d32f2f' });
+  const size = h('input.mini', { type: 'number', min: 10, max: 300, value: last.size ?? 90 });
+  const angle = h('input.mini', { type: 'number', min: -90, max: 90, value: last.angle ?? -45 });
+  const opacity = h('input', { type: 'range', min: 0.05, max: 1, step: 0.05, value: last.opacity ?? 0.2 });
+  const range = h('input.mini', { value: '1-', style: { width: '120px' } });
+  setTimeout(() => text.select(), 50);
+  const r = await modal('Wasserzeichen', h('div.form-grid', {}, row('Text', text), row('Farbe', color), row('Schriftgröße', size), row('Winkel (°)', angle), row('Deckkraft', opacity), row('Seiten', range)), [
+    { label: 'Entfernen', value: 'remove', danger: true }, ...btns('Anwenden'),
+  ], { enterValue: true });
+  if (r === 'remove') return removeTag(app, 'watermark');
+  if (!r || !text.value.trim()) return;
+  app.settings.lastWM = { text: text.value, color: color.value, size: +size.value, angle: +angle.value, opacity: +opacity.value };
+  app.saveSettings();
+  applyLabels(app, 'watermark', (p) => {
+    const { w, h: hh } = doc.pageSize(p);
+    return [textLabel(text.value, +size.value, color.value, w / 2, hh / 2, 'center', p, { angle: +angle.value, opacity: +opacity.value, bold: true })];
+  }, parseRange(range.value, doc.pages.length));
+}
+
+/** Doppelklick auf eine Beschriftung */
+export async function editLabel(app, viewer, pageId, id) {
+  const a = viewer.doc.pageById(pageId).annots.find((q) => q.id === id);
+  const txt = h('input.mini', { value: a.text, style: { width: '240px' } });
+  const size = h('input.mini', { type: 'number', min: 4, max: 300, value: Math.round(a.size) });
+  setTimeout(() => txt.select(), 50);
+  const ok = await modal('Beschriftung', h('div.form-grid', {}, row('Text', txt), row('Schriftgröße', size)), btns(), { enterValue: true });
+  if (!ok) return;
+  viewer.doc.checkpoint();
+  const cx = a.x + a.w / 2, cy = a.y + a.h / 2, right = a.x + a.w;
+  a.text = txt.value;
+  a.size = +size.value || a.size;
+  a.w = measureLabel(a) + 4; a.h = a.size * 1.4;
+  a.x = a.align === 'left' ? a.x : a.align === 'right' ? right - a.w : cx - a.w / 2;
+  a.y = cy - a.h / 2;
+  viewer.redrawPage(pageId);
+}
+
+/* ---------- Kamera ---------- */
+export async function cameraDialog(app) {
+  if (!app.viewer) return toast('Bitte zuerst ein Dokument öffnen.', true);
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  } catch (e) {
+    return toast('Keine Kamera verfügbar oder Zugriff verweigert.', true, 4000);
+  }
+  const video = h('video', { autoplay: true, playsInline: true, muted: true, style: { width: '640px', maxWidth: '70vw', borderRadius: '8px', background: '#000' } });
+  video.srcObject = stream;
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const sel = h('select.mini', { onchange: async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: sel.value } } });
+    video.srcObject = stream;
+  } }, devices.map((d, i) => h('option', { value: d.deviceId }, d.label || `Kamera ${i + 1}`)));
+  const ok = await modal('Bild von Kamera', h('div', {}, devices.length > 1 ? h('div', { style: { marginBottom: '8px' } }, sel) : null, video), btns('Aufnehmen'), { enterValue: true });
+  let url = null;
+  if (ok && video.videoWidth) {
+    const c = h('canvas', { width: video.videoWidth, height: video.videoHeight });
+    c.getContext('2d').drawImage(video, 0, 0);
+    url = c.toDataURL('image/jpeg', 0.9);
+  }
+  stream.getTracks().forEach((t) => t.stop());
+  if (url) app.insertImage(url);
+}
+
+/* ---------- Anhänge ---------- */
+export async function addAttachment(app) {
+  const doc = app.doc;
+  if (!doc) return;
+  const files = await new Promise((res) => {
+    const inp = h('input', { type: 'file', multiple: true });
+    inp.onchange = () => res([...inp.files]);
+    inp.oncancel = () => res([]);
+    inp.click();
+  });
+  for (const f of files) doc.attachments.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+  if (files.length) { doc.markDirty(true); app.sidebar.show('attach'); toast(`${files.length} Anhang/Anhänge hinzugefügt`); }
+}
+
+export async function saveAttachment(at) {
+  const ext = (at.name.split('.').pop() || 'bin').toLowerCase();
+  const path = await platform.pickSavePath(at.name, ext, 'Anhang');
+  if (path) { await platform.saveBytes(path, at.data); toast('Gespeichert ✓'); }
+}
+
+/* ---------- Automatisch wiederherstellen ---------- */
+const REC = 'recovery';
+export function startRecovery(app) {
+  const tick = async () => {
+    clearTimeout(app.recT);
+    app.recT = setTimeout(tick, Math.max(1, app.settings.recoveryMinutes || 3) * 60000);
+    if (!app.settings.recovery) return;
+    const store = (await idbGet(REC)) || {};
+    let changed = false;
+    for (const d of app.docs) {
+      if (!d.dirty || d._recVer === d.undoStack.length + ':' + d.redoStack.length) continue;
+      try {
+        store[d.id] = { name: d.name, path: d.path, t: Date.now(), bytes: await buildPdf(d, { overlay: false }) };
+        d._recVer = d.undoStack.length + ':' + d.redoStack.length;
+        changed = true;
+      } catch (e) { console.warn('Wiederherstellungsdaten', e); }
+    }
+    for (const id of Object.keys(store)) if (!app.docs.some((d) => d.id === id && d.dirty)) { delete store[id]; changed = true; }
+    if (changed) await idbSet(REC, store);
+  };
+  app.recT = setTimeout(tick, 30000);
+}
+
+export async function clearRecovery(doc) {
+  const store = await idbGet(REC);
+  if (store?.[doc.id]) { delete store[doc.id]; await idbSet(REC, store); }
+}
+
+export async function offerRecovery(app) {
+  const store = await idbGet(REC);
+  const items = Object.values(store || {});
+  if (!items.length) return;
+  const list = h('ul', {}, items.map((it) => h('li', {}, `${it.name} – ${new Date(it.t).toLocaleString('de-DE')}`)));
+  const r = await modal('Ungespeicherte Änderungen gefunden', h('div', {}, h('p', {}, 'Inkora wurde nicht ordnungsgemäß beendet. Diese Dokumente können wiederhergestellt werden:'), list), [
+    { label: 'Verwerfen', value: false, danger: true }, { label: 'Wiederherstellen', value: true, primary: true },
+  ]);
+  await idbSet(REC, {});
+  if (!r) return;
+  for (const it of items) {
+    try {
+      const doc = await Doc.open({ name: it.name, path: it.path, bytes: it.bytes });
+      // Original-Datei als Basis behalten, damit Speichern wie gewohnt funktioniert
+      doc.markDirty(true);
+      app.addDoc(doc);
+    } catch (e) { toast('Wiederherstellen fehlgeschlagen: ' + it.name, true); }
+  }
+}
+
+/* ---------- Sicherungskopie ---------- */
+export async function backupFile(path) {
+  if (!platform.isTauri || !path || path.startsWith('download:')) return;
+  try { await platform.writeFile(path + '.bak', await platform.readFile(path)); } catch { /* neue Datei */ }
+}

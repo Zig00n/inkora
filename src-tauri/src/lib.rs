@@ -1,0 +1,151 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{Emitter, Manager};
+
+/// macOS reicht zu öffnende Dateien als Ereignis. Some(liste) = Oberfläche noch nicht bereit, sammeln.
+struct PendingFiles(Mutex<Option<Vec<String>>>);
+
+/// Einstellung „Neue PDF öffnen in“: Datei, damit sie schon vor dem Fensterstart lesbar ist.
+fn open_mode_file() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("app.inkora.desktop").join("open-mode.txt"))
+}
+
+/// "tabs" = neue PDFs als Tab im offenen Fenster, "windows" = jede PDF in eigenem Programmfenster
+#[tauri::command]
+fn set_open_mode(mode: String) -> Result<(), String> {
+    let f = open_mode_file().ok_or("Kein AppData-Ordner")?;
+    if let Some(dir) = f.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(f, mode).map_err(|e| e.to_string())
+}
+
+fn pdf_args(args: impl Iterator<Item = String>) -> Vec<String> {
+    args.filter(|a| a.to_lowercase().ends_with(".pdf")).collect()
+}
+
+/// Liest eine Datei und gibt die Bytes ohne JSON-Umweg zurück (schnell auch bei großen PDFs).
+#[tauri::command]
+fn read_file(path: String) -> Result<Response, String> {
+    std::fs::read(&path)
+        .map(Response::new)
+        .map_err(|e| format!("Datei konnte nicht gelesen werden: {e}"))
+}
+
+/// Schreibt Bytes (roher Request-Body) in die Datei aus dem Header "x-path".
+/// Erst in eine Temp-Datei, dann umbenennen, damit ein Absturz nie eine halbe PDF hinterlässt.
+#[tauri::command]
+fn write_file(request: Request<'_>) -> Result<(), String> {
+    let path = request
+        .headers()
+        .get("x-path")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| percent_decode(s))
+        .ok_or("Pfad fehlt")?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Ungültige Daten".into());
+    };
+    let tmp = format!("{path}.inkora-tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Speichern fehlgeschlagen (Datei evtl. in anderem Programm geöffnet): {e}")
+    })
+}
+
+/// PDF-Pfad, mit dem die App gestartet wurde (Doppelklick im Explorer / "Öffnen mit").
+#[tauri::command]
+fn startup_files(pending: tauri::State<PendingFiles>) -> Vec<String> {
+    let mut files = pdf_args(std::env::args().skip(1));
+    files.extend(pending.0.lock().unwrap().take().unwrap_or_default());
+    files
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Eigenes Menü: ⌘Q läuft über „Fenster schließen“, damit nach ungespeicherten Änderungen gefragt wird.
+/// „Widerrufen“ fehlt bewusst, ⌘Z verarbeitet Inkora selbst.
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
+    let quit = MenuItem::with_id(app, "quit", "Inkora beenden", true, Some("Cmd+Q"))?;
+    let inkora = Submenu::with_items(app, "Inkora", true, &[
+        &P::hide(app, Some("Inkora ausblenden"))?, &P::hide_others(app, Some("Andere ausblenden"))?, &P::separator(app)?, &quit,
+    ])?;
+    let edit = Submenu::with_items(app, "Bearbeiten", true, &[
+        &P::cut(app, Some("Ausschneiden"))?, &P::copy(app, Some("Kopieren"))?, &P::paste(app, Some("Einsetzen"))?, &P::select_all(app, Some("Alles auswählen"))?,
+    ])?;
+    let window = Submenu::with_items(app, "Fenster", true, &[
+        &P::minimize(app, Some("Im Dock ablegen"))?, &P::fullscreen(app, Some("Vollbild"))?,
+    ])?;
+    Menu::with_items(app, &[&inkora, &edit, &window])
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let tabs = open_mode_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map_or(true, |m| m.trim() != "windows");
+    let mut builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(mac_menu).on_menu_event(|app, e| {
+            if e.id().as_ref() == "quit" {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.close();
+                }
+            }
+        });
+    }
+    if tabs && !cfg!(target_os = "macos") {
+        // Zweiter Start (z. B. Doppelklick auf PDF): Dateien an das offene Fenster geben, dort als Tab öffnen
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+            let _ = app.emit("open-files", pdf_args(args.into_iter().skip(1)));
+        }));
+    }
+    builder
+        .manage(PendingFiles(Mutex::new(Some(Vec::new()))))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode])
+        .build(tauri::generate_context!())
+        .expect("Fehler beim Starten von Inkora")
+        .run(|_app, _event| {
+            // macOS: Doppelklick auf eine PDF / „Öffnen mit“
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let files = pdf_args(urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()));
+                let state = _app.state::<PendingFiles>();
+                let mut pending = state.0.lock().unwrap();
+                match pending.as_mut() {
+                    Some(list) => list.extend(files),
+                    None => {
+                        let _ = _app.emit("open-files", files);
+                    }
+                }
+            }
+        });
+}
