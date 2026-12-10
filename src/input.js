@@ -10,6 +10,8 @@ export const stampText = (t) => t.replace(/\{datum\}/gi, new Date().toLocaleDate
 import { handlePositions } from './viewer.js';
 
 export const DRAW_TOOLS = new Set(['pen', 'highlighter', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'note', 'polygon', 'measure', 'lasso', 'snapshot', 'zoom']);
+/** Werkzeuge, mit denen sich eine bestehende (Lasso-)Auswahl direkt greifen lässt */
+const GRAB_TOOLS = new Set(['lasso', 'pen', 'highlighter', 'line', 'arrow', 'measure', 'rect', 'ellipse', 'polygon']);
 export const TEXT_TOOLS = new Set(['text', 'textmark', 'textselect']);
 
 function pointInPoly(x, y, pts) {
@@ -30,6 +32,11 @@ export class Input {
 
   attach(viewer) {
     const el = viewer.el;
+    // Stift in der Nähe: Browser darf nicht scrollen (bräche Striche und Verschieben ab). Finger scrollen weiter.
+    const penNear = (e) => el.classList.toggle('pen-near', e.pointerType === 'pen');
+    el.addEventListener('pointerover', penNear);
+    el.addEventListener('pointerdown', penNear, true);
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen') el.classList.remove('pen-near'); });
     el.addEventListener('pointerdown', (e) => this.down(viewer, e));
     el.addEventListener('pointermove', (e) => this.move(viewer, e));
     el.addEventListener('pointerup', (e) => this.up(viewer, e));
@@ -109,6 +116,15 @@ export class Input {
     viewer.el.focus({ preventScroll: true });
     app.setActivePage(viewer, v.id);
 
+    // Nach dem Lasso (auch per Stifttaste) sofort verschiebbar: Griff in die Auswahl, egal mit welchem Zeichenwerkzeug
+    if (GRAB_TOOLS.has(tool) && viewer.selection.ids.size && !this.poly) {
+      if (viewer.selection.pageId === v.id && (this.inSelection(viewer, x, y) || this.handleAt(viewer, x, y) >= 0)) {
+        this.selectDown(viewer, v, page, x, y, e, true);
+        return;
+      }
+      viewer.clearSelection();
+    }
+
     switch (tool) {
       case 'pen':
       case 'highlighter': {
@@ -180,13 +196,6 @@ export class Input {
         break;
       }
       case 'lasso': {
-        if (viewer.selection.pageId === v.id && viewer.selection.ids.size) {
-          const u = viewer.selectionBox();
-          const onHandle = handlePositions(u).some(([hx, hy]) => Math.abs(hx - x) <= 7 / viewer.scale && Math.abs(hy - y) <= 7 / viewer.scale);
-          const onSel = x >= u.x && x <= u.x + u.w && y >= u.y && y <= u.y + u.h; // ganze Auswahl-Box greifbar
-          if (onHandle || onSel) { this.selectDown(viewer, v, page, x, y, e); break; }
-        }
-        viewer.clearSelection();
         this.drag = { kind: 'lasso', viewer, v, page, pts: [[x, y]], el: null, pointerId: e.pointerId };
         break;
       }
@@ -200,28 +209,46 @@ export class Input {
     }
   }
 
-  selectDown(viewer, v, page, x, y, e) {
+  /** Liegt der Punkt in der Auswahl-Box (mit etwas Rand, damit auch dünne Striche greifbar sind)? */
+  inSelection(viewer, x, y) {
+    const u = viewer.selectionBox();
+    if (!u) return false;
+    const m = 8 / viewer.scale;
+    return x >= u.x - m && x <= u.x + u.w + m && y >= u.y - m && y <= u.y + u.h + m;
+  }
+
+  /** Größen-Griff am Punkt (Index) oder -1. Kleine Auswahl: nur Ecken und nur von außen, sonst ließe sie sich nicht verschieben. */
+  handleAt(viewer, x, y) {
+    const u = viewer.selectionBox();
+    if (!u) return -1;
+    const s = viewer.scale, t = 7 / s;
+    const small = Math.min(u.w, u.h) * s < 48;
+    if (small && x > u.x && x < u.x + u.w && y > u.y && y < u.y + u.h) return -1;
+    const CORNERS = new Set([0, 2, 5, 7]); // Reihenfolge wie in handlePositions
+    return handlePositions(u).findIndex(([hx, hy], i) => Math.abs(hx - x) <= t && Math.abs(hy - y) <= t && (!small || CORNERS.has(i)));
+  }
+
+  /** keepSel: innerhalb der Auswahl immer die ganze Auswahl greifen, auch wenn dort etwas anderes liegt */
+  selectDown(viewer, v, page, x, y, e, keepSel = false) {
     const app = this.app;
     const tol = 4 / viewer.zoom;
-    if (app.text.toggleTodoAt(viewer, v, e.clientX, e.clientY)) return;
+    if (!keepSel && app.text.toggleTodoAt(viewer, v, e.clientX, e.clientY)) return;
     // Griffe der aktuellen Auswahl
     if (viewer.selection.pageId === v.id && viewer.selection.ids.size) {
       const u = viewer.selectionBox();
       const sel = viewer.selectedAnnots();
       const canResize = !(sel.length === 1 && sel[0].type === 'note');
       if (canResize) {
-        const hi = handlePositions(u).findIndex(([hx, hy]) => Math.abs(hx - x) <= 7 / viewer.scale && Math.abs(hy - y) <= 7 / viewer.scale);
+        const hi = this.handleAt(viewer, x, y);
         if (hi >= 0) {
           this.drag = { kind: 'resize', viewer, v, page, hi, u, x0: x, y0: y, orig: JSON.stringify(sel), started: false, pointerId: e.pointerId };
           return;
         }
       }
     }
-    let hit = [...page.annots].reverse().find((a) => hitTest(a, x, y, tol));
-    if (!hit && viewer.selection.pageId === v.id && viewer.selection.ids.size) {
-      const u = viewer.selectionBox(); // Klick irgendwo in die Auswahl-Box verschiebt die Auswahl
-      if (x >= u.x && x <= u.x + u.w && y >= u.y && y <= u.y + u.h) hit = viewer.selectedAnnots()[0];
-    }
+    const inSel = viewer.selection.pageId === v.id && this.inSelection(viewer, x, y);
+    let hit = keepSel && inSel ? null : [...page.annots].reverse().find((a) => hitTest(a, x, y, tol));
+    if (!hit && inSel) hit = viewer.selectedAnnots()[0]; // irgendwo in der Auswahl-Box: ganze Auswahl verschieben
     if (hit) {
       app.lastClick = null;
       let ids = viewer.selection.pageId === v.id ? new Set(viewer.selection.ids) : new Set();

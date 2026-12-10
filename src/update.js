@@ -23,6 +23,29 @@ export async function downloadUpdate(update, onProgress) {
   });
 }
 
+/** Ungespeicherte Dokumente vor dem Update: speichern oder für nach dem Neustart sichern. false = abgebrochen */
+export async function prepareInstall(app) {
+  if (app.viewer?.editing) app.text.finish();
+  const dirty = app.docs.filter((d) => d.dirty);
+  if (!dirty.length) return true;
+  const r = await modal('Ungespeicherte Änderungen', h('div', { style: { maxWidth: '440px' } },
+    h('ul', {}, dirty.map((d) => h('li', {}, d.name))),
+    h('p', {}, 'Du musst nicht speichern: Inkora merkt sich den jetzigen Stand und bietet dir nach dem Update an, ihn wiederherzustellen.')), [
+    { label: 'Abbrechen', value: 'cancel' },
+    { label: 'Alle speichern & installieren', value: 'save' },
+    { label: 'Ohne Speichern installieren', value: 'keep', primary: true },
+  ], { escValue: 'cancel' });
+  if (r === 'save') {
+    for (const d of dirty) if (!(await app.save(d)) || d.dirty) return false;
+    return true;
+  }
+  if (r !== 'keep') return false;
+  const { saveRecoveryNow } = await import('./features.js');
+  if (await saveRecoveryNow(app)) return true;
+  toast('Der Stand konnte nicht gesichert werden. Bitte speichere die Dokumente zuerst.', true, 5000);
+  return false;
+}
+
 /** Installiert (Inkora wird dabei geschlossen) und startet neu */
 export async function installUpdate(update) {
   await update.install();
@@ -52,7 +75,7 @@ export async function autoUpdate(app, atStart = false) {
     [{ label: 'Später', value: false }, { label: 'Jetzt installieren', value: true, primary: true }]);
     app.updatePrompting = false;
     if (!ok) return;
-    if (app.docs.some((d) => d.dirty)) return toast('Bitte zuerst alle Dokumente speichern, dann unter Einstellungen → Updates installieren.', true);
+    if (!(await prepareInstall(app))) return;
     await installUpdate(u);
   } catch { /* offline oder GitHub nicht erreichbar: still weiter */ }
 }
