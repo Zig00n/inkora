@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inkora</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div id="bg-layer"></div>
+  <div id="app">
+    <header id="tabbar">
+      <button id="btn-prefs" class="icon-btn" title="Einstellungen"></button>
+      <div id="tabs"></div>
+      <button id="tab-new" class="icon-btn" title="Neu / Öffnen"></button>
+      <div class="spacer"></div>
+      <button id="btn-settings" class="icon-btn" title="Design &amp; Einstellungen"></button>
+    </header>
+    <nav id="ribbon"></nav>
+    <nav id="subbar"></nav>
+    <div id="textbar" hidden></div>
+    <main id="body">
+      <aside id="sidebar">
+        <div id="side-tabs"></div>
+        <div id="side-panels"></div>
+      </aside>
+      <div id="side-resizer"></div>
+      <section id="workspace">
+        <div id="start-screen"></div>
+        <canvas id="laser-canvas"></canvas>
+      </section>
+    </main>
+    <footer id="statusbar">
+      <span id="st-page"></span>
+      <span id="st-msg"></span>
+      <div class="spacer"></div>
+      <span id="st-zoom"></span>
+    </footer>
+  </div>
+  <div id="modal-root"></div>
+  <div id="menu-root"></div>
+  <div id="toast-root"></div>
+  <div id="print-root"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,386 @@
+// Speichern als PDF (Anmerkungen sichtbar in jedem PDF-Programm + bearbeitbar in Inkora) und Drucken.
+import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, rgb } from 'pdf-lib';
+import { OCG_NAME, DATA_FILE, pdfjs } from './doc.js';
+import { drawPageAnnots, patternShapes, drawPattern, isHl, inkOutline, isVector, arrowGeom } from './draw.js';
+import { drawObjects } from './rasterize.js';
+import { viewportTransform, mMul, mInv } from './util.js';
+
+const MARK = PDFName.of('InkoraOverlay');
+
+/** Rendert die Anmerkungen einer Seite in zwei PNGs (Textmarker / Rest). */
+async function renderOverlay(doc, page, size, scale, skip = new Set()) {
+  const make = () => {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(size.w * scale);
+    c.height = Math.ceil(size.h * scale);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    return [c, ctx];
+  };
+  const rest = page.annots.filter((a) => !skip.has(a.id));
+  const hasHl = rest.some(isHl);
+  const hasInk = rest.some((a) => !isHl(a));
+  if (!hasHl && !hasInk) return null;
+  await waitImages(doc, page);
+  const [hlC, hlCtx] = make();
+  const [inkC, inkCtx] = make();
+  drawPageAnnots(inkCtx, hlCtx, page, doc, { skip });
+  await drawObjects(inkCtx, page, scale);
+  const toPng = async (c) => new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
+  return { hl: hasHl ? await toPng(hlC) : null, ink: hasInk ? await toPng(inkC) : null };
+}
+
+function waitImages(doc, page) {
+  const ids = page.annots.filter((a) => a.type === 'image').map((a) => a.asset);
+  return Promise.all(ids.map((id) => new Promise((res) => {
+    const img = new Image();
+    img.onload = img.onerror = res;
+    img.src = doc.assets[id];
+  })));
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+/** Entfernt Inkora-Overlays eines früheren Speicherns */
+function stripOldOverlay(pdfDoc, page) {
+  const ctx = pdfDoc.context;
+  const contents = page.node.Contents();
+  if (contents instanceof PDFArray) {
+    for (let i = contents.size() - 1; i >= 0; i--) {
+      const ref = contents.get(i);
+      const s = ctx.lookup(ref);
+      if ((s instanceof PDFRawStream || s instanceof PDFStream) && s.dict.get(MARK)) {
+        contents.remove(i);
+        if (ref instanceof PDFRef) ctx.delete(ref); // nicht als Leiche in der Datei lassen
+      }
+    }
+  }
+  // alte Overlay-Bilder entfernen
+  const res = page.node.Resources();
+  const xo = res?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  for (const key of xo ? xo.keys() : []) {
+    if (!key.asString().startsWith('/Inkora')) continue;
+    const ref = xo.get(key);
+    xo.delete(key);
+    if (ref instanceof PDFRef) {
+      const img = ctx.lookup(ref);
+      const smask = img?.dict?.get(PDFName.of('SMask'));
+      if (smask instanceof PDFRef) ctx.delete(smask);
+      ctx.delete(ref);
+    }
+  }
+}
+
+function removeOldAttachment(pdfDoc) {
+  const ctx = pdfDoc.context;
+  const names = pdfDoc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+  const ef = names?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
+  const arr = ef?.lookupMaybe(PDFName.of('Names'), PDFArray);
+  if (!arr) return;
+  for (let i = arr.size() - 2; i >= 0; i -= 2) {
+    const n = arr.lookup(i);
+    const s = n?.decodeText?.() ?? n?.asString?.();
+    { // alle Anhänge entfernen – sie werden aus doc.attachments neu geschrieben
+      const specRef = arr.get(i + 1);
+      const spec = ctx.lookup(specRef);
+      const efRef = spec instanceof PDFDict ? spec.lookupMaybe(PDFName.of('EF'), PDFDict)?.get(PDFName.of('F')) : null;
+      if (efRef instanceof PDFRef) ctx.delete(efRef);
+      if (specRef instanceof PDFRef) ctx.delete(specRef);
+      arr.remove(i + 1);
+      arr.remove(i);
+    }
+  }
+}
+
+function getOrCreateOcg(pdfDoc) {
+  const ctx = pdfDoc.context;
+  let ocp = pdfDoc.catalog.lookupMaybe(PDFName.of('OCProperties'), PDFDict);
+  if (ocp) {
+    const ocgs = ocp.lookupMaybe(PDFName.of('OCGs'), PDFArray);
+    for (let i = 0; ocgs && i < ocgs.size(); i++) {
+      const g = ocgs.lookup(i, PDFDict);
+      const n = g?.lookup(PDFName.of('Name'));
+      if ((n?.decodeText?.() ?? n?.asString?.()) === OCG_NAME) return ocgs.get(i);
+    }
+  }
+  const ocgRef = ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of(OCG_NAME) }));
+  if (!ocp) {
+    ocp = ctx.obj({ OCGs: [], D: { Order: [], ON: [] } });
+    pdfDoc.catalog.set(PDFName.of('OCProperties'), ocp);
+  }
+  const push = (dict, key) => {
+    let a = dict.lookupMaybe(PDFName.of(key), PDFArray);
+    if (!a) { a = ctx.obj([]); dict.set(PDFName.of(key), a); }
+    a.push(ocgRef);
+  };
+  push(ocp, 'OCGs');
+  const d = ocp.lookupMaybe(PDFName.of('D'), PDFDict);
+  if (d) { push(d, 'Order'); if (d.lookupMaybe(PDFName.of('ON'), PDFArray) || !d.get(PDFName.of('BaseState'))) push(d, 'ON'); }
+  return ocgRef;
+}
+
+/**
+ * Baut die PDF. flatten=true: ohne Inkora-Daten (reine Weitergabe-Kopie).
+ * progress(i, n) für Fortschrittsanzeige.
+ */
+export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true } = {}) {
+  const pdfDoc = doc.bytes
+    ? await PDFDocument.load(doc.bytes, { ignoreEncryption: true, updateMetadata: false })
+    : await PDFDocument.create();
+  const ctx = pdfDoc.context;
+  const srcPages = doc.bytes ? pdfDoc.getPages() : [];
+  // Erst alle alten Overlays entfernen (Ressourcen können zwischen Seiten geteilt sein)
+  for (const sp of srcPages) stripOldOverlay(pdfDoc, sp);
+
+  // Seiten in Modell-Reihenfolge neu aufbauen (Duplikate werden kopiert)
+  const used = new Set();
+  const needCopy = [];
+  const foreign = new Map(); // srcId -> [modelIndex]
+  doc.pages.forEach((p, i) => {
+    if (p.kind !== 'pdf') return;
+    const s = p.src || 'main';
+    if (s !== 'main') { if (!foreign.has(s)) foreign.set(s, []); foreign.get(s).push(i); return; }
+    if (used.has(p.index)) needCopy.push(i);
+    used.add(p.index);
+  });
+  const copies = new Map();
+  if (needCopy.length) {
+    const cp = await pdfDoc.copyPages(pdfDoc, needCopy.map((i) => doc.pages[i].index));
+    needCopy.forEach((i, k) => copies.set(i, cp[k]));
+  }
+  // Seiten aus weiteren eingefügten PDFs übernehmen
+  for (const [s, idxs] of foreign) {
+    const other = await PDFDocument.load(doc.sources.get(s).bytes, { ignoreEncryption: true, updateMetadata: false });
+    for (const op of other.getPages()) stripOldOverlay(other, op);
+    const cp = await pdfDoc.copyPages(other, idxs.map((i) => doc.pages[i].index));
+    idxs.forEach((i, k) => copies.set(i, cp[k]));
+  }
+  for (let i = pdfDoc.getPageCount() - 1; i >= 0; i--) pdfDoc.removePage(i);
+
+  const ocgRef = flatten ? null : getOrCreateOcg(pdfDoc);
+  const pages = doc.pages;
+  for (let i = 0; i < pages.length; i++) {
+    progress?.(i, pages.length);
+    const p = pages[i];
+    let page;
+    if (p.kind === 'pdf') {
+      page = copies.get(i) || srcPages[p.index];
+      pdfDoc.addPage(page);
+    } else {
+      page = pdfDoc.addPage([p.w, p.h]);
+      const { lines, dots } = patternShapes(p.pattern, p.w, p.h);
+      for (const l of lines) page.drawLine({ start: { x: l.x1, y: p.h - l.y1 }, end: { x: l.x2, y: p.h - l.y2 }, thickness: l.lw, color: hexToRgb(l.c) });
+      for (const d of dots) page.drawCircle({ x: d.x, y: p.h - d.y, size: d.r, color: hexToRgb(d.c) });
+    }
+    const totalRot = doc.totalRotation(p);
+    page.node.set(PDFName.of('Rotate'), ctx.obj(totalRot));
+
+    if (!p.annots.length || !overlay) continue;
+    const size = doc.pageSize(p);
+    // Freihand-Striche als Vektoren (gestochen scharf in jedem Zoom), Rest als Bild
+    const vec = p.annots.filter((a) => isVector(a) && (a.type !== 'ink' || a.points?.length));
+    const ov = await renderOverlay(doc, p, size, scale, new Set(vec.map((a) => a.id)));
+    if (!ov && !vec.length) continue;
+
+    // Transformation: Bild (Einheitsquadrat) → Ansicht (y nach unten) → PDF-Benutzerraum
+    const view = p.kind === 'pdf' ? p.view : [0, 0, p.w, p.h];
+    const vt = viewportTransform(view, totalRot);
+    const S = [size.w, 0, 0, -size.h, 0, size.h];
+    const M = mMul(mInv(vt.transform), S).map((n) => +n.toFixed(5));
+
+    let { Resources, Contents } = page.node.normalizedEntries();
+    if (!Contents) { Contents = ctx.obj([]); page.node.set(PDFName.of('Contents'), Contents); } // leere Seite ohne Inhaltsstrom
+    const xo = Resources.lookupMaybe(PDFName.of('XObject'), PDFDict) || (() => { const d = ctx.obj({}); Resources.set(PDFName.of('XObject'), d); return d; })();
+    let ops = 'Q q\n';
+    if (ocgRef) {
+      const props = Resources.lookupMaybe(PDFName.of('Properties'), PDFDict) || (() => { const d = ctx.obj({}); Resources.set(PDFName.of('Properties'), d); return d; })();
+      props.set(PDFName.of('InkoraOC'), ocgRef);
+      ops += '/OC /InkoraOC BDC\n';
+    }
+    const gsDict = () => Resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict) || (() => { const d = ctx.obj({}); Resources.set(PDFName.of('ExtGState'), d); return d; })();
+    const VM = mInv(vt.transform).map((n) => +n.toFixed(5)).join(' ');
+    const vecOps = (hl) => {
+      const list = vec.filter((a) => isHl(a) === hl);
+      if (!list.length) return '';
+      let o = `q ${VM} cm\n`;
+      for (const a of list) o += (a.type === 'ink' ? inkOps : shapeOps)(a, (alpha) => {
+        const name = `InkoraA${hl ? 'M' : ''}${Math.round(alpha * 100)}`;
+        gsDict().set(PDFName.of(name), ctx.obj({ Type: 'ExtGState', CA: alpha, ca: alpha, ...(hl ? { BM: 'Multiply' } : {}) }));
+        return name;
+      });
+      return o + 'Q\n';
+    };
+    if (ov?.hl) {
+      const img = await pdfDoc.embedPng(ov.hl);
+      xo.set(PDFName.of(`InkoraHL${i}`), img.ref);
+      gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
+      ops += `q /InkoraMul gs ${M.join(' ')} cm /InkoraHL${i} Do Q\n`;
+    }
+    ops += vecOps(true);
+    if (ov?.ink) {
+      const img = await pdfDoc.embedPng(ov.ink);
+      xo.set(PDFName.of(`InkoraInk${i}`), img.ref);
+      ops += `q ${M.join(' ')} cm /InkoraInk${i} Do Q\n`;
+    }
+    ops += vecOps(false);
+    if (ocgRef) ops += 'EMC\n';
+    ops += 'Q\n';
+    const pre = ctx.stream('q\n', { InkoraOverlay: true });
+    const post = ctx.stream(ops, { InkoraOverlay: true });
+    Contents.insert(0, ctx.register(pre));
+    Contents.push(ctx.register(post));
+  }
+
+  removeOldAttachment(pdfDoc);
+  for (const at of doc.attachments || []) {
+    await pdfDoc.attach(at.data, at.name, { modificationDate: new Date() });
+  }
+  if (!flatten) {
+    const idx = new Map(pages.map((p, i) => [p.id, i]));
+    const data = {
+      app: 'Inkora', version: 1,
+      pages: pages.map((p) => ({ annots: p.annots })),
+      assets: usedAssets(doc),
+      bookmarks: (doc.bookmarks || []).filter((b) => idx.has(b.pageId)).map((b) => ({ title: b.title, page: idx.get(b.pageId) })),
+    };
+    await pdfDoc.attach(new TextEncoder().encode(JSON.stringify(data)), DATA_FILE, {
+      mimeType: 'application/json',
+      description: 'Bearbeitbare Inkora-Anmerkungen',
+      modificationDate: new Date(),
+    });
+  }
+  pdfDoc.setModificationDate(new Date());
+  pdfDoc.setProducer('Inkora');
+  return pdfDoc.save({ useObjectStreams: true });
+}
+
+const f2 = (n) => +n.toFixed(2);
+const pathOps = (pts) => pts.map(([x, y], i) => `${f2(x)} ${f2(y)} ${i ? 'l' : 'm'}`).join(' ');
+let colorCtx;
+function pdfColor(c) {
+  colorCtx ||= document.createElement('canvas').getContext('2d');
+  colorCtx.fillStyle = '#000';
+  colorCtx.fillStyle = c || '#000';
+  const h = colorCtx.fillStyle; // normalisiert: #rrggbb oder rgba(...)
+  const m = h.startsWith('#') ? [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)) : h.match(/[\d.]+/g).slice(0, 3).map(Number);
+  return m.map((v) => +(v / 255).toFixed(4)).join(' ');
+}
+
+/** PDF-Zeichenbefehle für einen Freihand-Strich in Ansichtskoordinaten. gs(alpha) liefert einen ExtGState-Namen. */
+export function inkOps(a, gs) {
+  const col = pdfColor(a.color), alpha = a.opacity ?? 1;
+  const pts = a.points;
+  let o = 'q ';
+  if (alpha < 1 || a.hl) o += `/${gs(alpha)} gs `;
+  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${pathOps(inkOutline(pts, a.width))} h f Q\n`;
+  if (a.fill && a.closed) o += `q /${gs(alpha * 0.35)} gs ${pdfColor(a.fill)} rg ${pathOps(pts)} h f Q `;
+  o += `${col} RG ${f2(a.width)} w ${a.hl ? 2 : 1} J 1 j `;
+  if (pts.length === 1) o += `${f2(pts[0][0])} ${f2(pts[0][1])} m ${f2(pts[0][0] + 0.01)} ${f2(pts[0][1])} l `;
+  else if (a.straight) o += pathOps(pts) + (a.closed ? ' h ' : ' ');
+  else {
+    // wie strokePath: quadratische Kurven zwischen Mittelpunkten, als kubische Bézier
+    let [cx, cy] = pts[0];
+    o += `${f2(cx)} ${f2(cy)} m `;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [qx, qy] = pts[i], ex = (qx + pts[i + 1][0]) / 2, ey = (qy + pts[i + 1][1]) / 2;
+      o += `${f2(cx + (2 / 3) * (qx - cx))} ${f2(cy + (2 / 3) * (qy - cy))} ${f2(ex + (2 / 3) * (qx - ex))} ${f2(ey + (2 / 3) * (qy - ey))} ${f2(ex)} ${f2(ey)} c `;
+      cx = ex; cy = ey;
+    }
+    const l = pts[pts.length - 1];
+    o += `${f2(l[0])} ${f2(l[1])} l `;
+  }
+  return o + 'S Q\n';
+}
+
+/** PDF-Zeichenbefehle für Linie/Pfeil/Rechteck/Ellipse (Ansichtskoordinaten) */
+export function shapeOps(a, gs) {
+  const col = pdfColor(a.color), alpha = a.opacity ?? 1;
+  let o = 'q ' + (alpha < 1 ? `/${gs(alpha)} gs ` : '');
+  if (a.type === 'line') {
+    const { ex, ey, tri } = arrowGeom(a);
+    o += `${col} RG ${col} rg ${f2(a.width)} w 1 J `;
+    if (a.dash) o += `[${f2(a.width * 3)} ${f2(a.width * 2)}] 0 d `;
+    o += `${f2(a.x1)} ${f2(a.y1)} m ${f2(ex)} ${f2(ey)} l S [] 0 d `;
+    if (tri) o += pathOps(tri) + ' h f ';
+    return o + 'Q\n';
+  }
+  const x = Math.min(a.x, a.x + a.w), y = Math.min(a.y, a.y + a.h), w = Math.abs(a.w), hh = Math.abs(a.h);
+  let path;
+  if (a.type === 'rect') path = `${f2(x)} ${f2(y)} ${f2(w)} ${f2(hh)} re`;
+  else {
+    // Ellipse aus 4 Bézier-Bögen
+    const k = 0.5523, cx = x + w / 2, cy = y + hh / 2, rx = w / 2, ry = hh / 2;
+    path = `${f2(cx + rx)} ${f2(cy)} m ` +
+      `${f2(cx + rx)} ${f2(cy + k * ry)} ${f2(cx + k * rx)} ${f2(cy + ry)} ${f2(cx)} ${f2(cy + ry)} c ` +
+      `${f2(cx - k * rx)} ${f2(cy + ry)} ${f2(cx - rx)} ${f2(cy + k * ry)} ${f2(cx - rx)} ${f2(cy)} c ` +
+      `${f2(cx - rx)} ${f2(cy - k * ry)} ${f2(cx - k * rx)} ${f2(cy - ry)} ${f2(cx)} ${f2(cy - ry)} c ` +
+      `${f2(cx + k * rx)} ${f2(cy - ry)} ${f2(cx + rx)} ${f2(cy - k * ry)} ${f2(cx + rx)} ${f2(cy)} c h`;
+  }
+  if (a.fill) o += `q /${gs(alpha * 0.35)} gs ${pdfColor(a.fill)} rg ${path} f Q `;
+  return o + `${col} RG ${f2(a.width)} w ${path} S Q\n`;
+}
+
+function usedAssets(doc) {
+  const out = {};
+  for (const p of doc.pages) for (const a of p.annots) if (a.type === 'image' && doc.assets[a.asset]) out[a.asset] = doc.assets[a.asset];
+  return out;
+}
+
+/** Rendert eine Seite komplett (PDF + Anmerkungen) auf ein Canvas */
+export async function renderFullPage(doc, p, scale) {
+  const size = doc.pageSize(p);
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(size.w * scale);
+  c.height = Math.ceil(size.h * scale);
+  const ctx = c.getContext('2d');
+  if (p.kind === 'pdf') {
+    const page = await doc.pdfFor(p).getPage(p.index + 1);
+    const params = { canvas: c, viewport: page.getViewport({ scale, rotation: doc.totalRotation(p) }), annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS };
+    if (doc.ocFor(p)) params.optionalContentConfigPromise = Promise.resolve(doc.ocFor(p));
+    await page.render(params).promise;
+  } else {
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    drawPattern(ctx, p.pattern, size.w, size.h);
+  }
+  // Textmarker multiplizieren
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  await waitImages(doc, p);
+  const hl = document.createElement('canvas');
+  hl.width = c.width; hl.height = c.height;
+  const hctx = hl.getContext('2d');
+  hctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const ink = document.createElement('canvas');
+  ink.width = c.width; ink.height = c.height;
+  const ictx = ink.getContext('2d');
+  ictx.setTransform(scale, 0, 0, scale, 0, 0);
+  drawPageAnnots(ictx, hctx, p, doc);
+  await drawObjects(ictx, p, scale);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(hl, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(ink, 0, 0);
+  return c;
+}
+
+export async function printDoc(doc, pageIndices, onProgress) {
+  const root = document.getElementById('print-root');
+  root.innerHTML = '';
+  const urls = [];
+  for (let k = 0; k < pageIndices.length; k++) {
+    onProgress?.(k, pageIndices.length);
+    const c = await renderFullPage(doc, doc.pages[pageIndices[k]], 3);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    const img = new Image();
+    img.src = url;
+    root.append(img);
+  }
+  await Promise.all([...root.querySelectorAll('img')].map((im) => im.decode().catch(() => {})));
+  window.print();
+  setTimeout(() => { root.innerHTML = ''; urls.forEach(URL.revokeObjectURL); }, 1000);
+}

@@ -1,0 +1,714 @@
+// Zeiger-Eingabe für alle Werkzeuge.
+import { uid, menu, toast } from './util.js';
+import { selectText, snapStroke, isScribble } from './textsel.js';
+import { renderFullPage } from './export.js';
+import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, simplify, boxIntersects, measureStamp, inkSvg } from './draw.js';
+import { inkToShape } from './onenote.js';
+
+/** Platzhalter in Stempeln: {datum}, {zeit} */
+export const stampText = (t) => t.replace(/\{datum\}/gi, new Date().toLocaleDateString('de-DE')).replace(/\{zeit\}/gi, new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+import { handlePositions } from './viewer.js';
+
+export const DRAW_TOOLS = new Set(['pen', 'highlighter', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'note', 'polygon', 'measure', 'lasso', 'snapshot', 'zoom']);
+export const TEXT_TOOLS = new Set(['text', 'textmark', 'textselect']);
+
+function pointInPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export class Input {
+  constructor(app) {
+    this.app = app;
+    this.drag = null;
+    this.spaceDown = false;
+  }
+
+  attach(viewer) {
+    const el = viewer.el;
+    el.addEventListener('pointerdown', (e) => this.down(viewer, e));
+    el.addEventListener('pointermove', (e) => this.move(viewer, e));
+    el.addEventListener('pointerup', (e) => this.up(viewer, e));
+    el.addEventListener('pointercancel', (e) => this.up(viewer, e, true));
+    el.addEventListener('contextmenu', (e) => this.context(viewer, e));
+    el.addEventListener('dblclick', (e) => this.dblclick(viewer, e));
+    // Zwei-Finger-Zoom (Touch)
+    el.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 2 || this.app.settings.gesturePinch === false) return;
+      e.preventDefault();
+      const [a, b] = e.touches;
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const c = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+      if (!this.pinch) {
+        if (this.drag && this.drag.kind !== 'pan') this.up(viewer, { pointerId: this.drag.pointerId }, true);
+        this.drag = null;
+        this.pinch = { d, z: viewer.zoom };
+      } else viewer.setZoom(this.pinch.z * (d / this.pinch.d), c);
+    }, { passive: false });
+    el.addEventListener('touchend', (e) => { if (e.touches.length < 2) this.pinch = null; });
+  }
+
+  get tool() { return this.app.tool; }
+  opts(t = this.tool) { return this.app.toolOpts[t] || {}; }
+
+  down(viewer, e) {
+    const app = this.app;
+    if (this.drag) return;
+    const pageEl = e.target.closest?.('.page');
+    const v = pageEl && viewer.views.get(pageEl.dataset.id);
+    const editingEl = viewer.editing && viewer.objElement(viewer.editing.pageId, viewer.editing.annotId);
+    if (editingEl && editingEl.contains(e.target)) return; // Klick im Texteditor: Browser übernimmt
+
+    // Pan: mittlere Taste, Leertaste oder Hand
+    if (e.button === 1 || (e.button === 0 && (this.spaceDown || this.tool === 'hand'))) {
+      e.preventDefault();
+      this.startPan(viewer, e);
+      return;
+    }
+    // Stift-Tasten (Einstellungen → Stift & Eingabe): Radierende (Stift umgedreht) und Seitentaste
+    const S = app.settings;
+    const eraserEnd = e.pointerType === 'pen' && !!(e.buttons & 32);
+    const barrel = e.pointerType === 'pen' && !eraserEnd && (e.button === 2 || !!(e.buttons & 2));
+    const barrelAct = S.penBarrel || 'context';
+    if (e.button !== 0 && !eraserEnd && !(barrel && barrelAct !== 'context')) return;
+
+    if (viewer.editing) app.text.finish();
+    let tool = this.tool;
+    let eraseMode = null;
+    if (eraserEnd) {
+      const m = S.penEraserEnd || 'eraser';
+      if (m === 'none') return;
+      if (m.startsWith('eraser')) { tool = 'eraser'; eraseMode = { 'eraser-point': 'point', 'eraser-stroke': 'stroke' }[m] || null; } else tool = m;
+    } else if (barrel) {
+      e.preventDefault();
+      this.penBarrelAt = Date.now(); // Kontextmenü danach unterdrücken
+      if (barrelAct === 'undo') { app.undo(); return; }
+      if (barrelAct === 'redo') { app.redo(); return; }
+      if (barrelAct.startsWith('eraser')) { tool = 'eraser'; eraseMode = { 'eraser-point': 'point', 'eraser-stroke': 'stroke' }[barrelAct] || null; } else tool = barrelAct;
+    }
+    if (tool === 'hand' && tool !== this.tool) { e.preventDefault(); this.startPan(viewer, e); return; }
+    if (e.pointerType === 'mouse' && app.settings.mouseSelects && ['pen', 'highlighter', 'eraser'].includes(tool)) tool = 'select'; // Maus wählt aus, Stift zeichnet
+    if (e.pointerType === 'touch' && app.settings.penOnly && (DRAW_TOOLS.has(tool) || TEXT_TOOLS.has(tool))) return; // Finger scrollt
+    if (this.pinch) return;
+    if (e.pointerType === 'touch' && tool === 'select' && app.settings.penOnly) return;
+
+    if (!v) {
+      if (tool === 'select') viewer.clearSelection();
+      return;
+    }
+    const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
+    const page = viewer.doc.pageById(v.id);
+    viewer.el.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    viewer.el.focus({ preventScroll: true });
+    app.setActivePage(viewer, v.id);
+
+    switch (tool) {
+      case 'pen':
+      case 'highlighter': {
+        const hl = tool === 'highlighter';
+        const o = this.opts(tool);
+        const a = {
+          id: uid(), type: 'ink', color: o.color, width: o.width, hl, points: [[x, y, e.pressure || 0.5]],
+          pressure: !hl && app.settings.pressure && e.pointerType === 'pen',
+        };
+        if (o.opacity && o.opacity < 1) a.opacity = o.opacity;
+        this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap && page.kind === 'pdf' ? viewer.doc.textItems(page) : null };
+        this.inkSegment(this.drag, x, y, e.pressure || 0.5, true);
+        this.armShapeHold(this.drag);
+        break;
+      }
+      case 'eraser':
+        this.drag = { kind: 'erase', viewer, v, page, changed: false, pointerId: e.pointerId, mode: eraseMode };
+        this.eraseAt(this.drag, x, y);
+        break;
+      case 'line':
+      case 'arrow':
+      case 'measure':
+      case 'rect':
+      case 'ellipse': {
+        const o = this.opts(tool);
+        const a = tool === 'line' || tool === 'arrow' || tool === 'measure'
+          ? { id: uid(), type: 'line', arrow: tool === 'arrow', x1: x, y1: y, x2: x, y2: y, color: o.color, width: o.width, ...(tool === 'measure' ? { measure: true, scale: o.scale || 1 } : {}) }
+          : { id: uid(), type: tool, x, y, w: 0, h: 0, color: o.color, width: o.width, fill: o.fill ? o.color : null };
+        this.drag = { kind: 'shape', viewer, v, a, x0: x, y0: y, pointerId: e.pointerId };
+        break;
+      }
+      case 'text': {
+        const hit = [...page.annots].reverse().find((a) => a.type === 'text' && hitTest(a, x, y, 2));
+        if (hit) app.text.edit(viewer, v.id, hit.id, e.clientX, e.clientY);
+        else app.text.create(viewer, v.id, x, y);
+        break;
+      }
+      case 'note': {
+        const hit = [...page.annots].reverse().find((a) => a.type === 'note' && hitTest(a, x, y, 2));
+        if (hit) app.openNote(viewer, v.id, hit.id);
+        else {
+          viewer.doc.checkpoint();
+          const a = { id: uid(), type: 'note', x: x - 11, y: y - 11, color: this.opts('note').color, text: '', created: new Date().toISOString() };
+          page.annots.push(a);
+          viewer.redrawPage(v.id);
+          app.openNote(viewer, v.id, a.id, true);
+        }
+        break;
+      }
+      case 'stamp': {
+        const o = this.opts('stamp');
+        const hgt = o.size || 28;
+        const text = stampText(o.text);
+        const w = measureStamp(text, hgt);
+        viewer.doc.checkpoint();
+        page.annots.push({ id: uid(), type: 'stamp', text, color: o.color, x: x - w / 2, y: y - hgt / 2, w, h: hgt });
+        viewer.redrawPage(v.id);
+        break;
+      }
+      case 'laser':
+        break;
+      case 'polygon':
+        this.polyClick(viewer, v, page, x, y);
+        break;
+      case 'textmark':
+      case 'textselect': {
+        const d = (this.drag = { kind: 'textsel', tool, viewer, v, page, x0: x, y0: y, x1: x, y1: y, items: null, pointerId: e.pointerId });
+        viewer.doc.textItems(page).then((items) => { d.items = items; if (this.drag === d) this.previewTextSel(d); });
+        break;
+      }
+      case 'lasso': {
+        if (viewer.selection.pageId === v.id && viewer.selection.ids.size) {
+          const u = viewer.selectionBox();
+          const onHandle = handlePositions(u).some(([hx, hy]) => Math.abs(hx - x) <= 7 / viewer.scale && Math.abs(hy - y) <= 7 / viewer.scale);
+          const onSel = x >= u.x && x <= u.x + u.w && y >= u.y && y <= u.y + u.h; // ganze Auswahl-Box greifbar
+          if (onHandle || onSel) { this.selectDown(viewer, v, page, x, y, e); break; }
+        }
+        viewer.clearSelection();
+        this.drag = { kind: 'lasso', viewer, v, page, pts: [[x, y]], el: null, pointerId: e.pointerId };
+        break;
+      }
+      case 'snapshot':
+      case 'zoom':
+        this.drag = { kind: tool, viewer, v, page, x0: x, y0: y, el: null, pointerId: e.pointerId, alt: e.altKey || e.ctrlKey, cx: e.clientX, cy: e.clientY };
+        break;
+      case 'select':
+      default:
+        this.selectDown(viewer, v, page, x, y, e);
+    }
+  }
+
+  selectDown(viewer, v, page, x, y, e) {
+    const app = this.app;
+    const tol = 4 / viewer.zoom;
+    if (app.text.toggleTodoAt(viewer, v, e.clientX, e.clientY)) return;
+    // Griffe der aktuellen Auswahl
+    if (viewer.selection.pageId === v.id && viewer.selection.ids.size) {
+      const u = viewer.selectionBox();
+      const sel = viewer.selectedAnnots();
+      const canResize = !(sel.length === 1 && sel[0].type === 'note');
+      if (canResize) {
+        const hi = handlePositions(u).findIndex(([hx, hy]) => Math.abs(hx - x) <= 7 / viewer.scale && Math.abs(hy - y) <= 7 / viewer.scale);
+        if (hi >= 0) {
+          this.drag = { kind: 'resize', viewer, v, page, hi, u, x0: x, y0: y, orig: JSON.stringify(sel), started: false, pointerId: e.pointerId };
+          return;
+        }
+      }
+    }
+    let hit = [...page.annots].reverse().find((a) => hitTest(a, x, y, tol));
+    if (!hit && viewer.selection.pageId === v.id && viewer.selection.ids.size) {
+      const u = viewer.selectionBox(); // Klick irgendwo in die Auswahl-Box verschiebt die Auswahl
+      if (x >= u.x && x <= u.x + u.w && y >= u.y && y <= u.y + u.h) hit = viewer.selectedAnnots()[0];
+    }
+    if (hit) {
+      app.lastClick = null;
+      let ids = viewer.selection.pageId === v.id ? new Set(viewer.selection.ids) : new Set();
+      if (e.shiftKey || e.ctrlKey) {
+        ids.has(hit.id) ? ids.delete(hit.id) : ids.add(hit.id);
+      } else if (!ids.has(hit.id)) ids = new Set([hit.id]);
+      viewer.setSelection(v.id, ids);
+      const sel = viewer.selectedAnnots();
+      this.drag = { kind: 'move', viewer, v, page, x0: x, y0: y, orig: JSON.stringify(sel), u: unionBox(sel.map(bbox)), started: false, pointerId: e.pointerId, alt: e.altKey };
+    } else {
+      if (!e.shiftKey) viewer.clearSelection();
+      app.lastClick = { viewer, pageId: v.id, x, y };
+      this.drag = { kind: 'marquee', viewer, v, page, x0: x, y0: y, el: null, pointerId: e.pointerId };
+    }
+  }
+
+  move(viewer, e) {
+    const app = this.app;
+    if (this.tool === 'laser' || app.presentLaser) app.laser.point(e.clientX, e.clientY);
+    const pl = this.poly;
+    if (pl && pl.viewer === viewer && !this.drag) {
+      const [px, py] = viewer.toPage(pl.v, e.clientX, e.clientY);
+      viewer.drawAnnots(pl.v, { ...pl.a, points: [...pl.a.points, [px, py, 0.5]] });
+    }
+    const d = this.drag;
+    if (!d || d.viewer !== viewer) return;
+    if (d.kind === 'pan') {
+      viewer.el.scrollLeft = d.sl - (e.clientX - d.cx);
+      viewer.el.scrollTop = d.st - (e.clientY - d.cy);
+      return;
+    }
+    if (e.pointerId !== d.pointerId) return;
+    const [x, y] = viewer.toPage(d.v, e.clientX, e.clientY);
+    switch (d.kind) {
+      case 'ink': {
+        const evs = e.getCoalescedEvents?.() || [e];
+        if (e.shiftKey) {
+          // gerade Linie
+          const p0 = d.a.points[0];
+          d.a.points = [p0, [x, y, e.pressure || 0.5]];
+          viewer.drawAnnots(d.v, d.a);
+          d.straight = true;
+        } else if (d.straight) {
+          d.a.points.push([x, y, e.pressure || 0.5]);
+          viewer.drawAnnots(d.v, d.a);
+        } else if (!d.shape) {
+          const n0 = d.a.points.length;
+          for (const ce of evs) {
+            const [cx, cy] = viewer.toPage(d.v, ce.clientX, ce.clientY);
+            this.inkSegment(d, cx, cy, ce.pressure || 0.5);
+          }
+          if (d.a.points.length !== n0) this.armShapeHold(d);
+        }
+        break;
+      }
+      case 'erase':
+        for (const ce of e.getCoalescedEvents?.() || [e]) {
+          const [cx, cy] = viewer.toPage(d.v, ce.clientX, ce.clientY);
+          this.eraseAt(d, cx, cy);
+        }
+        break;
+      case 'shape': {
+        const a = d.a;
+        if (a.type === 'line') {
+          let x2 = x, y2 = y;
+          if (e.shiftKey) {
+            const ang = Math.round(Math.atan2(y - d.y0, x - d.x0) / (Math.PI / 4)) * (Math.PI / 4);
+            const len = Math.hypot(x - d.x0, y - d.y0);
+            x2 = d.x0 + Math.cos(ang) * len;
+            y2 = d.y0 + Math.sin(ang) * len;
+          }
+          a.x2 = x2; a.y2 = y2;
+        } else {
+          let w = x - d.x0, hh = y - d.y0;
+          if (e.shiftKey) { const m = Math.max(Math.abs(w), Math.abs(hh)); w = Math.sign(w || 1) * m; hh = Math.sign(hh || 1) * m; }
+          a.x = Math.min(d.x0, d.x0 + w); a.y = Math.min(d.y0, d.y0 + hh); a.w = Math.abs(w); a.h = Math.abs(hh);
+        }
+        viewer.drawAnnots(d.v, a);
+        break;
+      }
+      case 'move': {
+        const dx = x - d.x0, dy = y - d.y0;
+        if (!d.started) {
+          if (Math.hypot(dx, dy) * viewer.scale < 3) return;
+          d.started = true;
+          viewer.doc.checkpoint();
+          if (d.alt) {
+            // Alt+Ziehen = Duplikat
+            const copies = JSON.parse(d.orig).map((a) => ({ ...a, id: uid() }));
+            d.page.annots.push(...copies);
+            d.orig = JSON.stringify(copies);
+            viewer.setSelection(d.v.id, copies.map((c) => c.id));
+          }
+        }
+        const to = { ...d.u, x: d.u.x + dx, y: d.u.y + dy };
+        this.applyTransform(d, to);
+        break;
+      }
+      case 'resize': {
+        if (!d.started) {
+          d.started = true;
+          viewer.doc.checkpoint();
+        }
+        let { x: x0, y: y0, w, h: hh } = d.u;
+        let x1 = x0 + w, y1 = y0 + hh;
+        const hi = d.hi;
+        if ([0, 3, 5].includes(hi)) x0 = Math.min(x, x1 - 4);
+        if ([2, 4, 7].includes(hi)) x1 = Math.max(x, x0 + 4);
+        if ([0, 1, 2].includes(hi)) y0 = Math.min(y, y1 - 4);
+        if ([5, 6, 7].includes(hi)) y1 = Math.max(y, y0 + 4);
+        const sel = JSON.parse(d.orig);
+        const keepRatio = e.shiftKey || (sel.length === 1 && sel[0].type === 'image' && !e.altKey);
+        if (keepRatio && [0, 2, 5, 7].includes(hi) && d.u.w && d.u.h) {
+          const r = d.u.w / d.u.h;
+          const nw = x1 - x0, nh = y1 - y0;
+          if (nw / nh > r) { const cw = nh * r; if ([0, 5].includes(hi)) x0 = x1 - cw; else x1 = x0 + cw; }
+          else { const ch = nw / r; if ([0, 2].includes(hi)) y0 = y1 - ch; else y1 = y0 + ch; }
+        }
+        this.applyTransform(d, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        break;
+      }
+      case 'textsel':
+        d.x1 = x; d.y1 = y;
+        this.previewTextSel(d);
+        break;
+      case 'lasso': {
+        d.pts.push([x, y]);
+        if (!d.el) {
+          d.el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          d.el.setAttribute('class', 'lasso');
+          d.el.innerHTML = '<polygon/>';
+          d.v.selL.append(d.el);
+        }
+        const s = viewer.scale;
+        d.el.firstChild.setAttribute('points', d.pts.map(([px, py]) => px * s + ',' + py * s).join(' '));
+        break;
+      }
+      case 'snapshot':
+      case 'zoom':
+      case 'marquee': {
+        const r = { x: Math.min(d.x0, x), y: Math.min(d.y0, y), w: Math.abs(x - d.x0), h: Math.abs(y - d.y0) };
+        if (!d.el) { d.el = document.createElement('div'); d.el.className = 'marquee' + (d.kind === 'snapshot' ? ' snap' : ''); d.v.selL.append(d.el); }
+        const s = viewer.scale;
+        Object.assign(d.el.style, { left: r.x * s + 'px', top: r.y * s + 'px', width: r.w * s + 'px', height: r.h * s + 'px' });
+        d.r = r;
+        break;
+      }
+    }
+  }
+
+  applyTransform(d, to) {
+    const orig = JSON.parse(d.orig);
+    const byId = new Map(orig.map((a) => [a.id, a]));
+    d.page.annots = d.page.annots.map((a) => {
+      const o = byId.get(a.id);
+      if (!o) return a;
+      const c = structuredClone(o);
+      transformAnnot(c, d.u, to);
+      return c;
+    });
+    d.viewer.drawAnnots(d.v);
+    d.viewer.renderObjects(d.v);
+    d.viewer.renderSelection();
+  }
+
+  up(viewer, e, cancel = false) {
+    const d = this.drag;
+    if (!d || d.viewer !== viewer) return;
+    if (d.kind !== 'pan' && e.pointerId !== d.pointerId) return;
+    this.drag = null;
+    viewer.el.classList.remove('panning');
+    try { viewer.el.releasePointerCapture(e.pointerId); } catch {}
+    const doc = viewer.doc;
+    switch (d.kind) {
+      case 'ink': {
+        if (cancel) { viewer.drawAnnots(d.v); break; }
+        this.finishInk(d);
+        break;
+      }
+      case 'erase':
+        if (d.changed) viewer.redrawPage(d.v.id);
+        break;
+      case 'shape': {
+        const b = bbox(d.a);
+        if (Math.max(b.w, b.h) - d.a.width < 2 || cancel) { viewer.drawAnnots(d.v); break; }
+        doc.checkpoint();
+        doc.pageById(d.v.id).annots.push(d.a);
+        viewer.redrawPage(d.v.id);
+        break;
+      }
+      case 'move':
+      case 'resize':
+        if (d.started) viewer.redrawPage(d.v.id);
+        break;
+      case 'textsel': {
+        d.v.selL.querySelectorAll('.text-sel').forEach((el) => el.remove());
+        const sel = d.items && selectText(d.items, [d.x0, d.y0], [d.x1, d.y1]);
+        if (!sel || cancel) { viewer.drawAnnots(d.v); break; }
+        if (d.tool === 'textselect') {
+          navigator.clipboard.writeText(sel.text).then(() => toast('Text kopiert ✓'), () => toast('Kopieren nicht möglich', true));
+          for (const r of sel.rects) this.textSelBox(d, r, true);
+          setTimeout(() => d.v.selL.querySelectorAll('.text-sel').forEach((el) => el.remove()), 900);
+          break;
+        }
+        const o = this.opts('textmark');
+        doc.checkpoint();
+        d.page.annots.push({ id: uid(), type: 'markup', style: o.style || 'highlight', color: o.color, rects: sel.rects, text: sel.text });
+        viewer.redrawPage(d.v.id);
+        break;
+      }
+      case 'lasso': {
+        d.el?.remove();
+        if (d.pts.length < 3 || cancel) break;
+        const ids = d.page.annots.filter((a) => { const b = bbox(a); return pointInPoly(b.x + b.w / 2, b.y + b.h / 2, d.pts); }).map((a) => a.id);
+        viewer.setSelection(d.v.id, ids);
+        break;
+      }
+      case 'snapshot': {
+        d.el?.remove();
+        if (cancel || !d.r || d.r.w < 4 || d.r.h < 4) break;
+        this.snapshot(viewer, d.page, d.r);
+        break;
+      }
+      case 'zoom': {
+        d.el?.remove();
+        if (cancel) break;
+        if (!d.r || d.r.w * viewer.scale < 8) {
+          viewer.setZoom(viewer.zoom * (d.alt ? 1 / 1.5 : 1.5), { x: d.cx, y: d.cy });
+        } else {
+          const z = Math.min(viewer.el.clientWidth / (d.r.w * viewer.scale / viewer.zoom), viewer.el.clientHeight / (d.r.h * viewer.scale / viewer.zoom)) * 0.95;
+          viewer.setZoom(z);
+          requestAnimationFrame(() => {
+            viewer.el.scrollLeft = d.v.el.offsetLeft + (d.r.x + d.r.w / 2) * viewer.scale - viewer.el.clientWidth / 2;
+            viewer.el.scrollTop = d.v.el.offsetTop + (d.r.y + d.r.h / 2) * viewer.scale - viewer.el.clientHeight / 2;
+          });
+        }
+        break;
+      }
+      case 'marquee': {
+        d.el?.remove();
+        if (d.r && (d.r.w > 2 || d.r.h > 2)) {
+          const ids = d.page.annots.filter((a) => boxIntersects(a, d.r)).map((a) => a.id);
+          const prev = e.shiftKey && viewer.selection.pageId === d.v.id ? [...viewer.selection.ids] : [];
+          viewer.setSelection(d.v.id, [...prev, ...ids]);
+          this.app.lastClick = null;
+        }
+        break;
+      }
+    }
+  }
+
+  dblclick(viewer, e) {
+    if (this.tool === 'polygon') { this.finishPoly(); return; }
+    if (this.tool !== 'select') return;
+    // Seite über die Mausposition suchen: nach Zeiger-Erfassung ist e.target der ganze Viewer
+    const pageEl = document.elementsFromPoint(e.clientX, e.clientY).find((n) => n.classList?.contains('page') && viewer.el.contains(n));
+    const v = pageEl && viewer.views.get(pageEl.dataset.id);
+    if (!v) return;
+    const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
+    const page = viewer.doc.pageById(v.id);
+    const hit = [...page.annots].reverse().find((a) => ['text', 'note', 'stamp', 'label'].includes(a.type) && hitTest(a, x, y, 3));
+    if (!hit) {
+      // Doppelklick auf leere Stelle = neues Textfeld (wie OneNote)
+      this.app.text.create(viewer, v.id, x, y);
+      return;
+    }
+    if (hit.type === 'text') this.app.text.edit(viewer, v.id, hit.id, e.clientX, e.clientY);
+    else if (hit.type === 'note') this.app.openNote(viewer, v.id, hit.id);
+    else if (hit.type === 'stamp') this.app.editStampText(viewer, v.id, hit.id);
+    else if (hit.type === 'label') this.app.editLabel(viewer, v.id, hit.id);
+  }
+
+  /** Freihand → Form: Stift nach dem Zeichnen kurz still halten (wie OneNote) */
+  armShapeHold(d) {
+    clearTimeout(d.holdT);
+    if (d.a.hl || (this.app.settings.inkToShape ?? 'hold') !== 'hold') return;
+    d.holdT = setTimeout(() => {
+      if (this.drag !== d || d.straight) return;
+      const sh = inkToShape(d.a);
+      if (!sh) return;
+      d.shape = sh;
+      d.viewer.drawAnnots(d.v, sh);
+    }, 650);
+  }
+
+  async finishInk(d) {
+    const { viewer, a } = d;
+    const doc = viewer.doc;
+    const page = doc.pageById(d.v.id);
+    clearTimeout(d.holdT);
+    const shape = d.shape || (!a.hl && !d.straight && this.app.settings.inkToShape === 'always' ? inkToShape(a) : null);
+    if (shape) {
+      doc.checkpoint();
+      page.annots.push(shape);
+      viewer.redrawPage(d.v.id);
+      return;
+    }
+    // Durchstreich-Geste: Zickzack über Anmerkungen löscht diese
+    if (!a.hl && this.app.settings.gestureStrike !== false && isScribble(a.points)) {
+      const hits = page.annots.filter((q) => a.points.some(([x, y]) => hitTest(q, x, y, 1)));
+      if (hits.length) {
+        doc.checkpoint();
+        const del = new Set(hits.map((q) => q.id));
+        page.annots = page.annots.filter((q) => !del.has(q.id));
+        viewer.redrawPage(d.v.id);
+        toast(`${hits.length} Anmerkung(en) durchgestrichen – Strg+Z macht es rückgängig`);
+        return;
+      }
+    }
+    const end = d.raw, lp = a.points[a.points.length - 1];
+    if (end && !d.straight && Math.hypot(end[0] - lp[0], end[1] - lp[1]) > 0.2) a.points.push(end); // Stabilisator-Verzug am Ende ausgleichen
+    let pts = simplify(a.points, 0.12);
+    if (d.snap) {
+      const mode = a.hl ? 'highlight' : this.opts(a.hl ? 'highlighter' : 'pen').snap;
+      const r = snapStroke(await d.snap, pts, mode);
+      if (r) { pts = r.pts; if (a.hl) a.width = r.h; }
+    }
+    a.points = pts.map(([x, y, p]) => [+x.toFixed(2), +y.toFixed(2), +p.toFixed(2)]);
+    doc.checkpoint();
+    page.annots.push(a);
+    viewer.redrawPage(d.v.id);
+  }
+
+  previewTextSel(d) {
+    d.v.selL.querySelectorAll('.text-sel').forEach((el) => el.remove());
+    if (!d.items) return;
+    const sel = selectText(d.items, [d.x0, d.y0], [d.x1, d.y1]);
+    if (d.tool === 'textmark') {
+      const o = this.opts('textmark');
+      d.viewer.drawAnnots(d.v, sel ? { type: 'markup', style: o.style || 'highlight', color: o.color, rects: sel.rects } : null);
+    } else if (sel) for (const r of sel.rects) this.textSelBox(d, r);
+  }
+
+  textSelBox(d, r, done) {
+    const s = d.viewer.scale;
+    const el = document.createElement('div');
+    el.className = 'text-sel' + (done ? ' done' : '');
+    Object.assign(el.style, { left: r.x * s + 'px', top: r.y * s + 'px', width: r.w * s + 'px', height: r.h * s + 'px' });
+    d.v.selL.append(el);
+  }
+
+  /* ---------- Polygon (Klick für Klick) ---------- */
+  polyClick(viewer, v, page, x, y) {
+    const pl = this.poly;
+    if (pl && (pl.viewer !== viewer || pl.v !== v)) this.finishPoly();
+    if (!this.poly) {
+      const o = this.opts('polygon');
+      this.poly = { viewer, v, page, a: { id: uid(), type: 'ink', straight: true, points: [[x, y, 0.5]], color: o.color, width: o.width, fill: o.fill ? o.color : null } };
+      return;
+    }
+    const pts = this.poly.a.points;
+    const [fx, fy] = pts[0];
+    if (pts.length >= 3 && Math.hypot(x - fx, y - fy) * viewer.scale < 10) { this.poly.a.closed = true; this.finishPoly(); return; }
+    const l = pts[pts.length - 1];
+    if (Math.hypot(x - l[0], y - l[1]) * viewer.scale > 2) pts.push([x, y, 0.5]);
+  }
+
+  finishPoly() {
+    const pl = this.poly;
+    if (!pl) return;
+    this.poly = null;
+    const a = pl.a;
+    if (!a.closed) a.fill = null;
+    a.points = a.points.map(([x, y]) => [+x.toFixed(2), +y.toFixed(2), 0.5]);
+    if (a.points.length >= 2) {
+      pl.viewer.doc.checkpoint();
+      pl.page.annots.push(a);
+      pl.viewer.redrawPage(pl.v.id);
+    } else pl.viewer.drawAnnots(pl.v);
+  }
+
+  cancelPoly() {
+    if (!this.poly) return false;
+    const pl = this.poly;
+    this.poly = null;
+    pl.viewer.drawAnnots(pl.v);
+    return true;
+  }
+
+  /* ---------- Schnappschuss → Zwischenablage ---------- */
+  async snapshot(viewer, page, r) {
+    try {
+      const sc = 3;
+      const full = await renderFullPage(viewer.doc, page, sc);
+      const c = document.createElement('canvas');
+      c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
+      c.getContext('2d').drawImage(full, -r.x * sc, -r.y * sc);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      this.app.snapshotData = c.toDataURL('image/png');
+      toast('Ausschnitt kopiert ✓ – mit Strg+V als Bild einfügen');
+    } catch (e) {
+      console.error(e);
+      toast('Schnappschuss fehlgeschlagen: ' + (e.message || e), true);
+    }
+  }
+
+  startPan(viewer, e) {
+    viewer.el.setPointerCapture(e.pointerId);
+    viewer.el.classList.add('panning');
+    this.drag = { kind: 'pan', viewer, cx: e.clientX, cy: e.clientY, sl: viewer.el.scrollLeft, st: viewer.el.scrollTop, pointerId: e.pointerId };
+  }
+
+  inkSegment(d, x, y, p, first = false) {
+    const a = d.a;
+    const pts = a.points;
+    const last = pts[pts.length - 1];
+    if (!first) {
+      d.raw = [x, y, p];
+      // Stabilisator (Einstellung „Glättung“): zieht den Punkt Richtung letzter Position
+      const k = Math.min(0.85, (this.app.settings.inkSmoothing ?? 30) / 100);
+      if (k > 0) { x = last[0] + (x - last[0]) * (1 - k); y = last[1] + (y - last[1]) * (1 - k); }
+      if (Math.hypot(x - last[0], y - last[1]) < 0.25 / d.viewer.zoom) return;
+      pts.push([x, y, p]);
+    }
+    // Live als Vektor: einmal pro Frame den ganzen Strich als SVG-Pfad setzen
+    if (d.raf) return;
+    d.raf = requestAnimationFrame(() => {
+      d.raf = 0;
+      if (this.drag !== d || d.shape) return;
+      const g = (a.hl ? d.v.hlS : d.v.inkS).querySelector('g.live');
+      if (g) g.innerHTML = inkSvg(a);
+    });
+  }
+
+  eraseAt(d, x, y) {
+    const o = this.opts('eraser');
+    const r = (o.width || 8) / 2;
+    const page = d.viewer.doc.pageById(d.v.id);
+    let changed = false;
+    const next = [];
+    for (const a of page.annots) {
+      if (a.type === 'text' || a.type === 'note') { next.push(a); continue; }
+      if ((d.mode || o.mode) === 'point' && a.type === 'ink') {
+        const parts = eraseInkPart(a, x, y, r);
+        if (parts) {
+          changed = true;
+          parts.forEach((pts, i) => next.push({ ...a, id: i === 0 ? a.id : uid(), points: pts }));
+          continue;
+        }
+      } else if (hitTest(a, x, y, r)) {
+        changed = true;
+        continue;
+      }
+      next.push(a);
+    }
+    if (changed) {
+      if (!d.changed) d.viewer.doc.checkpoint();
+      d.changed = true;
+      page.annots = next;
+      d.viewer.drawAnnots(d.v);
+      d.viewer.renderObjects(d.v);
+    }
+  }
+
+  context(viewer, e) {
+    if (Date.now() - (this.penBarrelAt || 0) < 1500) { e.preventDefault(); return; } // Seitentaste ist frei belegt
+    const editingEl = viewer.editing && viewer.objElement(viewer.editing.pageId, viewer.editing.annotId);
+    if (editingEl && editingEl.contains(e.target)) return; // Standardmenü mit Rechtschreibvorschlägen
+    e.preventDefault();
+    const pageEl = e.target.closest?.('.page');
+    const v = pageEl && viewer.views.get(pageEl.dataset.id);
+    if (!v) return;
+    const app = this.app;
+    const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
+    const page = viewer.doc.pageById(v.id);
+    const hit = [...page.annots].reverse().find((a) => hitTest(a, x, y, 4 / viewer.zoom));
+    if (hit && !(viewer.selection.pageId === v.id && viewer.selection.ids.has(hit.id))) viewer.setSelection(v.id, [hit.id]);
+    app.lastClick = { viewer, pageId: v.id, x, y };
+    const hasSel = viewer.selection.ids.size > 0 && hit;
+    const pi = viewer.doc.pageIndex(v.id);
+    menu(e.clientX, e.clientY, [
+      ...(hasSel ? [
+        { label: 'Ausschneiden', icon: 'Scissors', kbd: 'Strg+X', onclick: () => app.cmd('cut') },
+        { label: 'Kopieren', icon: 'Copy', kbd: 'Strg+C', onclick: () => app.cmd('copy') },
+        { label: 'Duplizieren', icon: 'CopyPlus', kbd: 'Strg+D', onclick: () => app.cmd('duplicate') },
+        { label: 'Löschen', icon: 'Trash2', kbd: 'Entf', onclick: () => app.cmd('delete') },
+        '-',
+        { label: 'In den Vordergrund', icon: 'BringToFront', onclick: () => app.cmd('front') },
+        { label: 'In den Hintergrund', icon: 'SendToBack', onclick: () => app.cmd('back') },
+        '-',
+      ] : []),
+      { label: 'Einfügen', icon: 'ClipboardPaste', kbd: 'Strg+V', disabled: !app.clipboard, onclick: () => app.cmd('paste') },
+      { label: 'Textfeld hier', icon: 'Type', onclick: () => app.text.create(viewer, v.id, x, y) },
+      '-',
+      { label: `Seite ${pi + 1} drehen`, icon: 'RotateCw', onclick: () => app.pages.rotate([pi]) },
+      { label: 'Leere Seite danach einfügen', icon: 'FilePlus', onclick: () => app.pages.insertBlank(pi + 1) },
+      { label: 'Seite duplizieren', icon: 'Files', onclick: () => app.pages.duplicate(pi) },
+      { label: 'Seite löschen', icon: 'FileX', onclick: () => app.pages.remove([pi]) },
+    ]);
+  }
+}

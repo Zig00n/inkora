@@ -1,0 +1,10 @@
+node_modules/
+dist/
+public/pdfjs/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/.cargo/
+*.key
+*.key.pub
+*.log
+.claude/

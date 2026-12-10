@@ -1,0 +1,248 @@
+// Dokument-Modell: eine geöffnete PDF bzw. ein Notizbuch (ein Tab).
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { uid } from './util.js';
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+export const OCG_NAME = 'Inkora-Anmerkungen';
+export const DATA_FILE = 'inkora-anmerkungen.json';
+
+export const PAPER = {
+  A4: [595.28, 841.89],
+  A5: [419.53, 595.28],
+  Letter: [612, 792],
+  A3: [841.89, 1190.55],
+};
+
+/** Auswahl „Größe neuer leerer Seiten“ (Einstellungen + Seite-+-Menü) */
+export const PAGE_SIZES = { match: 'Wie benachbarte Seite (Folie)', A4P: 'A4 hochkant', A4L: 'A4 quer', A5P: 'A5 hochkant', A5L: 'A5 quer', A3P: 'A3 hochkant', A3L: 'A3 quer', LetterP: 'Letter hochkant', LetterL: 'Letter quer', custom: 'Eigene Maße …' };
+
+export class Doc {
+  constructor({ name, path = null, bytes = null }) {
+    this.id = uid();
+    this.name = name;
+    this.path = path;
+    this.bytes = bytes; // Original-PDF (unverändert)
+    this.sources = new Map(); // srcId -> {id, bytes, pdf, ocConfig}  (mehrere PDFs in einem Dokument)
+    this.pages = [];
+    this.assets = {}; // id -> dataURL (Bilder)
+    this.bookmarks = []; // [{id, title, pageId}]
+    this.attachments = []; // eigene Anhänge [{name, data(Uint8Array)}]
+    this.undoStack = [];
+    this.redoStack = [];
+    this.dirty = false;
+    this.outline = null;
+    this.listeners = new Set();
+  }
+
+  /** Hauptquelle (für Gliederung/Anhänge) */
+  get pdf() { return this.sources.get('main')?.pdf || null; }
+  get ocConfig() { return this.sources.get('main')?.ocConfig || null; }
+  pdfFor(p) { return this.sources.get(p.src || 'main')?.pdf; }
+  ocFor(p) { return this.sources.get(p.src || 'main')?.ocConfig || null; }
+
+  static async open(file) {
+    const d = new Doc(file);
+    await d.load();
+    return d;
+  }
+
+  static blank(pattern = 'lined', paper = 'A4', count = 1, landscape = false) {
+    const d = new Doc({ name: 'Neues Notizbuch' });
+    let [w, h] = PAPER[paper] || PAPER.A4;
+    if (landscape) [w, h] = [h, w];
+    for (let i = 0; i < count; i++) d.pages.push(Doc.blankPage(pattern, w, h));
+    return d;
+  }
+
+  static blankPage(pattern, w = PAPER.A4[0], h = PAPER.A4[1]) {
+    return { id: uid(), kind: 'blank', pattern, w, h, rot: 0, annots: [] };
+  }
+
+  /** Lädt eine PDF als Quelle und liefert {src, pages, data} */
+  static async loadSource(bytes, id = uid()) {
+    const pdf = await pdfjs.getDocument({
+      data: bytes.slice(),
+      cMapUrl: '/pdfjs/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: '/pdfjs/standard_fonts/',
+      wasmUrl: '/pdfjs/wasm/',
+      iccUrl: '/pdfjs/iccs/',
+      isEvalSupported: false,
+    }).promise;
+    const src = { id, bytes, pdf, ocConfig: null };
+
+    // Eigene Ebene (aus früherem Speichern) beim Anzeigen ausblenden – die Daten kommen aus dem JSON.
+    try {
+      const cfg = await pdf.getOptionalContentConfig();
+      let found = false;
+      for (const [gid, group] of cfg) {
+        if (group?.name === OCG_NAME) { cfg.setVisibility(gid, false); found = true; }
+      }
+      if (found) src.ocConfig = cfg;
+    } catch { /* PDF ohne Ebenen */ }
+
+    const n = pdf.numPages;
+    const pages = new Array(n);
+    const batch = 32;
+    for (let s = 0; s < n; s += batch) {
+      await Promise.all(Array.from({ length: Math.min(batch, n - s) }, async (_, k) => {
+        const i = s + k;
+        const p = await pdf.getPage(i + 1);
+        pages[i] = { id: uid(), kind: 'pdf', src: id, index: i, baseRot: p.rotate, view: [...p.view], rot: 0, annots: [] };
+      }));
+    }
+
+    // Gespeicherte, bearbeitbare Anmerkungen + andere Anhänge
+    let data = null;
+    const attachments = [];
+    try {
+      // PDF.js ≥ 6: Map mit Metadaten, Inhalt wird separat (lazy) geholt
+      const att = await pdf.getAttachments();
+      const entries = att instanceof Map ? [...att.entries()] : Object.entries(att || {});
+      for (const [key, a] of entries) {
+        let content = a.content;
+        if (!content && pdf.getAttachmentContent) content = await pdf.getAttachmentContent(key);
+        if (!content) continue;
+        if (a.filename === DATA_FILE) data = JSON.parse(new TextDecoder().decode(content));
+        else attachments.push({ name: a.filename, data: content });
+      }
+    } catch (e) {
+      console.warn('Anhänge nicht lesbar', e);
+    }
+    if (data) {
+      (data.pages || []).forEach((sp, i) => {
+        if (pages[i] && Array.isArray(sp.annots)) pages[i].annots = sp.annots;
+      });
+    }
+    return { src, pages, data, attachments };
+  }
+
+  async load() {
+    const { src, pages, data, attachments } = await Doc.loadSource(this.bytes, 'main');
+    this.sources.set('main', src);
+    this.pages = pages;
+    this.attachments = attachments;
+    if (data) {
+      this.assets = data.assets || {};
+      // Lesezeichen verweisen auf Seitenindex
+      this.bookmarks = (data.bookmarks || []).filter((b) => pages[b.page]).map((b) => ({ id: uid(), title: b.title, pageId: pages[b.page].id }));
+    }
+  }
+
+  /** Weitere PDF ins Dokument laden (Seiten werden nicht eingefügt) */
+  async addPdf(bytes) {
+    const { src, pages, data } = await Doc.loadSource(bytes);
+    this.sources.set(src.id, src);
+    if (data?.assets) Object.assign(this.assets, data.assets);
+    return pages;
+  }
+
+  /** Größe der Seite in pt (inkl. Drehung) */
+  pageSize(p) {
+    if (p.kind === 'blank') {
+      return p.rot % 180 ? { w: p.h, h: p.w } : { w: p.w, h: p.h };
+    }
+    const r = (p.baseRot + p.rot) % 180;
+    const w = p.view[2] - p.view[0], h = p.view[3] - p.view[1];
+    return r ? { w: h, h: w } : { w, h };
+  }
+
+  /** Textstücke der PDF-Seite mit Rechteck in Ansichtskoordinaten (pt, Drehung berücksichtigt) */
+  async textItems(p) {
+    if (p.kind !== 'pdf') return [];
+    const rot = this.totalRotation(p);
+    const key = (p.src || 'main') + ':' + p.index + ':' + rot;
+    this._text ??= new Map();
+    if (this._text.has(key)) return this._text.get(key);
+    const page = await this.pdfFor(p).getPage(p.index + 1);
+    const vp = page.getViewport({ scale: 1, rotation: rot });
+    const tc = await page.getTextContent();
+    const out = [];
+    for (const it of tc.items) {
+      if (!it.str) continue;
+      const [a, b, c, d, e, f] = it.transform;
+      const L = Math.hypot(a, b) || 1, H = Math.hypot(c, d) || it.height || 10;
+      const ux = a / L, uy = b / L, vx = -uy, vy = ux;
+      const w = it.width || L * it.str.length * 0.5;
+      const corners = [[0, -0.22], [w, -0.22], [w, 0.9], [0, 0.9]].map(([s, t]) => vp.convertToViewportPoint(e + ux * s + vx * t * H, f + uy * s + vy * t * H));
+      const xs = corners.map((q) => q[0]), ys = corners.map((q) => q[1]);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      // Leserichtung in der Ansicht (für Teilauswahl einzelner Zeichen)
+      const [p0, p1] = [corners[0], corners[1]];
+      out.push({ str: it.str, eol: it.hasEOL, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, dir: Math.abs(p1[0] - p0[0]) >= Math.abs(p1[1] - p0[1]) ? 'h' : 'v' });
+    }
+    this._text.set(key, out);
+    return out;
+  }
+
+  totalRotation(p) {
+    return ((p.kind === 'pdf' ? p.baseRot : 0) + p.rot) % 360;
+  }
+
+  pageById(id) { return this.pages.find((p) => p.id === id); }
+  pageIndex(id) { return this.pages.findIndex((p) => p.id === id); }
+
+  /* ---------- Rückgängig / Wiederholen ---------- */
+  snapshot() {
+    return JSON.stringify(this.pages);
+  }
+  /** Vor jeder Änderung aufrufen */
+  checkpoint() {
+    this.undoStack.push(this.snapshot());
+    if (this.undoStack.length > 200) this.undoStack.shift();
+    this.redoStack.length = 0;
+    this.markDirty();
+  }
+  /** Checkpoint mit vorher gespeichertem Zustand (z. B. Textbearbeitung) */
+  pushUndo(snap) {
+    this.undoStack.push(snap);
+    this.redoStack.length = 0;
+    this.markDirty();
+  }
+  undo() {
+    if (!this.undoStack.length) return false;
+    this.redoStack.push(this.snapshot());
+    this.pages = JSON.parse(this.undoStack.pop());
+    this.markDirty();
+    return true;
+  }
+  redo() {
+    if (!this.redoStack.length) return false;
+    this.undoStack.push(this.snapshot());
+    this.pages = JSON.parse(this.redoStack.pop());
+    this.markDirty();
+    return true;
+  }
+  markDirty(v = true) {
+    if (v) this.rev = (this.rev || 0) + 1;
+    this.dirty = v;
+    for (const l of this.listeners) l();
+  }
+
+  async getOutline() {
+    if (this.outline !== null) return this.outline;
+    this.outline = this.pdf ? (await this.pdf.getOutline()) || [] : [];
+    return this.outline;
+  }
+
+  /** Model-Seitenindex zu einem Outline-Ziel */
+  async destToPageIndex(dest) {
+    if (!this.pdf) return -1;
+    try {
+      const d = typeof dest === 'string' ? await this.pdf.getDestination(dest) : dest;
+      if (!d) return -1;
+      const idx = typeof d[0] === 'object' ? await this.pdf.getPageIndex(d[0]) : d[0];
+      return this.pages.findIndex((p) => p.kind === 'pdf' && (p.src || 'main') === 'main' && p.index === idx);
+    } catch {
+      return -1;
+    }
+  }
+
+  destroy() {
+    for (const s of this.sources.values()) s.pdf?.destroy();
+  }
+}
+
+export { pdfjs };

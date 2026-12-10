@@ -1,0 +1,589 @@
+// Zeichnen von Anmerkungen auf Canvas + Treffertest + Geometrie.
+
+const imgCache = new Map(); // assetId -> HTMLImageElement
+
+export function getImage(doc, assetId, onLoad) {
+  let img = imgCache.get(assetId);
+  if (!img) {
+    img = new Image();
+    img.onload = () => onLoad?.();
+    img.src = doc.assets[assetId];
+    imgCache.set(assetId, img);
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+export const PATTERNS = {
+  blank: 'Leer',
+  lined: 'Liniert',
+  narrow: 'Liniert (eng)',
+  grid: 'Kariert',
+  grid10: 'Kariert (1 cm)',
+  dots: 'Punktraster',
+  music: 'Notenlinien',
+  cornell: 'Cornell-Notizen',
+};
+
+/** Musterlinien in Seiten-Koordinaten (y nach unten) – genutzt für Bildschirm UND PDF-Export. */
+export function patternShapes(pattern, w, h) {
+  const lines = [], dots = [];
+  const light = '#c9d3e3', red = '#f0a8a8';
+  const mm = 72 / 25.4;
+  if (pattern === 'lined' || pattern === 'narrow' || pattern === 'cornell') {
+    const step = pattern === 'narrow' ? 7 * mm : 9 * mm;
+    const top = pattern === 'cornell' ? 30 * mm : 25 * mm;
+    const bottom = pattern === 'cornell' ? h - 45 * mm : h - 12 * mm;
+    for (let y = top; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c: light, lw: 0.7 });
+    if (pattern === 'cornell') {
+      lines.push({ x1: 62 * mm, y1: top - step, x2: 62 * mm, y2: bottom, c: red, lw: 1 });
+      lines.push({ x1: 0, y1: bottom + 4 * mm, x2: w, y2: bottom + 4 * mm, c: red, lw: 1 });
+    } else {
+      lines.push({ x1: 25 * mm, y1: 0, x2: 25 * mm, y2: h, c: red, lw: 0.9 });
+    }
+  } else if (pattern === 'grid' || pattern === 'grid10') {
+    const step = pattern === 'grid10' ? 10 * mm : 5 * mm;
+    for (let x = step; x < w; x += step) lines.push({ x1: x, y1: 0, x2: x, y2: h, c: light, lw: 0.5 });
+    for (let y = step; y < h; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c: light, lw: 0.5 });
+  } else if (pattern === 'dots') {
+    const step = 5 * mm;
+    for (let x = step; x < w; x += step) for (let y = step; y < h; y += step) dots.push({ x, y, r: 0.7, c: '#a9b4c6' });
+  } else if (pattern === 'music') {
+    const gap = 2 * mm, staffGap = 14 * mm;
+    for (let y = 22 * mm; y + 4 * gap < h - 15 * mm; y += 4 * gap + staffGap) {
+      for (let k = 0; k < 5; k++) lines.push({ x1: 15 * mm, y1: y + k * gap, x2: w - 15 * mm, y2: y + k * gap, c: '#8892a3', lw: 0.6 });
+    }
+  }
+  return { lines, dots };
+}
+
+export function drawPattern(ctx, pattern, w, h) {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  const { lines, dots } = patternShapes(pattern, w, h);
+  for (const l of lines) {
+    ctx.strokeStyle = l.c;
+    ctx.lineWidth = l.lw;
+    ctx.beginPath();
+    ctx.moveTo(l.x1, l.y1);
+    ctx.lineTo(l.x2, l.y2);
+    ctx.stroke();
+  }
+  for (const d of dots) {
+    ctx.fillStyle = d.c;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/* ---------- Striche ---------- */
+export function strokePath(ctx, pts) {
+  ctx.beginPath();
+  if (pts.length === 1) {
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    ctx.lineTo(pts[0][0] + 0.01, pts[0][1]);
+    return;
+  }
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+    ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+  }
+  const l = pts[pts.length - 1];
+  ctx.lineTo(l[0], l[1]);
+}
+
+/** Dichte, geglättete Mittellinie (gleiche Kurve wie strokePath), Druck geglättet. */
+function centerline(pts) {
+  const P = pts.map((q, i) => {
+    const a = pts[Math.max(0, i - 1)][2], c = pts[Math.min(pts.length - 1, i + 1)][2];
+    return [q[0], q[1], (a + 2 * q[2] + c) / 4];
+  });
+  const out = [P[0]];
+  const add = (x, y, p) => {
+    const l = out[out.length - 1];
+    if (Math.hypot(x - l[0], y - l[1]) > 0.05) out.push([x, y, p]);
+  };
+  let s = P[0];
+  for (let i = 1; i < P.length - 1; i++) {
+    const c = P[i], e = [(c[0] + P[i + 1][0]) / 2, (c[1] + P[i + 1][1]) / 2, (c[2] + P[i + 1][2]) / 2];
+    const n = Math.max(2, Math.ceil((Math.hypot(c[0] - s[0], c[1] - s[1]) + Math.hypot(e[0] - c[0], e[1] - c[1])) / 0.6));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, u = 1 - t;
+      add(u * u * s[0] + 2 * u * t * c[0] + t * t * e[0], u * u * s[1] + 2 * u * t * c[1] + t * t * e[1], u * s[2] + t * e[2]);
+    }
+    s = e;
+  }
+  const l = P[P.length - 1];
+  add(l[0], l[1], l[2]);
+  return out;
+}
+
+export const pressureWidth = (w, p) => w * (0.35 + 1.1 * p);
+
+/** Umriss eines Strichs mit variabler Breite (Druck) als Polygon inkl. runder Enden. */
+export function inkOutline(pts, width) {
+  const c = centerline(pts);
+  const r = (q) => pressureWidth(width, q[2]) / 2;
+  const circle = (q, out = []) => { for (let k = 0; k < 24; k++) { const t = (k / 24) * Math.PI * 2; out.push([q[0] + Math.cos(t) * r(q), q[1] + Math.sin(t) * r(q)]); } return out; };
+  if (c.length < 2) return circle(c[0]);
+  const L = [], R = [];
+  const ang = [];
+  for (let i = 0; i < c.length; i++) {
+    const a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)];
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    ang.push(t);
+    const nx = -Math.sin(t), ny = Math.cos(t), rr = r(c[i]);
+    L.push([c[i][0] + nx * rr, c[i][1] + ny * rr]);
+    R.push([c[i][0] - nx * rr, c[i][1] - ny * rr]);
+  }
+  const cap = (q, a0, out) => { for (let k = 1; k < 12; k++) { const t = a0 - (Math.PI * k) / 12; out.push([q[0] + Math.cos(t) * r(q), q[1] + Math.sin(t) * r(q)]); } };
+  const poly = [...L];
+  cap(c[c.length - 1], ang[ang.length - 1] + Math.PI / 2, poly);
+  for (let i = R.length - 1; i >= 0; i--) poly.push(R[i]);
+  cap(c[0], ang[0] - Math.PI / 2, poly);
+  return poly;
+}
+
+/** Freihand-Strich als SVG-Element (Vektor – scharf in jedem Zoom). Gleiche Kurve wie drawInk. */
+const n2 = (v) => Math.round(v * 100) / 100;
+const attr = (c) => String(c || '#000').replace(/["<>&]/g, '');
+export function inkSvg(a) {
+  const pts = a.points;
+  if (!pts?.length) return '';
+  const op = a.opacity ?? 1;
+  const o = op < 1 ? ` opacity="${op}"` : '';
+  if (a.pressure && !a.hl && !a.straight) {
+    const d = inkOutline(pts, a.width).map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + 'Z';
+    return `<path d="${d}" fill="${attr(a.color)}"${o}/>`;
+  }
+  let d;
+  if (pts.length === 1) d = `M${n2(pts[0][0])} ${n2(pts[0][1])}h0.01`;
+  else if (a.straight) d = pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + (a.closed ? 'Z' : '');
+  else {
+    d = `M${n2(pts[0][0])} ${n2(pts[0][1])}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      d += `Q${n2(pts[i][0])} ${n2(pts[i][1])} ${n2((pts[i][0] + pts[i + 1][0]) / 2)} ${n2((pts[i][1] + pts[i + 1][1]) / 2)}`;
+    }
+    const l = pts[pts.length - 1];
+    d += `L${n2(l[0])} ${n2(l[1])}`;
+  }
+  const fill = a.fill && a.closed ? `<path d="${d}" fill="${attr(a.fill)}" opacity="${op * 0.35}"/>` : '';
+  return fill + `<path d="${d}" fill="none" stroke="${attr(a.color)}" stroke-width="${a.width}" stroke-linecap="${a.hl ? 'square' : 'round'}" stroke-linejoin="round"${o}/>`;
+}
+
+/** Pfeilspitze: Ende der Linie verkürzen + Dreieck (gleich wie Canvas & PDF) */
+export function arrowGeom(a) {
+  const head = a.arrow ? Math.max(8, a.width * 4) : 0;
+  const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1);
+  const ex = a.x2 - Math.cos(ang) * head * 0.6, ey = a.y2 - Math.sin(ang) * head * 0.6;
+  const tri = head ? [[a.x2, a.y2], [a.x2 - head * Math.cos(ang - 0.45), a.y2 - head * Math.sin(ang - 0.45)], [a.x2 - head * Math.cos(ang + 0.45), a.y2 - head * Math.sin(ang + 0.45)]] : null;
+  return { ex, ey, tri };
+}
+
+/** Formen, die als Vektor dargestellt werden (Bildschirm-SVG & PDF) */
+export const isVector = (a) => a.type === 'ink' || ((a.type === 'line' && !a.measure) || a.type === 'rect' || a.type === 'ellipse');
+
+/** Anmerkung als SVG-Markup (nur für isVector) */
+export function annotSvg(a) {
+  if (a.type === 'ink') return inkSvg(a);
+  const op = a.opacity ?? 1;
+  const o = op < 1 ? ` opacity="${op}"` : '';
+  const st = `stroke="${attr(a.color)}" stroke-width="${a.width}"`;
+  if (a.type === 'line') {
+    const { ex, ey, tri } = arrowGeom(a);
+    const dash = a.dash ? ` stroke-dasharray="${a.width * 3} ${a.width * 2}"` : '';
+    let s = `<path d="M${n2(a.x1)} ${n2(a.y1)}L${n2(ex)} ${n2(ey)}" fill="none" ${st} stroke-linecap="round"${dash}/>`;
+    if (tri) s += `<path d="M${tri.map(([x, y]) => n2(x) + ' ' + n2(y)).join('L')}Z" fill="${attr(a.color)}"/>`;
+    return `<g${o}>${s}</g>`;
+  }
+  const x = Math.min(a.x, a.x + a.w), y = Math.min(a.y, a.y + a.h), w = Math.abs(a.w), hh = Math.abs(a.h);
+  const shape = (extra) => (a.type === 'rect'
+    ? `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(hh)}" ${extra}/>`
+    : `<ellipse cx="${n2(x + w / 2)}" cy="${n2(y + hh / 2)}" rx="${n2(w / 2)}" ry="${n2(hh / 2)}" ${extra}/>`);
+  const fill = a.fill ? shape(`fill="${attr(a.fill)}" opacity="${op * 0.35}"`) : '';
+  return fill + shape(`fill="none" ${st}${o}`);
+}
+
+function drawInk(ctx, a) {
+  ctx.strokeStyle = a.color;
+  ctx.lineCap = a.hl ? 'butt' : 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = a.opacity ?? 1;
+  const pts = a.points;
+  if (a.pressure && !a.hl && !a.straight) {
+    const poly = inkOutline(pts, a.width);
+    ctx.fillStyle = a.color;
+    ctx.beginPath();
+    poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.fill('nonzero');
+  } else {
+    ctx.lineWidth = a.width;
+    if (a.hl) ctx.lineCap = 'square';
+    if (a.straight) {
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (a.closed) ctx.closePath();
+      if (a.fill) {
+        ctx.fillStyle = a.fill;
+        ctx.globalAlpha = (a.opacity ?? 1) * 0.35;
+        ctx.fill();
+        ctx.globalAlpha = a.opacity ?? 1;
+      }
+    } else strokePath(ctx, pts);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Länge in pt → Anzeige (mm/cm/m), mit Maßstab 1:scale */
+export function formatLength(pt, scale = 1) {
+  const mm = (pt * 25.4) / 72 * scale;
+  if (mm >= 1000) return (mm / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' m';
+  if (mm >= 10) return (mm / 10).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' cm';
+  return mm.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' mm';
+}
+
+function drawMeasure(ctx, a) {
+  const { x1, y1, x2, y2 } = a;
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const nx = -Math.sin(ang), ny = Math.cos(ang);
+  const t = Math.max(5, a.width * 4), head = Math.max(6, a.width * 4);
+  ctx.strokeStyle = ctx.fillStyle = a.color;
+  ctx.lineWidth = a.width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.moveTo(x + nx * t, y + ny * t); ctx.lineTo(x - nx * t, y - ny * t); }
+  ctx.stroke();
+  arrowHead(ctx, x2, y2, x1, y1, head);
+  arrowHead(ctx, x1, y1, x2, y2, head);
+  const label = formatLength(Math.hypot(x2 - x1, y2 - y1), a.scale || 1);
+  const fs = Math.max(8, a.width * 3 + 7);
+  ctx.save();
+  ctx.translate((x1 + x2) / 2, (y1 + y2) / 2);
+  let r = ang;
+  if (r > Math.PI / 2 || r < -Math.PI / 2) r += Math.PI; // Text nie kopfüber
+  ctx.rotate(r);
+  ctx.font = `600 ${fs}px "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  const w = ctx.measureText(label).width;
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  ctx.fillRect(-w / 2 - 2, -fs - 3, w + 4, fs + 1);
+  ctx.fillStyle = a.color;
+  ctx.fillText(label, 0, -3);
+  ctx.restore();
+}
+
+/** Text-Markierung (Hervorheben/Unterstreichen/Durchstreichen) */
+function drawMarkup(ctx, a) {
+  ctx.fillStyle = a.color;
+  ctx.globalAlpha = a.opacity ?? 1;
+  for (const r of a.rects) {
+    if (a.style === 'highlight') ctx.fillRect(r.x, r.y, r.w, r.h);
+    else {
+      const th = Math.max(0.8, r.h * 0.08);
+      const y = a.style === 'underline' ? r.y + r.h - th : r.y + r.h * 0.55 - th / 2;
+      ctx.fillRect(r.x, y, r.w, th);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Frei positionierte Beschriftung (Wasserzeichen, Kopf-/Fußzeile, Seitenzahl) */
+function drawLabel(ctx, a) {
+  ctx.save();
+  ctx.globalAlpha = a.opacity ?? 1;
+  ctx.fillStyle = a.color;
+  ctx.font = `${a.bold ? 700 : 400} ${a.size}px ${a.font || '"Segoe UI", sans-serif'}`;
+  ctx.textBaseline = 'middle';
+  ctx.translate(a.x + a.w / 2, a.y + a.h / 2);
+  if (a.angle) ctx.rotate((a.angle * Math.PI) / 180);
+  const align = a.align || 'center';
+  ctx.textAlign = align;
+  const ax = align === 'left' ? -a.w / 2 : align === 'right' ? a.w / 2 : 0;
+  ctx.fillText(a.text, ax, 0);
+  ctx.restore();
+}
+
+export function measureLabel(a) {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = `${a.bold ? 700 : 400} ${a.size}px ${a.font || '"Segoe UI", sans-serif'}`;
+  return c.measureText(a.text).width;
+}
+
+function arrowHead(ctx, x1, y1, x2, y2, size) {
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - size * Math.cos(ang - 0.45), y2 - size * Math.sin(ang - 0.45));
+  ctx.lineTo(x2 - size * Math.cos(ang + 0.45), y2 - size * Math.sin(ang + 0.45));
+  ctx.closePath();
+  ctx.fill();
+}
+
+export function drawStamp(ctx, a) {
+  ctx.save();
+  ctx.strokeStyle = a.color;
+  ctx.fillStyle = a.color;
+  ctx.globalAlpha = a.opacity ?? 0.9;
+  const r = Math.min(8, a.h / 4);
+  ctx.lineWidth = Math.max(1.5, a.h / 14);
+  ctx.beginPath();
+  ctx.roundRect(a.x, a.y, a.w, a.h, r);
+  ctx.stroke();
+  const fs = a.h * 0.55;
+  ctx.font = `700 ${fs}px "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(a.text, a.x + a.w / 2, a.y + a.h / 2 + fs * 0.04, a.w - 6);
+  ctx.restore();
+}
+
+export function measureStamp(text, height = 28) {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = `700 ${height * 0.55}px "Segoe UI", sans-serif`;
+  return Math.max(height, c.measureText(text).width + height * 0.8);
+}
+
+export function drawAnnot(ctx, a, doc, onAsync) {
+  switch (a.type) {
+    case 'ink': drawInk(ctx, a); break;
+    case 'line': {
+      if (a.measure) { ctx.globalAlpha = a.opacity ?? 1; drawMeasure(ctx, a); ctx.globalAlpha = 1; break; }
+      ctx.strokeStyle = a.color;
+      ctx.fillStyle = a.color;
+      ctx.lineWidth = a.width;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = a.opacity ?? 1;
+      if (a.dash) ctx.setLineDash([a.width * 3, a.width * 2]);
+      const head = a.arrow ? Math.max(8, a.width * 4) : 0;
+      let ex = a.x2, ey = a.y2;
+      if (head) {
+        const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1);
+        ex -= Math.cos(ang) * head * 0.6;
+        ey -= Math.sin(ang) * head * 0.6;
+      }
+      ctx.beginPath();
+      ctx.moveTo(a.x1, a.y1);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (head) arrowHead(ctx, a.x1, a.y1, a.x2, a.y2, head);
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case 'rect':
+    case 'ellipse': {
+      ctx.lineWidth = a.width;
+      ctx.strokeStyle = a.color;
+      ctx.globalAlpha = a.opacity ?? 1;
+      ctx.beginPath();
+      if (a.type === 'rect') ctx.rect(a.x, a.y, a.w, a.h);
+      else ctx.ellipse(a.x + a.w / 2, a.y + a.h / 2, Math.abs(a.w / 2), Math.abs(a.h / 2), 0, 0, Math.PI * 2);
+      if (a.fill) {
+        ctx.fillStyle = a.fill;
+        ctx.globalAlpha = (a.opacity ?? 1) * 0.35;
+        ctx.fill();
+        ctx.globalAlpha = a.opacity ?? 1;
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case 'stamp': drawStamp(ctx, a); break;
+    case 'markup': drawMarkup(ctx, a); break;
+    case 'label': drawLabel(ctx, a); break;
+    case 'image': {
+      const img = getImage(doc, a.asset, onAsync);
+      if (img) ctx.drawImage(img, a.x, a.y, a.w, a.h);
+      else {
+        ctx.fillStyle = '#eee';
+        ctx.fillRect(a.x, a.y, a.w, a.h);
+      }
+      break;
+    }
+  }
+}
+
+/** Liegt auf der Textmarker-Ebene (multiplizierend)? */
+export const isHl = (a) => (a.type === 'ink' && a.hl) || (a.type === 'markup' && a.style === 'highlight');
+
+/** Zeichnet alle Canvas-Anmerkungen einer Seite (Textmarker separat) */
+export function drawPageAnnots(inkCtx, hlCtx, page, doc, opts = {}) {
+  for (const a of page.annots) {
+    if (opts.skip?.has(a.id)) continue;
+    if (a.type === 'text' || a.type === 'note') continue;
+    if (isHl(a)) {
+      if (hlCtx) drawAnnot(hlCtx, a, doc, opts.onAsync);
+    } else drawAnnot(inkCtx, a, doc, opts.onAsync);
+  }
+}
+
+/* ---------- Geometrie ---------- */
+export function bbox(a) {
+  switch (a.type) {
+    case 'ink': {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of a.points) {
+        if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
+      }
+      const m = a.width / 2;
+      return { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
+    }
+    case 'line': {
+      const m = a.width / 2 + (a.arrow ? a.width * 2 : 0);
+      return { x: Math.min(a.x1, a.x2) - m, y: Math.min(a.y1, a.y2) - m, w: Math.abs(a.x2 - a.x1) + 2 * m, h: Math.abs(a.y2 - a.y1) + 2 * m };
+    }
+    case 'note': return { x: a.x, y: a.y, w: 22, h: 22 };
+    case 'markup': return unionBox(a.rects);
+    case 'label': {
+      if (!a.angle) return { x: a.x, y: a.y, w: a.w, h: a.h };
+      const r = (a.angle * Math.PI) / 180, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+      const w = a.w * c + a.h * s, hh = a.w * s + a.h * c;
+      return { x: a.x + a.w / 2 - w / 2, y: a.y + a.h / 2 - hh / 2, w, h: hh };
+    }
+    default: return { x: Math.min(a.x, a.x + a.w), y: Math.min(a.y, a.y + a.h), w: Math.abs(a.w), h: Math.abs(a.h ?? 20) };
+  }
+}
+
+export function unionBox(boxes) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of boxes) {
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function segDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const l = dx * dx + dy * dy;
+  let t = l ? ((px - x1) * dx + (py - y1) * dy) / l : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function hitTest(a, x, y, tol = 4) {
+  if (a.type === 'ink') {
+    const r = a.width / 2 + tol;
+    const b = bbox(a);
+    if (x < b.x - tol || y < b.y - tol || x > b.x + b.w + tol || y > b.y + b.h + tol) return false;
+    const p = a.points;
+    if (p.length === 1) return Math.hypot(x - p[0][0], y - p[0][1]) <= r;
+    for (let i = 1; i < p.length; i++) if (segDist(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= r) return true;
+    return false;
+  }
+  if (a.type === 'line') return segDist(x, y, a.x1, a.y1, a.x2, a.y2) <= a.width / 2 + (a.measure ? 6 : 0) + tol;
+  if (a.type === 'markup') return a.rects.some((r) => x >= r.x - tol && x <= r.x + r.w + tol && y >= r.y - tol && y <= r.y + r.h + tol);
+  if ((a.type === 'rect' || a.type === 'ellipse') && !a.fill) {
+    const b = bbox(a), m = a.width / 2 + tol;
+    const inOuter = x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
+    if (!inOuter) return false;
+    if (a.type === 'rect') return !(x > b.x + m && x < b.x + b.w - m && y > b.y + m && y < b.y + b.h - m);
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2, ry = b.h / 2;
+    const d = Math.hypot((x - cx) / Math.max(rx, 1), (y - cy) / Math.max(ry, 1));
+    return Math.abs(d - 1) * Math.min(rx, ry) <= m;
+  }
+  const b = bbox(a);
+  return x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol;
+}
+
+export function boxIntersects(a, r) {
+  const b = bbox(a);
+  return b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
+}
+
+/** Bildet eine Anmerkung linear von Box "from" auf Box "to" ab (Verschieben/Skalieren). */
+export function transformAnnot(a, from, to) {
+  const sx = from.w ? to.w / from.w : 1, sy = from.h ? to.h / from.h : 1;
+  const fx = (x) => to.x + (x - from.x) * sx;
+  const fy = (y) => to.y + (y - from.y) * sy;
+  switch (a.type) {
+    case 'ink':
+      a.points = a.points.map(([x, y, p]) => [fx(x), fy(y), p]);
+      if (sx !== 1 || sy !== 1) a.width = Math.max(0.3, a.width * Math.sqrt(Math.abs(sx * sy)));
+      break;
+    case 'line':
+      a.x1 = fx(a.x1); a.y1 = fy(a.y1); a.x2 = fx(a.x2); a.y2 = fy(a.y2);
+      break;
+    case 'note':
+      a.x = fx(a.x); a.y = fy(a.y);
+      break;
+    case 'markup':
+      a.rects = a.rects.map((r) => ({ x: fx(r.x), y: fy(r.y), w: r.w * sx, h: r.h * sy }));
+      break;
+    case 'label':
+      if (a.angle) { // nur verschieben/skalieren um die Mitte
+        const cx = fx(a.x + a.w / 2), cy = fy(a.y + a.h / 2), k = Math.sqrt(Math.abs(sx * sy));
+        a.w *= k; a.h *= k; a.size *= k; a.x = cx - a.w / 2; a.y = cy - a.h / 2;
+      } else { a.size *= sy; a.x = fx(a.x); a.y = fy(a.y); a.w *= sx; a.h *= sy; }
+      break;
+    case 'text':
+      a.x = fx(a.x); a.y = fy(a.y);
+      if (sx !== 1) { a.w = Math.max(30, a.w * sx); delete a.auto; } // von Hand skaliert: feste Breite
+      break;
+    default:
+      a.x = fx(a.x); a.y = fy(a.y); a.w *= sx; a.h *= sy;
+  }
+}
+
+/** Dreht Anmerkungs-Koordinaten mit der Seite um 90° im Uhrzeigersinn. oldH = alte Seitenhöhe */
+export function rotateAnnot90(a, oldH) {
+  const rp = (x, y) => [oldH - y, x];
+  switch (a.type) {
+    case 'ink': a.points = a.points.map(([x, y, p]) => [...rp(x, y), p]); break;
+    case 'line': [a.x1, a.y1] = rp(a.x1, a.y1); [a.x2, a.y2] = rp(a.x2, a.y2); break;
+    case 'markup':
+      a.rects = a.rects.map((r) => { const [cx, cy] = rp(r.x + r.w / 2, r.y + r.h / 2); return { x: cx - r.h / 2, y: cy - r.w / 2, w: r.h, h: r.w }; });
+      break;
+    case 'label': {
+      const [cx, cy] = rp(a.x + a.w / 2, a.y + a.h / 2);
+      a.x = cx - a.w / 2; a.y = cy - a.h / 2; a.angle = ((a.angle || 0) + 90) % 360;
+      break;
+    }
+    default: {
+      const b = bbox(a);
+      const [cx, cy] = rp(b.x + b.w / 2, b.y + b.h / 2);
+      a.x = cx - b.w / 2; a.y = cy - b.h / 2;
+      if (a.type === 'image' || a.type === 'rect' || a.type === 'ellipse') { const t = a.w; a.w = a.h; a.h = t; a.x = cx - a.w / 2; a.y = cy - a.h / 2; }
+    }
+  }
+}
+
+/** Teilradierer: entfernt Punkte im Radius, liefert neue Strich-Teile oder null (unverändert) */
+export function eraseInkPart(a, x, y, r) {
+  let changed = false;
+  const parts = [];
+  let cur = [];
+  for (const p of a.points) {
+    if (Math.hypot(p[0] - x, p[1] - y) <= r + a.width / 2) {
+      changed = true;
+      if (cur.length) parts.push(cur);
+      cur = [];
+    } else cur.push(p);
+  }
+  if (cur.length) parts.push(cur);
+  if (!changed) return null;
+  return parts.filter((pp) => pp.length > 1);
+}
+
+/** Vereinfacht Punktliste (Ramer-Douglas-Peucker) für kleine Dateien und glatte Linien. */
+export function simplify(pts, eps = 0.25) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop();
+    let md = 0, mi = -1;
+    for (let i = s + 1; i < e; i++) {
+      const d = segDist(pts[i][0], pts[i][1], pts[s][0], pts[s][1], pts[e][0], pts[e][1]);
+      if (d > md) { md = d; mi = i; }
+    }
+    if (md > eps) { keep[mi] = 1; stack.push([s, mi], [mi, e]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
