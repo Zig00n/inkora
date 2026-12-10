@@ -57,6 +57,9 @@ export class Input {
 
   down(viewer, e) {
     const app = this.app;
+    cancelAnimationFrame(this.glide);
+    // Handballen lag zuerst auf: Der Stift hat Vorrang
+    if (e.pointerType === 'pen' && this.drag?.touch) this.up(this.drag.viewer, { pointerId: this.drag.pointerId }, true);
     if (this.drag) return;
     const pageEl = e.target.closest?.('.page');
     const v = pageEl && viewer.views.get(pageEl.dataset.id);
@@ -92,9 +95,8 @@ export class Input {
     }
     if (tool === 'hand' && tool !== this.tool) { e.preventDefault(); this.startPan(viewer, e); return; }
     if (e.pointerType === 'mouse' && app.settings.mouseSelects && ['pen', 'highlighter', 'eraser'].includes(tool)) tool = 'select'; // Maus wählt aus, Stift zeichnet
-    if (e.pointerType === 'touch' && app.settings.penOnly && (DRAW_TOOLS.has(tool) || TEXT_TOOLS.has(tool))) return; // Finger scrollt
     if (this.pinch) return;
-    if (e.pointerType === 'touch' && tool === 'select' && app.settings.penOnly) return;
+    if (e.pointerType === 'touch' && app.settings.penOnly) { this.startPan(viewer, e); return; } // Finger scrollt
 
     if (!v) {
       if (tool === 'select') viewer.clearSelection();
@@ -247,6 +249,9 @@ export class Input {
     const d = this.drag;
     if (!d || d.viewer !== viewer) return;
     if (d.kind === 'pan') {
+      if (e.pointerId !== d.pointerId) return;
+      const dt = e.timeStamp - d.t;
+      if (dt > 0) { d.vx = (e.clientX - d.lx) / dt; d.vy = (e.clientY - d.ly) / dt; d.lx = e.clientX; d.ly = e.clientY; d.t = e.timeStamp; }
       viewer.el.scrollLeft = d.sl - (e.clientX - d.cx);
       viewer.el.scrollTop = d.st - (e.clientY - d.cy);
       return;
@@ -388,7 +393,8 @@ export class Input {
   up(viewer, e, cancel = false) {
     const d = this.drag;
     if (!d || d.viewer !== viewer) return;
-    if (d.kind !== 'pan' && e.pointerId !== d.pointerId) return;
+    if (e.pointerId !== d.pointerId) return;
+    if (d.touch && !cancel && e.timeStamp - d.t < 60) this.startGlide(viewer.el, d.vx, d.vy);
     this.drag = null;
     viewer.el.classList.remove('panning');
     try { viewer.el.releasePointerCapture(e.pointerId); } catch {}
@@ -620,7 +626,22 @@ export class Input {
   startPan(viewer, e) {
     viewer.el.setPointerCapture(e.pointerId);
     viewer.el.classList.add('panning');
-    this.drag = { kind: 'pan', viewer, cx: e.clientX, cy: e.clientY, sl: viewer.el.scrollLeft, st: viewer.el.scrollTop, pointerId: e.pointerId };
+    this.drag = { kind: 'pan', viewer, cx: e.clientX, cy: e.clientY, sl: viewer.el.scrollLeft, st: viewer.el.scrollTop, pointerId: e.pointerId, touch: e.pointerType === 'touch', lx: e.clientX, ly: e.clientY, t: e.timeStamp, vx: 0, vy: 0 };
+  }
+
+  /** Nachlaufen nach dem Wischen mit dem Finger (vx, vy in px/ms) */
+  startGlide(el, vx, vy) {
+    let x = el.scrollLeft, y = el.scrollTop, t = performance.now();
+    const step = (now) => {
+      const dt = Math.min(40, Math.max(0, now - t));
+      t = now;
+      x -= vx * dt; y -= vy * dt;
+      el.scrollLeft = x; el.scrollTop = y;
+      const k = Math.exp(-dt / 325);
+      vx *= k; vy *= k;
+      if (Math.hypot(vx, vy) > 0.02) this.glide = requestAnimationFrame(step);
+    };
+    this.glide = requestAnimationFrame(step);
   }
 
   inkSegment(d, x, y, p, first = false) {
