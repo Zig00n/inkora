@@ -277,11 +277,12 @@ class App {
     const ws = this.workspace;
     bar.onpointerdown = (e) => {
       bar.setPointerCapture(e.pointerId);
-      bar.onpointermove = (ev) => { const r = ws.getBoundingClientRect(); ws.style.setProperty('--split', clamp(((ev.clientX - r.left) / r.width) * 100, 15, 85) + '%'); };
+      bar.onpointermove = (ev) => { const r = ws.getBoundingClientRect(); ws.style.setProperty('--split', clamp(((ev.clientX - r.left) / r.width) * 100, 15, 85) + '%'); this.updateStatus(); };
       bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = null; };
     };
     ws.append(v.el, bar);
     ws.classList.add('split');
+    this.addSplitNav();
     this.updateToolClasses();
     this.focusViewer(left);
     requestAnimationFrame(() => {
@@ -300,6 +301,10 @@ class App {
     s.destroy();
     this.splitBar.remove();
     this.workspace.classList.remove('split');
+    this.splitNav?.remove();
+    this.splitNav = null;
+    this.pageNav?.classList.remove('split-nav');
+    this.updateStatus();
     main?.el.classList.remove('focus-side');
   }
 
@@ -583,18 +588,37 @@ class App {
 
   /** Seitenwechsel ‹ 3 / 12 › – unten in der Statusleiste oder oben in der Werkzeugleiste */
   buildPageNav() {
-    document.querySelector('#statusbar .page-nav')?.remove();
+    for (const n of document.querySelectorAll('#statusbar .page-nav')) n.remove();
     const pos = this.settings.pageNav || 'bottom';
-    const inp = h('input.mini', { type: 'number', min: 1, title: 'Seite eingeben und Enter drücken',
-      onfocus: () => inp.select(),
-      onchange: () => { if (+inp.value >= 1) this.viewer?.scrollToPage(Math.round(+inp.value) - 1); else this.updateStatus(); },
-      onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); this.viewer?.el.focus({ preventScroll: true }); } } });
-    this.pageNav = h('div.page-nav', {}, iconBtn('ChevronLeft', 'Vorherige Seite (Pfeil links)', () => this.go(-1), { small: true }), inp, h('span.total'), iconBtn('ChevronRight', 'Nächste Seite (Pfeil rechts)', () => this.go(1), { small: true }));
-    this.pageNav.input = inp;
+    this.pageNav = this.makePageNav(() => (this.split ? this.viewers.get(this.split.doc.id) : this.viewer));
+    this.splitNav = null;
     if (pos.startsWith('bottom')) {
       this.pageNav.classList.add(pos);
       document.getElementById('statusbar').append(this.pageNav);
+      if (this.split) this.addSplitNav();
     }
+  }
+
+  /** ‹ 3 / 12 › für die Ansicht, die viewerOf() liefert */
+  makePageNav(viewerOf) {
+    const go = (i) => { const v = viewerOf(); if (v) { this.focusViewer(v); v.scrollToPage(clamp(i, 0, v.doc.pages.length - 1)); } };
+    const inp = h('input.mini', { type: 'number', min: 1, title: 'Seite eingeben und Enter drücken',
+      onfocus: () => inp.select(),
+      onchange: () => { if (+inp.value >= 1) go(Math.round(+inp.value) - 1); else this.updateStatus(); },
+      onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); viewerOf()?.el.focus({ preventScroll: true }); } } });
+    const nav = h('div.page-nav', {}, iconBtn('ChevronLeft', 'Vorherige Seite (Pfeil links)', () => go((viewerOf()?.current ?? 0) - 1), { small: true }), inp, h('span.total'), iconBtn('ChevronRight', 'Nächste Seite (Pfeil rechts)', () => go((viewerOf()?.current ?? 0) + 1), { small: true }));
+    nav.input = inp;
+    nav.viewerOf = viewerOf;
+    return nav;
+  }
+
+  /** Geteilte Ansicht: zweiter Seitenwechsel unten für die rechte Hälfte */
+  addSplitNav() {
+    if (!this.pageNav?.isConnected || this.settings.pageNav === 'top') return;
+    this.splitNav = this.makePageNav(() => this.split);
+    this.splitNav.classList.add('split-nav');
+    this.pageNav.classList.add('split-nav');
+    document.getElementById('statusbar').append(this.splitNav);
   }
 
   mathMenu(anchor) {
@@ -1130,7 +1154,7 @@ class App {
     this.ruler?.update();
   }
   onCurrentPageChanged(v) {
-    if (v !== this.viewer) return;
+    if (v !== this.viewer) { if (this.splitNav) this.updateStatus(); return; }
     this.updateStatus();
     this.sidebar.markCurrent();
   }
@@ -1158,11 +1182,17 @@ class App {
     const n = v?.doc.pages.length;
     const nav = this.pageNav?.isConnected;
     document.getElementById('st-page').textContent = v && !nav ? `Seite ${v.current + 1} von ${n}` : '';
-    if (nav) {
-      this.pageNav.classList.toggle('empty', !v);
-      if (document.activeElement !== this.pageNav.input) this.pageNav.input.value = v ? v.current + 1 : '';
-      this.pageNav.input.max = n || 1;
-      this.pageNav.querySelector('.total').textContent = v ? '/ ' + n : '';
+    for (const p of [this.pageNav, this.splitNav]) {
+      if (!p?.isConnected) continue;
+      const w = p.viewerOf();
+      p.classList.toggle('empty', !w);
+      if (document.activeElement !== p.input) p.input.value = w ? w.current + 1 : '';
+      p.input.max = w?.doc.pages.length || 1;
+      p.querySelector('.total').textContent = w ? '/ ' + w.doc.pages.length : '';
+      if (this.splitNav) { // unter die Mitte der jeweiligen Hälfte
+        const r = w?.el.getBoundingClientRect(), sb = p.parentNode.getBoundingClientRect();
+        if (r) p.style.left = r.left + r.width / 2 - sb.left + 'px';
+      } else p.style.left = '';
     }
     const pn = document.querySelector('#present-bar .present-page');
     if (pn && v) pn.textContent = `${v.current + 1} / ${n}`;
