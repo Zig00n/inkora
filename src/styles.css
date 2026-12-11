@@ -529,3 +529,15 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .ruler-end.stop { right: 0; border-right: 4px solid rgba(0, 0, 0, .25); border-radius: 0 3px 3px 0; }
 .ruler-end:hover { background: rgba(0, 0, 0, .06); }
 .page-nav.split-nav { position: absolute; top: 50%; order: 0; transform: translate(-50%, -50%); }
+
+/* ---------- Emoji-Auswahl ---------- */
+.emoji-picker { width: 332px; padding: 4px; }
+.emoji-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--bar-border); padding-bottom: 4px; }
+.emoji-tab { flex: 1; border: none; background: transparent; border-radius: calc(var(--radius) * .7); font-size: 18px; padding: 3px 0; cursor: pointer; filter: grayscale(.6); }
+.emoji-tab:hover, .emoji-tab.active { background: var(--hover); filter: none; }
+.emoji-title { font-size: 12px; color: var(--muted); padding: 6px 4px 2px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(9, 1fr); height: 240px; overflow-y: auto; align-content: start; }
+.emoji { border: none; background: transparent; font-size: 22px; line-height: 1; padding: 5px 0; border-radius: calc(var(--radius) * .7); cursor: pointer;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.emoji:hover { background: var(--hover); }
+.stamp-preview.plain { border: none !important; font-weight: 400; font-size: 18px; padding: 0 2px; }

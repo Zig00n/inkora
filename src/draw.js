@@ -358,8 +358,20 @@ function arrowHead(ctx, x1, y1, x2, y2, size) {
   ctx.fill();
 }
 
+const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+
 export function drawStamp(ctx, a) {
   ctx.save();
+  if (a.plain) { // Emoji-Stempel: ohne Rahmen, in Originalfarben
+    const fs = a.h * 0.85;
+    ctx.globalAlpha = a.opacity ?? 1;
+    ctx.font = `${fs}px ${EMOJI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(a.text, a.x + a.w / 2, a.y + a.h / 2 + fs * 0.05);
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = a.color;
   ctx.fillStyle = a.color;
   ctx.globalAlpha = a.opacity ?? 0.9;
@@ -376,8 +388,9 @@ export function drawStamp(ctx, a) {
   ctx.restore();
 }
 
-export function measureStamp(text, height = 28) {
+export function measureStamp(text, height = 28, plain = false) {
   const c = document.createElement('canvas').getContext('2d');
+  if (plain) { c.font = `${height * 0.85}px ${EMOJI_FONT}`; return Math.max(height, c.measureText(text).width + height * 0.1); }
   c.font = `700 ${height * 0.55}px "Segoe UI", sans-serif`;
   return Math.max(height, c.measureText(text).width + height * 0.8);
 }
