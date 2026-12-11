@@ -483,7 +483,7 @@ class App {
         start: ['select', 'hand', 'pen', 'highlighter', 'eraser', 'text', '|', 'lasso', 'textmark', 'textselect', '|', 'laser'],
         draw: ['line', 'arrow', 'rect', 'ellipse', 'polygon', '|', 'fill', 'measure', 'ruler'],
         insert: ['note', 'stamp', 'image', 'math', '|', 'snapshot'],
-        pages: ['page:nav', 'page:add', 'page:rotate', 'page:del', 'page:doc'],
+        pages: ['page:nav', 'page:add', 'page:pick', 'page:rotate', 'page:del', 'page:doc'],
         view: ['zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'zoom', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
       },
       sub: ['opts', '|', 'fav'],
@@ -530,6 +530,7 @@ class App {
     add('ruler', 'ruler', this.rulerBtn);
     if (this.settings.pageNav === 'top') add('page:nav', 'page:nav', this.pageNav);
     add('page:add', 'g:pages', B('FilePlus', 'Seite einfügen', menuAt((x, y) => this.doc && this.pages.newPageMenu(x, y, this.viewer.current + 1)), 'Seite +'));
+    add('page:pick', 'g:pages', B('FileSearch', 'Einzelne Seiten aus einer anderen PDF auswählen und nach der aktuellen Seite einfügen', () => this.doc ? this.pages.insertPdfPages(this.viewer.current + 1) : toast('Bitte zuerst ein Dokument öffnen.', true), 'Aus PDF'));
     add('page:rotate', 'g:pages', B('RotateCw', 'Aktuelle Seite drehen', () => this.doc && this.pages.rotate([this.viewer.current]), 'Drehen'));
     add('page:del', 'g:pages', B('FileX', 'Aktuelle Seite löschen', () => this.doc && this.pages.remove([this.viewer.current]), 'Seite −'));
     add('page:doc', 'g:pages', B('FileCog', 'Dokument: PDFs einfügen, extrahieren, Kopf-/Fußzeilen, Wasserzeichen, Seitenzahlen, Anhänge', (e) => this.docMenu(e.currentTarget), 'Dokument'));
@@ -759,6 +760,7 @@ class App {
     menu(r.left, r.bottom + 4, [
       { label: 'PDF-Datei nach dieser Seite einfügen…', icon: 'FileInput', onclick: () => P.insertPdf(cur + 1) },
       { label: 'PDF-Datei am Ende anhängen…', icon: 'FileStack', onclick: () => P.insertPdf(doc.pages.length) },
+      { label: 'Einzelne Seiten aus PDF nach dieser Seite einfügen…', icon: 'FileSearch', onclick: () => P.insertPdfPages(cur + 1) },
       { label: 'Seiten extrahieren…', icon: 'FileOutput', onclick: () => F.extractDialog(this) },
       { label: 'Seite kopieren', icon: 'Copy', onclick: () => P.copyPages([cur]) },
       { label: 'Kopierte Seiten einfügen', icon: 'ClipboardPaste', disabled: !this.pageClipboard, onclick: () => P.pastePages(cur + 1) },

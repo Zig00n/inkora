@@ -561,3 +561,14 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 body.ribbon-edit #st-tools { display: flex; min-width: 120px; min-height: 26px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 4px; }
 body.ribbon-edit #st-tools:empty::before { content: 'Hierher ziehen'; color: var(--muted); padding: 0 6px; }
 body.ribbon-edit #st-tools [data-rk] { cursor: grab; touch-action: none; }
+
+/* ---------- Seiten aus PDF auswählen ---------- */
+.pick { width: min(720px, 80vw); }
+.pick-bar { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; }
+.pick-count { color: var(--muted); }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; max-height: 60vh; overflow-y: auto; padding: 4px; }
+.pick-page { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: var(--radius); background: transparent; cursor: pointer; color: inherit; font: inherit; }
+.pick-page:hover { background: var(--hover); }
+.pick-page.on { border-color: var(--accent); background: var(--hover); }
+.pick-thumb { width: 110px; min-height: 140px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); display: grid; place-items: start; }
+.pick-page.on .pick-thumb { outline: 3px solid var(--accent); }
