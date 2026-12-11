@@ -1,5 +1,5 @@
 // Inkora – Hauptmodul
-import { h, icon, iconBtn, menu, modal, toast, uid, clamp } from './util.js';
+import { h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo } from './util.js';
 import * as platform from './platform.js';
 import { Doc } from './doc.js';
 import { Viewer } from './viewer.js';
@@ -11,6 +11,9 @@ import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings } from './settings.js';
 import { bbox, unionBox, transformAnnot, measureStamp, PATTERNS } from './draw.js';
+import { Ruler } from './ruler.js';
+import { cursorFor } from './cursor.js';
+import { BLOCK_CSS } from './rasterize.js';
 
 const TOOLS = [
   ['select', 'MousePointer2', 'Auswählen (V)', 'Auswahl'],
@@ -33,17 +36,19 @@ const TOOLS2 = [
   ['textselect', 'TextSelect', 'Text kopieren (X) – PDF-Text auswählen und in die Zwischenablage', 'Text kop.'],
   ['polygon', 'Pentagon', 'Polygon (G) – klicken, Doppelklick/Enter beendet', 'Polygon'],
   ['measure', 'Ruler', 'Bemaßung (D) – Länge in mm/cm', 'Maß'],
+  ['fill', 'PaintBucket', 'Füllen (F) – in eine geschlossene Form klicken; gleiche Farbe nochmal = leeren', 'Füllen'],
   ['lasso', 'Lasso', 'Lasso-Auswahl (Q)', 'Lasso'],
   ['snapshot', 'Camera', 'Schnappschuss (C) – Bereich als Bild kopieren', 'Foto'],
   ['zoom', 'ZoomIn', 'Lupe (Z) – Klick vergrößert, Alt+Klick verkleinert, Rahmen ziehen', 'Lupe'],
 ];
 // Ein-/ausblendbare Gruppen der Werkzeugleiste (Einstellungen → Werkzeugleiste)
 const RIBBON_GROUPS = [
-  ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'],
+  ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme'], ['ruler', 'Lineal'],
   ['g:fav', 'Favoriten'], ['g:opts', 'Werkzeug-Optionen (Farben, Breiten)'], ['g:pages', 'Seiten (einfügen, drehen, löschen, Dokument)'],
   ['g:zoom', 'Zoom'], ['g:view', 'Ansicht (Seitenleiste, Ansicht, Präsentation)'],
 ];
-const TOOL_KEYS = { v: 'select', p: 'pen', h: 'highlighter', e: 'eraser', t: 'text', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', n: 'note', s: 'stamp', k: 'laser', m: 'textmark', x: 'textselect', g: 'polygon', d: 'measure', q: 'lasso', c: 'snapshot', z: 'zoom' };
+const TOOL_KEYS = { v: 'select', p: 'pen', h: 'highlighter', e: 'eraser', t: 'text', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', n: 'note', s: 'stamp', k: 'laser', m: 'textmark', x: 'textselect', g: 'polygon', d: 'measure', q: 'lasso', c: 'snapshot', z: 'zoom', f: 'fill' };
+const STAMP_SIZES = [12, 16, 20, 24, 28, 36, 44, 56, 72, 96];
 const WIDTHS = {
   pen: [0.8, 1.6, 3, 5.5], highlighter: [8, 14, 22, 34], eraser: [6, 14, 30, 60],
   line: [1, 2, 4, 7], arrow: [1, 2, 4, 7], rect: [1, 2, 4, 7], ellipse: [1, 2, 4, 7], polygon: [1, 2, 4, 7], measure: [0.6, 1, 1.6, 2.5],
@@ -69,6 +74,7 @@ const DEFAULT_TOOL_OPTS = {
   ellipse: { color: '#1971c2', width: 2, fill: false },
   note: { color: '#ffd43b' },
   stamp: { text: '✔', color: '#2f9e44', size: 28 },
+  fill: { color: '#1971c2', opacity: 0.5 },
 };
 
 class App {
@@ -89,10 +95,12 @@ class App {
   async init() {
     await applySettings(this.settings);
     this.workspace = document.getElementById('workspace');
+    document.head.append(h('style', {}, BLOCK_CSS));
     this.input = new Input(this);
     this.text = new TextEditor(this);
     this.pages = new Pages(this);
     this.sidebar = new Sidebar(this);
+    this.ruler = new Ruler(this);
     this.laser = new Laser(document.getElementById('laser-canvas'), this.workspace);
     document.getElementById('tab-new').append(icon('Plus'));
     document.getElementById('tab-new').onclick = (e) => this.newMenu(e.currentTarget);
@@ -108,6 +116,12 @@ class App {
     this.bindKeys();
     this.bindDrop();
     document.addEventListener('paste', (e) => this.onPaste(e));
+    // Nach dem Ruhezustand (macOS) sind Zeichenflächen oft leer: alles neu zeichnen
+    let beat = Date.now();
+    const wake = () => { for (const v of this.allViewers()) v.rerenderAll(true); };
+    setInterval(() => { const late = Date.now() - beat; beat = Date.now(); if (late > 20000) setTimeout(wake, 300); }, 5000);
+    let hidAt = 0;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = Date.now(); else if (hidAt && Date.now() - hidAt > 20000) setTimeout(wake, 300); });
     window.__inkoraHasDirty = () => this.docs.some((d) => d.dirty);
     platform.onCloseRequested(() => this.confirmQuit());
     await platform.onOpenFiles((f) => this.openFile(f));
@@ -124,21 +138,38 @@ class App {
   }
 
   /* ================= Dokumente & Tabs ================= */
+  /** f: {name, path, bytes}; ohne bytes wird path gelesen. false = fehlgeschlagen */
   async openFile(f) {
     const existing = f.path && this.docs.find((d) => d.path === f.path);
     if (existing) return this.activate(existing);
+    const wait = this.showLoading(f.name);
     try {
-      const doc = await Doc.open(f);
+      await new Promise((r) => setTimeout(r, 30)); // Ladekreis erst anzeigen lassen
+      const loading = (async () => Doc.open({ ...f, bytes: f.bytes ?? await platform.readFile(f.path) }))();
+      const doc = await Promise.race([loading, wait.cancelled]);
+      if (!doc) { loading.then((d) => d.destroy(), () => {}); return; } // abgebrochen
       this.addDoc(doc);
       if (f.path) this.addRecent(f.path, f.name);
     } catch (e) {
       console.error(e);
       toast(e?.name === 'PasswordException' ? 'Passwortgeschützte PDFs werden noch nicht unterstützt.' : 'Datei konnte nicht geöffnet werden: ' + (e.message || e), true, 5000);
-    }
+      return false;
+    } finally { wait.close(); }
+  }
+
+  /** Ladekreis über der Arbeitsfläche; nach 10 s Hinweis, dass etwas nicht stimmt */
+  showLoading(name) {
+    let cancel;
+    const cancelled = new Promise((r) => { cancel = () => r(null); });
+    const hint = h('small', {}, '');
+    const el = h('div.loading-box', {}, h('div.spinner'), h('b', {}, 'Öffne „' + name + '“ …'), hint, h('button.btn', { onclick: cancel }, 'Abbrechen'));
+    this.workspace.append(el);
+    const t = setTimeout(() => { el.classList.add('late'); hint.textContent = 'Das dauert ungewöhnlich lange. Die Datei ist sehr groß oder beschädigt. Du kannst weiter warten oder abbrechen.'; }, 10000);
+    return { cancelled, close: () => { clearTimeout(t); el.remove(); } };
   }
 
   async openDialog() {
-    for (const f of await platform.pickPdfs()) await this.openFile(f);
+    for (const f of await platform.pickPdfs(true)) await this.openFile(f);
   }
 
   newNotebook(pattern = this.settings.defaultPattern) {
@@ -165,9 +196,11 @@ class App {
 
   activate(doc) {
     if (this.viewer?.editing) this.text.finish();
+    if (this.split && this.split.doc !== doc) this.closeSplit();
     this.doc = doc;
     this.viewer = doc ? this.viewers.get(doc.id) : null;
     for (const v of this.viewers.values()) v.el.classList.toggle('active', v === this.viewer);
+    this.focusViewer(this.viewer);
     this.renderTabs();
     this.renderStart();
     this.sidebar.refresh();
@@ -189,11 +222,13 @@ class App {
       if (r === 'save' && !(await this.save(doc))) return false;
     }
     F.clearRecovery(doc);
+    if (this.viewer?.editing && this.doc === doc) this.text.finish();
+    if (this.split?.doc === doc) this.closeSplit();
     const i = this.docs.indexOf(doc);
     this.docs.splice(i, 1);
     this.viewers.get(doc.id)?.destroy();
     this.viewers.delete(doc.id);
-    doc.destroy();
+    try { doc.destroy(); } catch (e) { console.error(e); } // darf das Aufräumen der Tabs nie verhindern
     if (this.doc === doc) this.activate(this.docs[Math.min(i, this.docs.length - 1)] || null);
     else this.renderTabs();
     return true;
@@ -213,6 +248,63 @@ class App {
       return true;
     }
     return false;
+  }
+
+  /* ================= Geteilte Ansicht ================= */
+  allViewers() { return [...this.viewers.values(), ...(this.split ? [this.split] : [])]; }
+
+  /** Angetippte Hälfte wird aktiv (Seitenzahl, Zoom, Einfügen … beziehen sich auf sie) */
+  focusViewer(v) {
+    if (v && v !== this.viewer) {
+      if (this.viewer?.editing) this.text.finish();
+      this.viewer?.clearSelection();
+      this.viewer = v;
+      this.updateStatus();
+      this.sidebar.markCurrent();
+    }
+    for (const w of this.allViewers()) w.el.classList.toggle('focus-side', !!this.split && w === this.viewer);
+  }
+
+  toggleSplit() {
+    if (this.split) { const l = this.viewers.get(this.doc.id); this.closeSplit(); l.fitWidth(); return; }
+    if (!this.doc) return toast('Bitte zuerst ein Dokument öffnen.', true);
+    const left = this.viewer;
+    const v = (this.split = new Viewer(this, this.doc));
+    this.input.attach(v);
+    v.el.classList.add('split-view');
+    const bar = (this.splitBar = h('div.split-bar', { title: 'Ziehen: Breite ändern · Doppelklick: beenden', ondblclick: () => this.toggleSplit() }));
+    const ws = this.workspace;
+    bar.onpointerdown = (e) => {
+      bar.setPointerCapture(e.pointerId);
+      bar.onpointermove = (ev) => { const r = ws.getBoundingClientRect(); ws.style.setProperty('--split', clamp(((ev.clientX - r.left) / r.width) * 100, 15, 85) + '%'); };
+      bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = null; };
+    };
+    ws.append(v.el, bar);
+    ws.classList.add('split');
+    this.updateToolClasses();
+    this.focusViewer(left);
+    requestAnimationFrame(() => {
+      const cur = left.current;
+      left.fitWidth(); v.fitWidth();
+      left.scrollToPage(cur);
+      v.scrollToPage(cur + 1);
+    });
+  }
+
+  closeSplit() {
+    if (!this.split) return;
+    const s = this.split, main = this.viewers.get(s.doc.id);
+    if (this.viewer === s) this.focusViewer(main);
+    this.split = null;
+    s.destroy();
+    this.splitBar.remove();
+    this.workspace.classList.remove('split');
+    main?.el.classList.remove('focus-side');
+  }
+
+  toggleRuler() {
+    this.ruler.toggle();
+    this.rulerBtn?.classList.toggle('active', this.ruler.on);
   }
 
   onDocDirty(doc) {
@@ -267,8 +359,7 @@ class App {
       recent.length ? h('div.recent', {}, h('h3', {}, 'Zuletzt geöffnet'), recent.slice(0, 8).map((r) => h('div.list-item', {
         title: r.path,
         onclick: async () => {
-          try { await this.openFile({ name: r.name, path: r.path, bytes: await platform.readFile(r.path) }); }
-          catch { toast('Datei nicht gefunden: ' + r.path, true); this.removeRecent(r.path); this.renderStart(); }
+          if ((await this.openFile({ name: r.name, path: r.path })) === false) { this.removeRecent(r.path); this.renderStart(); }
         },
       }, icon('FileText'), ' ', r.name, h('small', {}, '  ' + r.path)))) : null,
     ));
@@ -378,8 +469,8 @@ class App {
   /** Standard-Anordnung; '|' = Trennlinie. Optionen (Farben, Breiten) + Favoriten in der unteren Leiste. */
   defaultRibbonLayout() {
     return {
-      top: ['file:open', 'file:save', 'file:export', 'file:print', '|', 'undo', 'redo', '|', ...TOOLS.map((t) => t[0]), 'image', '|', ...TOOLS2.map((t) => t[0]), '|',
-        'page:add', 'page:rotate', 'page:del', 'page:doc', '|', 'zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'view:sidebar', 'view:menu', 'view:present'],
+      top: ['file:open', 'file:save', 'file:export', 'file:print', '|', 'undo', 'redo', '|', ...TOOLS.map((t) => t[0]), 'image', 'math', '|', ...TOOLS2.map((t) => t[0]), 'ruler', '|', 'page:nav',
+        'page:add', 'page:rotate', 'page:del', 'page:doc', '|', 'zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
       sub: ['opts', '|', 'fav'],
     };
   }
@@ -413,6 +504,11 @@ class App {
     add('redo', 'g:undo', this.redoBtn);
     for (const t of [...TOOLS, ...TOOLS2]) add(t[0], t[0], this.toolBtns[t[0]]);
     add('image', 'image', B('ImagePlus', 'Bild einfügen', (e) => this.imageMenu(e.currentTarget), 'Bild'));
+    add('math', 'math', B('Sigma', 'Formel, Wertetabelle, Wahrheitstabelle, KV-Diagramm einfügen', (e) => this.mathMenu(e.currentTarget), 'Mathe'));
+    this.rulerBtn = B('PencilRuler', 'Lineal (U) – Striche entlang der Kante werden gerade', () => this.toggleRuler(), 'Lineal');
+    this.rulerBtn.classList.toggle('active', !!this.ruler?.on);
+    add('ruler', 'ruler', this.rulerBtn);
+    if (this.settings.pageNav === 'top') add('page:nav', 'page:nav', this.pageNav);
     add('page:add', 'g:pages', B('FilePlus', 'Seite einfügen', menuAt((x, y) => this.doc && this.pages.newPageMenu(x, y, this.viewer.current + 1)), 'Seite +'));
     add('page:rotate', 'g:pages', B('RotateCw', 'Aktuelle Seite drehen', () => this.doc && this.pages.rotate([this.viewer.current]), 'Drehen'));
     add('page:del', 'g:pages', B('FileX', 'Aktuelle Seite löschen', () => this.doc && this.pages.remove([this.viewer.current]), 'Seite −'));
@@ -424,6 +520,7 @@ class App {
     add('zoom:page', 'g:zoom', B('Maximize', 'Ganze Seite (Strg+0)', () => this.viewer?.fitPage(), 'Seite'));
     add('view:sidebar', 'g:view', B('PanelLeft', 'Seitenleiste (Strg+B)', () => this.sidebar.toggle(), 'Leiste'));
     add('view:menu', 'g:view', B('Eye', 'Ansicht: Seiten-Layout, Hilfslinien, Anmerkungen verstecken, Vollbild', (e) => this.viewMenu(e.currentTarget), 'Ansicht'));
+    add('view:split', 'g:view', B('Columns2', 'Geteilte Ansicht: zwei Stellen des Dokuments nebeneinander', () => this.toggleSplit(), 'Teilen'));
     add('view:present', 'g:view', B('Presentation', 'Präsentation (F5)', () => this.present(true), 'Präsent.'));
     add('fav', 'g:fav', this.favGroup);
     add('opts', 'g:opts', this.optsGroup);
@@ -436,7 +533,12 @@ class App {
     this.undoBtn = iconBtn('Undo2', 'Rückgängig (Strg+Z)', () => this.undo(), { label: 'Zurück' });
     this.redoBtn = iconBtn('Redo2', 'Wiederholen (Strg+Y)', () => this.redo(), { label: 'Vor' });
     this.toolBtns = {};
-    for (const [k, ic, title, label] of [...TOOLS, ...TOOLS2]) this.toolBtns[k] = iconBtn(ic, title, () => this.setTool(k), { label });
+    const hk = this.settings.hotkeys || {};
+    for (const [k, ic, title, label] of [...TOOLS, ...TOOLS2]) {
+      const own = hk['tool:' + k]; // eigenes Tastenkürzel im QuickInfo zeigen
+      this.toolBtns[k] = iconBtn(ic, own === undefined ? title : title.replace(/ \(.\)/, own ? ` (${own})` : ''), () => this.setTool(k), { label });
+    }
+    this.buildPageNav();
     this.favGroup = h('div.group.fav-group');
     this.optsGroup = h('div.group.opts-group');
     this.zoomLabel = h('span.zoom-label', { title: 'Zoom', onclick: (e) => this.zoomMenu(e.currentTarget) }, '100 %');
@@ -447,6 +549,7 @@ class App {
       bar.innerHTML = '';
       keys.forEach((k, i) => {
         const x = k === '|' ? null : items[k];
+        if (k !== '|' && !x) return;
         if (x && (hid.has(k) || hid.has(x.g))) return;
         const el = x ? x.el : h('div.sep');
         el.dataset.rk = k; el.dataset.ri = i; el.dataset.rb = id;
@@ -475,6 +578,34 @@ class App {
     this.renderFavorites();
     for (const [k, b] of Object.entries(this.toolBtns)) b.classList.toggle('active', k === this.tool);
     this.updateStatus();
+  }
+
+  /** Seitenwechsel ‹ 3 / 12 › – unten in der Statusleiste oder oben in der Werkzeugleiste */
+  buildPageNav() {
+    document.querySelector('#statusbar .page-nav')?.remove();
+    const pos = this.settings.pageNav || 'bottom';
+    const inp = h('input.mini', { type: 'number', min: 1, title: 'Seite eingeben und Enter drücken',
+      onfocus: () => inp.select(),
+      onchange: () => { if (+inp.value >= 1) this.viewer?.scrollToPage(Math.round(+inp.value) - 1); else this.updateStatus(); },
+      onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); this.viewer?.el.focus({ preventScroll: true }); } } });
+    this.pageNav = h('div.page-nav', {}, iconBtn('ChevronLeft', 'Vorherige Seite (Pfeil links)', () => this.go(-1), { small: true }), inp, h('span.total'), iconBtn('ChevronRight', 'Nächste Seite (Pfeil rechts)', () => this.go(1), { small: true }));
+    this.pageNav.input = inp;
+    if (pos.startsWith('bottom')) {
+      this.pageNav.classList.add(pos);
+      document.getElementById('statusbar').append(this.pageNav);
+    }
+  }
+
+  mathMenu(anchor) {
+    const r = anchor.getBoundingClientRect();
+    if (!this.viewer) return toast('Bitte zuerst ein Dokument öffnen.', true);
+    const M = (fn) => () => import('./math.js').then(fn);
+    menu(r.left, r.bottom + 4, [
+      { label: 'Formel…', icon: 'Sigma', onclick: M((m) => m.formulaDialog(this)) },
+      { label: 'Wertetabelle…', icon: 'Table', onclick: M((m) => m.valueTableDialog(this)) },
+      { label: 'Wahrheitstabelle…', icon: 'Binary', onclick: M((m) => m.kvDialog(this, 'truth')) },
+      { label: 'KV-Diagramm…', icon: 'Grid2x2', onclick: M((m) => m.kvDialog(this, 'kv')) },
+    ]);
   }
 
   saveRibbonLayout() {
@@ -602,7 +733,9 @@ class App {
       { label: 'Eine Seite (fortlaufend)', icon: chk(s.layout === 'single'), kbd: 'Strg+2', onclick: () => this.setLayout('single') },
       { label: 'Zwei Seiten', icon: chk(s.layout === 'two'), kbd: 'Strg+3', onclick: () => this.setLayout('two') },
       { label: 'Zwei Seiten, Titelseite separat', icon: chk(s.layout === 'cover'), kbd: 'Strg+4', onclick: () => this.setLayout('cover') },
+      { label: 'Geteilt (zwei Stellen unabhängig)', icon: chk(!!this.split) || 'Columns2', kbd: 'Strg+5', onclick: () => this.toggleSplit() },
       '-',
+      { label: 'Lineal', icon: chk(this.ruler.on) || 'PencilRuler', kbd: 'U', onclick: () => this.toggleRuler() },
       { label: 'Hilfslinien', icon: chk(this.showGuides), kbd: 'Strg+H', onclick: () => this.toggleView('showGuides') },
       { label: 'Hilfslinien-Abstand & Farbe…', icon: 'Grid3x3', onclick: () => openSettings(this, 'Hilfslinien') },
       { label: 'Anmerkungen verstecken', icon: chk(this.hideAnnots), kbd: 'Strg+Umschalt+H', onclick: () => this.toggleView('hideAnnots') },
@@ -615,13 +748,13 @@ class App {
   setLayout(l) {
     this.settings.layout = l;
     this.saveSettings();
-    for (const v of this.viewers.values()) v.applyView();
+    for (const v of this.allViewers()) v.applyView();
     this.viewer?.fitWidth();
   }
 
   toggleView(key) {
     this[key] = !this[key];
-    for (const v of this.viewers.values()) v.applyView();
+    for (const v of this.allViewers()) v.applyView();
     toast(key === 'showGuides' ? (this.showGuides ? 'Hilfslinien an' : 'Hilfslinien aus') : (this.hideAnnots ? 'Anmerkungen versteckt' : 'Anmerkungen sichtbar'));
   }
 
@@ -667,6 +800,8 @@ class App {
     if (t !== 'polygon') this.input?.finishPoly();
     this.tool = t;
     for (const [k, b] of Object.entries(this.toolBtns || {})) b.classList.toggle('active', k === t);
+    this.markPresentTool();
+    this.input.ring?.remove(); // Radierer-Kreis
     if (t !== 'select') this.viewer?.clearSelection();
     if (t !== 'laser' && !this.presentLaser) this.laser.clear();
     this.renderToolOpts();
@@ -675,7 +810,9 @@ class App {
   }
 
   updateToolClasses() {
-    for (const v of this.viewers.values()) {
+    const cur = cursorFor(this.tool, this.toolOpts[this.tool], this.settings, this.viewer?.scale || 1);
+    for (const v of this.allViewers()) {
+      if (cur) v.el.style.setProperty('--cur', cur); else v.el.style.removeProperty('--cur');
       v.el.classList.toggle('tool-draw', DRAW_TOOLS.has(this.tool));
       v.el.classList.toggle('tool-text', TEXT_TOOLS.has(this.tool));
       v.el.classList.toggle('tool-zoom', this.tool === 'zoom');
@@ -690,11 +827,12 @@ class App {
     const g = this.optsGroup;
     if (!g) return;
     g.innerHTML = '';
+    this.updateToolClasses(); // Cursor folgt Farbe und Breite
     const sel = this.viewer?.selectedAnnots() || [];
     const t = this.tool;
     const target = t === 'select' && sel.length ? 'sel' : t;
     const o = this.toolOpts[t] || {};
-    const showColors = target === 'sel' ? sel.some((a) => a.color) : ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'textmark', 'polygon', 'measure'].includes(t);
+    const showColors = target === 'sel' ? sel.some((a) => a.color) : ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'textmark', 'polygon', 'measure', 'fill'].includes(t);
     const hlPal = t === 'highlighter' || (t === 'textmark' && (o.style || 'highlight') === 'highlight');
     if (t === 'note') {
       for (const c of NOTE_COLORS) g.append(h('button.swatch' + (o.color === c ? '.active' : ''), { style: { background: c }, title: c, onclick: () => { o.color = c; this.saveToolOpts(); this.renderToolOpts(); } }));
@@ -703,12 +841,15 @@ class App {
     if (showColors) {
       const pal = hlPal ? this.settings.hlPalette : this.settings.palette;
       const cur = target === 'sel' ? sel[0].color : o.color;
+      const key = hlPal ? 'hlPalette' : 'palette';
       for (const c of pal) {
-        g.append(h('button.swatch' + (cur === c ? '.active' : ''), {
-          style: { background: c }, title: c,
-          onclick: () => this.applyColor(c),
-          oncontextmenu: (e) => { e.preventDefault(); this.editPalette(hlPal ? 'hlPalette' : 'palette', pal.indexOf(c)); },
-        }));
+        const b = h('button.swatch' + (cur === c ? '.active' : ''), {
+          style: { background: c }, title: c + ' – ziehen: anordnen · Rechtsklick: ändern, entfernen',
+          onclick: () => { if (!b.dragged) this.applyColor(c); },
+          oncontextmenu: (e) => { e.preventDefault(); this.swatchMenu(e, key, pal.indexOf(c)); },
+        });
+        this.dragSwatch(b, key);
+        g.append(b);
       }
       const picker = h('input', { type: 'color', value: cur || '#000000', style: { position: 'absolute', opacity: 0, width: 0, height: 0 } });
       picker.onchange = () => {
@@ -764,11 +905,22 @@ class App {
       g2.classList.toggle('active', this.settings.textAutoGrow !== false);
       g.append(g2, b);
     }
+    if (t === 'fill') {
+      g.append(h('select.mini', { title: 'Deckkraft der Füllung', onchange: (e) => { o.opacity = +e.target.value; this.saveToolOpts(); } },
+        ...[[0.25, 'Zart'], [0.5, 'Mittel'], [0.75, 'Kräftig'], [1, 'Deckend']].map(([v, l]) => h('option', { value: v, selected: o.opacity === v }, l))));
+    }
     if (t === 'stamp') {
+      g.append(numCombo(o.size, STAMP_SIZES, (s) => { o.size = s; this.saveToolOpts(); }, 'Größe des Stempels', { min: 6, max: 400 }).el);
       const preview = h('button.btn', { title: 'Stempel wählen', onclick: (e) => this.stampMenu(e.currentTarget) }, h('span.stamp-preview', { style: { color: o.color, borderColor: o.color } }, o.text), ' ▾');
       g.append(preview);
     }
+    if (target === 'sel' && sel.length === 1 && sel[0].type === 'image') {
+      const b = iconBtn('Lock', 'Seitenverhältnis sperren: beim Ziehen an den Ecken nicht verzerren (Umschalt kehrt es um)', () => { this.settings.lockImageRatio = !this.settings.lockImageRatio; b.classList.toggle('active', this.settings.lockImageRatio); this.saveSettings(); }, { small: true });
+      b.classList.toggle('active', !!this.settings.lockImageRatio);
+      g.append(b);
+    }
     if (target === 'sel' && sel.every((a) => a.type === 'stamp')) {
+      g.append(numCombo(Math.round(sel[0].h), STAMP_SIZES, (s) => this.resizeStamps(sel, s), 'Größe der ausgewählten Stempel', { min: 6, max: 400 }).el);
       g.append(h('button.btn', { title: 'Motiv der ausgewählten Stempel ändern', onclick: (e) => this.stampMenu(e.currentTarget, (s) => this.restamp(sel, s)) }, h('span.stamp-preview', { style: { color: sel[0].color, borderColor: sel[0].color } }, sel[0].text), ' ▾'));
     }
     if (target === 'sel') {
@@ -781,11 +933,45 @@ class App {
     }
   }
 
-  editPalette(key, i) {
-    if (i < 0 || this.settings[key].length <= 1) return;
-    this.settings[key].splice(i, 1);
-    this.saveSettings();
-    this.renderToolOpts();
+  /** Rechtsklick auf eine Farbe */
+  swatchMenu(e, key, i) {
+    const pal = this.settings[key];
+    const done = () => { this.saveSettings(); this.renderToolOpts(); };
+    const move = (to) => { pal.splice(to, 0, pal.splice(i, 1)[0]); done(); };
+    const inp = h('input', { type: 'color', value: pal[i], onchange: () => { pal[i] = inp.value; m.close(); done(); } });
+    const m = menu(e.clientX, e.clientY, [
+      h('label.menu-row', {}, 'Farbe ändern', inp),
+      { label: 'Nach links', icon: 'ArrowLeft', disabled: i <= 0, onclick: () => move(i - 1) },
+      { label: 'Nach rechts', icon: 'ArrowRight', disabled: i >= pal.length - 1, onclick: () => move(i + 1) },
+      '-',
+      { label: 'Entfernen', icon: 'Trash2', disabled: pal.length <= 1, onclick: () => { pal.splice(i, 1); done(); } },
+    ]);
+  }
+
+  /** Farben durch Ziehen anordnen */
+  dragSwatch(b, key) {
+    b.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      b.dragged = false;
+      b.setPointerCapture(e.pointerId);
+      b.onpointermove = (ev) => {
+        if (!b.dragged && Math.abs(ev.clientX - e.clientX) < 6) return;
+        b.dragged = true;
+        b.classList.add('rk-dragging');
+        const sibs = [...b.parentNode.querySelectorAll('.swatch:not(.add)')].filter((s) => s !== b);
+        const before = sibs.find((s) => { const r = s.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
+        if (before) before.before(b); else sibs[sibs.length - 1]?.after(b);
+      };
+      b.onpointerup = b.onpointercancel = () => {
+        b.onpointermove = null;
+        if (!b.dragged) return;
+        // Reihenfolge aus der Leiste übernehmen
+        const order = [...b.parentNode.querySelectorAll('.swatch:not(.add)')].map((s) => s.title.split(' ')[0]);
+        this.settings[key] = order;
+        this.saveSettings();
+        setTimeout(() => this.renderToolOpts()); // nach dem click-Ereignis
+      };
+    };
   }
 
   applyColor(c) {
@@ -827,7 +1013,6 @@ class App {
       h('div.stamp-grid', {}, [...this.settings.stamps, ...STAMP_MOTIFS].map(tile)),
       '-',
       { label: 'Eigenen Stempel anlegen…', icon: 'Plus', onclick: () => this.newStamp() },
-      { label: 'Größe: klein / mittel / groß', icon: 'Scaling', onclick: () => { o.size = o.size >= 40 ? 20 : o.size >= 28 ? 44 : 28; this.saveToolOpts(); toast('Stempelgröße: ' + o.size); } },
     ]);
   }
 
@@ -859,6 +1044,19 @@ class App {
     v.redrawPage(v.selection.pageId || v.doc.pages[v.current].id);
     v.renderSelection();
     this.renderToolOpts();
+  }
+
+  resizeStamps(list, size) {
+    const v = this.viewer;
+    v.doc.checkpoint();
+    for (const a of list) {
+      const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
+      a.h = size;
+      a.w = measureStamp(a.text, size);
+      a.x = cx - a.w / 2; a.y = cy - size / 2;
+    }
+    v.redrawPage(v.selection.pageId);
+    v.renderSelection();
   }
 
   async editStampText(viewer, pageId, id) {
@@ -900,23 +1098,30 @@ class App {
   saveToolOpts() { localStorage.setItem('inkora.tools', JSON.stringify(this.toolOpts)); }
   saveSettings() { storeSettings(this.settings); }
   onSettingsChanged() {
-    const rk = JSON.stringify([this.settings.hiddenTools, this.settings.tooltips]);
+    const rk = JSON.stringify([this.settings.hiddenTools, this.settings.tooltips, this.settings.hotkeys, this.settings.pageNav]);
     if (rk !== this.ribbonKey) { this.ribbonKey = rk; this.buildRibbon(); this.updateUndo(); }
     this.updateToolClasses();
     this.renderToolOpts();
-    for (const v of this.viewers.values()) v.renderSelection();
+    for (const v of this.allViewers()) { v.applyView(); v.renderSelection(); }
+    if (this.presenting) this.buildPresentBar();
   }
 
   /* ================= Callbacks vom Viewer ================= */
   onSelectionChanged() { this.renderToolOpts(); }
   onEditingChanged() {}
-  onZoomChanged(v) { if (v === this.viewer) this.updateStatus(); }
+  onZoomChanged(v) {
+    if (v !== this.viewer) return;
+    this.updateStatus();
+    this.updateToolClasses();
+    this.ruler?.update();
+  }
   onCurrentPageChanged(v) {
     if (v !== this.viewer) return;
     this.updateStatus();
     this.sidebar.markCurrent();
   }
-  onPageChanged(doc, pageId) {
+  onPageChanged(doc, pageId, from) {
+    if (this.split) for (const v of this.allViewers()) if (v !== from && v.doc === doc) v.refreshPage(pageId);
     if (doc === this.doc) this.sidebar.invalidateThumb(pageId);
   }
   setActivePage(viewer, pageId) {
@@ -927,8 +1132,7 @@ class App {
     }
   }
   afterPagesChanged() {
-    const v = this.viewer;
-    v.sync();
+    for (const v of this.allViewers()) if (v.doc === this.doc) v.sync();
     this.sidebar.thumbCache.clear();
     this.sidebar.refresh();
     this.updateStatus();
@@ -937,7 +1141,17 @@ class App {
 
   updateStatus() {
     const v = this.viewer;
-    document.getElementById('st-page').textContent = v ? `Seite ${v.current + 1} von ${v.doc.pages.length}` : '';
+    const n = v?.doc.pages.length;
+    const nav = this.pageNav?.isConnected;
+    document.getElementById('st-page').textContent = v && !nav ? `Seite ${v.current + 1} von ${n}` : '';
+    if (nav) {
+      this.pageNav.classList.toggle('empty', !v);
+      if (document.activeElement !== this.pageNav.input) this.pageNav.input.value = v ? v.current + 1 : '';
+      this.pageNav.input.max = n || 1;
+      this.pageNav.querySelector('.total').textContent = v ? '/ ' + n : '';
+    }
+    const pn = document.querySelector('#present-bar .present-page');
+    if (pn && v) pn.textContent = `${v.current + 1} / ${n}`;
     const z = v ? Math.round(v.zoom * 100) + ' %' : '';
     document.getElementById('st-zoom').textContent = z;
     if (this.zoomLabel) this.zoomLabel.textContent = z || '—';
@@ -953,7 +1167,7 @@ class App {
     if (!v) return;
     if (v.editing) return document.execCommand('undo');
     v.clearSelection();
-    if (v.doc.undo()) { v.sync(); this.sidebar.thumbCache.clear(); this.sidebar.refresh(); this.updateStatus(); }
+    if (v.doc.undo()) { for (const w of this.allViewers()) if (w.doc === v.doc) w.sync(); this.sidebar.thumbCache.clear(); this.sidebar.refresh(); this.updateStatus(); }
     this.updateUndo();
   }
   redo() {
@@ -961,7 +1175,7 @@ class App {
     if (!v) return;
     if (v.editing) return document.execCommand('redo');
     v.clearSelection();
-    if (v.doc.redo()) { v.sync(); this.sidebar.thumbCache.clear(); this.sidebar.refresh(); this.updateStatus(); }
+    if (v.doc.redo()) { for (const w of this.allViewers()) if (w.doc === v.doc) w.sync(); this.sidebar.thumbCache.clear(); this.sidebar.refresh(); this.updateStatus(); }
     this.updateUndo();
   }
 
@@ -976,19 +1190,28 @@ class App {
       case 'cut':
         if (!sel.length) return;
         this.clipboard = JSON.stringify(sel);
+        this.clipPage = page.id;
+        // Markierung in die System-Zwischenablage, damit ein älteres Bild dort beim Einfügen nicht gewinnt
+        this.clipTag = 'Inkora-Auswahl ' + uid();
+        navigator.clipboard?.writeText(this.clipTag).catch(() => { this.clipTag = null; });
         if (name === 'cut') this.cmd('delete');
         break;
       case 'paste': {
         if (!this.clipboard) return;
         const items = JSON.parse(this.clipboard).map((a) => ({ ...a, id: uid() }));
-        const pg = v.doc.pages[v.current];
+        // Ziel: angeklickte Stelle, sonst neben dem Original, sonst (nicht im Bild) Bildschirmmitte
         const u = unionBox(items.map(bbox));
-        const lc = this.lastClick?.viewer === v && this.lastClick.pageId === pg.id ? this.lastClick : null;
-        const to = lc ? { ...u, x: lc.x, y: lc.y } : { ...u, x: u.x + 12, y: u.y + 12 };
+        const mid = this.viewCenter(u.w, u.h);
+        const lc = this.lastClick?.viewer === v && this.lastClick.pageId === mid.page.id ? this.lastClick : null;
+        const pg = mid.page;
+        const near = this.clipPage === pg.id && Math.abs(u.x - mid.x) * v.scale < v.el.clientWidth / 2 && Math.abs(u.y - mid.y) * v.scale < v.el.clientHeight / 2;
+        const to = lc ? { ...u, x: lc.x, y: lc.y } : near ? { ...u, x: u.x + 12, y: u.y + 12 } : { ...u, x: mid.x, y: mid.y };
         items.forEach((a) => transformAnnot(a, u, to));
         v.doc.checkpoint();
         pg.annots.push(...items);
         this.clipboard = JSON.stringify(items);
+        this.clipPage = pg.id;
+        this.lastClick = null;
         v.redrawPage(pg.id);
         this.setTool('select');
         v.setSelection(pg.id, items.map((a) => a.id));
@@ -1047,7 +1270,23 @@ class App {
   }
 
   /* ================= Bilder, Notizen, Zwischenablage ================= */
-  async insertImage(dataUrl) {
+  /** Seite in der Bildschirmmitte + linke obere Ecke, damit eine Box w×hh (pt) dort mittig liegt */
+  viewCenter(w = 0, hh = 0) {
+    const v = this.viewer;
+    const r = v.el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bd = Infinity;
+    for (const q of v.views.values()) {
+      const p = q.el.getBoundingClientRect();
+      if (!p.width) continue;
+      const d = Math.hypot(Math.max(p.left - cx, 0, cx - p.right), Math.max(p.top - cy, 0, cy - p.bottom));
+      if (d < bd) { bd = d; best = q; }
+    }
+    const [x, y] = v.toPage(best, cx, cy);
+    return { page: v.doc.pageById(best.id), x: clamp(x - w / 2, 0, Math.max(0, best.w - w)), y: clamp(y - hh / 2, 0, Math.max(0, best.h - hh)) };
+  }
+
+  /** at = {page, x, y} (Ablegen per Maus), sonst mittig im sichtbaren Bereich */
+  async insertImage(dataUrl, at) {
     const v = this.viewer;
     if (!v) return toast('Bitte zuerst ein Dokument öffnen.', true);
     dataUrl ??= await platform.pickImageDataUrl();
@@ -1057,13 +1296,13 @@ class App {
     await img.decode().catch(() => {});
     const asset = uid();
     v.doc.assets[asset] = dataUrl;
-    const pg = v.doc.pages[v.current];
+    const pg = at?.page || this.viewCenter().page;
     const size = v.doc.pageSize(pg);
     let w = img.naturalWidth * 0.75, hh = img.naturalHeight * 0.75;
-    const f = Math.min(1, (size.w * 0.6) / w, (size.h * 0.6) / hh);
+    const f = Math.min(1, (size.w * 0.6) / w, (size.h * 0.6) / hh, (v.el.clientHeight * 0.8) / (hh * v.scale), (v.el.clientWidth * 0.8) / (w * v.scale));
     w *= f; hh *= f;
-    const lc = this.lastClick?.pageId === pg.id ? this.lastClick : null;
-    const a = { id: uid(), type: 'image', asset, x: lc ? lc.x : (size.w - w) / 2, y: lc ? lc.y : (size.h - hh) / 3, w, h: hh };
+    const { x, y } = at || this.viewCenter(w, hh);
+    const a = { id: uid(), type: 'image', asset, x, y, w, h: hh };
     v.doc.checkpoint();
     pg.annots.push(a);
     v.redrawPage(pg.id);
@@ -1071,23 +1310,27 @@ class App {
     v.setSelection(pg.id, [a.id]);
   }
 
-  pasteImageFile(file) {
+  pasteImageFile(file, at) {
     const r = new FileReader();
-    r.onload = () => this.insertImage(r.result);
+    r.onload = () => this.insertImage(r.result, at);
     r.readAsDataURL(file);
   }
 
   onPaste(e) {
+    clearTimeout(this.pasteT);
     const v = this.viewer;
     if (!v || v.editing || e.target.closest?.('input,textarea,[contenteditable="true"]')) return;
+    const text = e.clipboardData?.getData('text/plain');
+    // eigene Auswahl zuletzt kopiert (oder Markierung ließ sich nicht schreiben)
+    if (this.clipboard && (!this.clipTag || text === this.clipTag)) { e.preventDefault(); this.cmd('paste'); return; }
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
     if (item) { e.preventDefault(); this.pasteImageFile(item.getAsFile()); return; }
-    if (this.clipboard) { e.preventDefault(); this.cmd('paste'); return; }
-    const text = e.clipboardData?.getData('text/plain');
+    if (text?.startsWith('Inkora-Auswahl ')) return;
     if (text) {
       e.preventDefault();
-      const pg = v.doc.pages[v.current];
-      const lc = this.lastClick?.pageId === pg.id ? this.lastClick : { x: 60, y: 60 };
+      const mid = this.viewCenter();
+      const pg = mid.page;
+      const lc = this.lastClick?.pageId === pg.id ? this.lastClick : mid;
       this.text.create(v, pg.id, lc.x, lc.y);
       document.execCommand('insertText', false, text);
     }
@@ -1139,21 +1382,44 @@ class App {
     await platform.setFullscreen(on);
     if (on) {
       this.prePresentTool = this.tool;
+      this.closeSplit();
+      this.presentBack = { zoom: this.viewer.zoom, viewer: this.viewer };
       this.setTool('laser');
-      const bar = h('div#present-bar', {},
-        iconBtn('ChevronLeft', 'Vorherige Seite', () => this.go(-1)),
-        iconBtn('ChevronRight', 'Nächste Seite', () => this.go(1)),
-        iconBtn('Crosshair', 'Laser', () => this.setTool('laser')),
-        iconBtn('PenLine', 'Stift', () => this.setTool('pen')),
-        iconBtn('Highlighter', 'Marker', () => this.setTool('highlighter')),
-        iconBtn('Eraser', 'Radierer', () => this.setTool('eraser')),
-        iconBtn('X', 'Beenden (Esc)', () => this.present(false)));
-      document.body.append(bar);
-      setTimeout(() => this.viewer.fitPage(), 250);
+      this.buildPresentBar();
+      this.viewer.setSolo(true);
+      setTimeout(() => this.viewer?.fitPage(), 250); // nach dem Wechsel ins Vollbild
     } else {
+      const { viewer, zoom } = this.presentBack || {};
+      viewer?.setSolo(false);
       this.setTool(this.prePresentTool || 'pen');
-      setTimeout(() => this.viewer?.fitWidth(), 250);
+      setTimeout(() => { if (viewer) { const cur = viewer.current; viewer.setZoom(zoom); viewer.scrollToPage(cur); } }, 250);
     }
+  }
+
+  /** Leiste der Präsentation laut Einstellungen → Präsentation */
+  buildPresentBar() {
+    document.getElementById('present-bar')?.remove();
+    const s = this.settings;
+    const tools = Object.fromEntries([...TOOLS, ...TOOLS2].map(([k, ic, title]) => [k, [ic, title]]));
+    const make = {
+      prev: () => iconBtn('ChevronLeft', 'Vorherige Seite', () => this.go(-1)),
+      next: () => iconBtn('ChevronRight', 'Nächste Seite', () => this.go(1)),
+      page: () => h('span.present-page'),
+      undo: () => iconBtn('Undo2', 'Rückgängig', () => this.undo()),
+      redo: () => iconBtn('Redo2', 'Wiederholen', () => this.redo()),
+      ruler: () => iconBtn('PencilRuler', 'Lineal', () => this.toggleRuler()),
+      colors: () => h('span.present-colors', {}, s.palette.slice(0, 8).map((c) => h('button.swatch', { style: { background: c }, title: c, onclick: () => { if (!this.toolOpts[this.tool]?.color) this.setTool('pen'); this.applyColor(c); } }))),
+    };
+    const bar = h('div#present-bar.' + (s.presentBarPos || 'bottom'), {},
+      (s.presentTools || []).map((k) => make[k]?.() || (tools[k] && Object.assign(iconBtn(tools[k][0], tools[k][1], () => this.setTool(k)), { presentTool: k }))),
+      iconBtn('Settings2', 'Leiste anpassen', () => openSettings(this, 'Präsentation')),
+      iconBtn('X', 'Beenden (Esc)', () => this.present(false)));
+    document.body.append(bar);
+    this.markPresentTool();
+    this.updateStatus();
+  }
+  markPresentTool() {
+    for (const b of document.querySelectorAll('#present-bar > .icon-btn')) b.classList.toggle('active', !!b.presentTool && b.presentTool === this.tool);
   }
   go(d) {
     const v = this.viewer;
@@ -1176,26 +1442,14 @@ class App {
     const k = e.key;
     const ctrl = e.ctrlKey || e.metaKey;
     const v = this.viewer;
+    const act = this.hotkeys().get(keyCombo(e));
+    const run = () => { e.preventDefault(); act.fn(); };
 
-    if (ctrl) {
+    if (ctrl || e.altKey) {
       const lk = k.toLowerCase();
-      const map = {
-        o: () => this.openDialog(),
-        n: () => F.newNotebookDialog(this),
-        t: () => this.newNotebook(),
-        s: () => this.save(this.doc, e.shiftKey),
-        p: () => this.print(),
-        w: () => this.doc && this.closeDoc(this.doc),
-        f: () => this.sidebar.focusSearch(),
-        b: () => (e.shiftKey ? this.sidebar.addBookmark() : this.sidebar.toggle()),
-        '0': () => v?.fitPage(),
-        '1': () => v?.fitWidth(),
-        '2': () => this.setLayout('single'), '3': () => this.setLayout('two'), '4': () => this.setLayout('cover'),
-        h: () => (e.shiftKey ? this.toggleView('hideAnnots') : this.toggleView('showGuides')),
-        '+': () => this.zoomBy(1.2), '=': () => this.zoomBy(1.2), '-': () => this.zoomBy(1 / 1.2),
-      };
-      if (inField && !'osp'.includes(lk)) return;
-      if (map[lk]) { e.preventDefault(); map[lk](); return; }
+      if (inField && !(ctrl && act?.inField)) return;
+      if (act) return run();
+      if (!ctrl) return;
       if (k === 'Tab' && this.docs.length > 1) {
         e.preventDefault();
         const i = this.docs.indexOf(this.doc);
@@ -1207,14 +1461,12 @@ class App {
       if (lk === 'y' || (lk === 'z' && e.shiftKey)) { e.preventDefault(); this.redo(); return; }
       if (lk === 'c') { if (v.selection.ids.size) { e.preventDefault(); this.cmd('copy'); } return; }
       if (lk === 'x') { if (v.selection.ids.size) { e.preventDefault(); this.cmd('cut'); } return; }
-      if (lk === 'd') { e.preventDefault(); this.cmd('duplicate'); return; }
-      if (lk === 'a') { e.preventDefault(); this.cmd('selectAll'); return; }
-      return; // Strg+V läuft über das paste-Event
+      // Strg+V läuft über das paste-Event; kommt keins (macOS ohne Textfeld), wird die eigene Kopie eingefügt
+      if (lk === 'v' && this.clipboard) this.pasteT = setTimeout(() => this.cmd('paste'), 150);
+      return;
     }
     if (inField) return;
 
-    if (k === 'F5') { e.preventDefault(); this.present(!this.presenting); return; }
-    if (k === 'F11') { e.preventDefault(); this.toggleFullscreen(); return; }
     if (k === 'Enter' && this.input.poly) { e.preventDefault(); this.input.finishPoly(); return; }
     if (k === 'Escape') {
       if (this.input.cancelPoly()) return;
@@ -1223,7 +1475,8 @@ class App {
       if (v?.selection.ids.size) return v.clearSelection();
       return this.setTool('select');
     }
-    if (!v) return;
+    if (act && k.length > 1 && /^F\d/.test(k)) return run();
+    if (!v) { if (act) run(); return; }
     if (k === 'Delete' || k === 'Backspace') { if (v.selection.ids.size) { e.preventDefault(); this.cmd('delete'); } return; }
     if (k.startsWith('Arrow') && v.selection.ids.size) {
       e.preventDefault();
@@ -1231,8 +1484,8 @@ class App {
       this.nudge(k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0);
       return;
     }
-    if (k === 'PageDown' || (this.presenting && (k === 'ArrowRight' || k === 'ArrowDown' || k === ' '))) { e.preventDefault(); this.go(1); return; }
-    if (k === 'PageUp' || (this.presenting && (k === 'ArrowLeft' || k === 'ArrowUp'))) { e.preventDefault(); this.go(-1); return; }
+    if (this.presenting && (k === 'ArrowRight' || k === 'ArrowDown' || k === ' ')) { e.preventDefault(); this.go(1); return; }
+    if (this.presenting && (k === 'ArrowLeft' || k === 'ArrowUp')) { e.preventDefault(); this.go(-1); return; }
     if (k === 'Home' && !e.repeat) { v.scrollToPage(0); return; }
     if (k === 'End' && !e.repeat) { v.scrollToPage(v.doc.pages.length - 1); return; }
     if (e.code === 'Space') {
@@ -1249,8 +1502,52 @@ class App {
       document.execCommand('insertText', false, k);
       return;
     }
-    const tool = TOOL_KEYS[k.toLowerCase()];
-    if (tool && !e.altKey) { this.setTool(tool); return; }
+    if (act) run();
+  }
+
+  /** Alle belegbaren Befehle: [id, Name, Standardkürzel[], Funktion, auch im Textfeld?] */
+  hotkeyActions() {
+    const keyOf = Object.fromEntries(Object.entries(TOOL_KEYS).map(([k, t]) => [t, k.toUpperCase()]));
+    return [
+      ...[...TOOLS, ...TOOLS2].map(([k, , title]) => ['tool:' + k, title.split(/ [(–]/)[0], keyOf[k] ? [keyOf[k]] : [], () => this.setTool(k)]),
+      ['ruler', 'Lineal ein/aus', ['U'], () => this.toggleRuler()],
+      ['pagePrev', 'Vorherige Seite', ['ArrowLeft', 'PageUp'], () => this.go(-1)],
+      ['pageNext', 'Nächste Seite', ['ArrowRight', 'PageDown'], () => this.go(1)],
+      ['undo', 'Rückgängig', ['Strg+Z'], () => this.undo()],
+      ['redo', 'Wiederholen', ['Strg+Y', 'Strg+Umschalt+Z'], () => this.redo()],
+      ['duplicate', 'Auswahl duplizieren', ['Strg+D'], () => this.cmd('duplicate')],
+      ['selectAll', 'Alles auf der Seite auswählen', ['Strg+A'], () => this.cmd('selectAll')],
+      ['open', 'PDF öffnen', ['Strg+O'], () => this.openDialog(), true],
+      ['new', 'Neues Notizbuch (Auswahl)', ['Strg+N'], () => F.newNotebookDialog(this)],
+      ['newQuick', 'Neues Notizbuch (sofort)', ['Strg+T'], () => this.newNotebook()],
+      ['save', 'Speichern', ['Strg+S'], () => this.save(), true],
+      ['saveAs', 'Speichern unter', ['Strg+Umschalt+S'], () => this.save(this.doc, true), true],
+      ['print', 'Drucken', ['Strg+P'], () => this.print(), true],
+      ['close', 'Tab schließen', ['Strg+W'], () => this.doc && this.closeDoc(this.doc)],
+      ['search', 'Suchen', ['Strg+F'], () => this.sidebar.focusSearch()],
+      ['sidebar', 'Seitenleiste ein/aus', ['Strg+B'], () => this.sidebar.toggle()],
+      ['bookmark', 'Lesezeichen für die Seite', ['Strg+Umschalt+B'], () => this.sidebar.addBookmark()],
+      ['fitPage', 'Ganze Seite', ['Strg+0'], () => this.viewer?.fitPage()],
+      ['fitWidth', 'Seitenbreite', ['Strg+1'], () => this.viewer?.fitWidth()],
+      ['zoomIn', 'Vergrößern', ['Strg++', 'Strg+='], () => this.zoomBy(1.2)],
+      ['zoomOut', 'Verkleinern', ['Strg+-'], () => this.zoomBy(1 / 1.2)],
+      ['single', 'Ansicht: Eine Seite', ['Strg+2'], () => this.setLayout('single')],
+      ['two', 'Ansicht: Zwei Seiten', ['Strg+3'], () => this.setLayout('two')],
+      ['cover', 'Ansicht: Titelseite separat', ['Strg+4'], () => this.setLayout('cover')],
+      ['split', 'Geteilte Ansicht', ['Strg+5'], () => this.toggleSplit()],
+      ['guides', 'Hilfslinien', ['Strg+H'], () => this.toggleView('showGuides')],
+      ['hideAnnots', 'Anmerkungen verstecken', ['Strg+Umschalt+H'], () => this.toggleView('hideAnnots')],
+      ['present', 'Präsentation', ['F5'], () => this.present(!this.presenting)],
+      ['fullscreen', 'Vollbild', ['F11'], () => this.toggleFullscreen()],
+      ['settings', 'Einstellungen', [], () => openSettings(this, 'Allgemein')],
+    ];
+  }
+  /** Kürzel eines Befehls: eigenes ('' = keins) oder Standard */
+  keysOf([id, , def]) { const own = this.settings.hotkeys?.[id]; return own === undefined ? def : own ? [own] : []; }
+  hotkeys() {
+    const map = new Map();
+    for (const a of this.hotkeyActions()) for (const key of this.keysOf(a)) map.set(key, { id: a[0], fn: a[3], inField: a[4] });
+    return map;
   }
 
   bindDrop() {
@@ -1273,8 +1570,8 @@ class App {
         else if (f.type.startsWith('image/')) {
           const v = this.viewer;
           const pv = v?.viewAt(e.clientX, e.clientY);
-          if (pv) { const [x, y] = v.toPage(pv, e.clientX, e.clientY); this.lastClick = { viewer: v, pageId: pv.id, x, y }; v.current = v.doc.pageIndex(pv.id); }
-          this.pasteImageFile(f);
+          const [x, y] = pv ? v.toPage(pv, e.clientX, e.clientY) : [];
+          this.pasteImageFile(f, pv && { page: v.doc.pageById(pv.id), x, y });
         }
       }
     });
@@ -1308,7 +1605,8 @@ class Laser {
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.clearRect(0, 0, this.c.width, this.c.height);
     const now = performance.now();
-    this.pts = this.pts.filter((p) => now - p.t < 450);
+    const end = this.pts[this.pts.length - 1];
+    this.pts = this.pts.filter((p) => now - p.t < 450 || (this.held && p === end)); // gedrückt gehalten: Punkt bleibt stehen
     const n = this.pts.length;
     if (!n) return;
     ctx.lineCap = 'round';

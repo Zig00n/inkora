@@ -1,5 +1,5 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
-import { h, clamp } from './util.js';
+import { h, clamp, iconBtn } from './util.js';
 import { pdfjs } from './doc.js';
 import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector } from './draw.js';
 
@@ -71,6 +71,18 @@ export class Viewer {
       this.renderObjects(v);
     }
     this.renderSelection();
+    this.applySolo();
+  }
+
+  /** Präsentation: nur die aktuelle Seite zeigen */
+  setSolo(on) {
+    this.solo = on;
+    this.el.classList.toggle('solo', on);
+    this.applySolo();
+  }
+  applySolo() {
+    const cur = this.solo && this.doc.pages[this.current]?.id;
+    for (const v of this.views.values()) v.el.classList.toggle('off', this.solo && v.id !== cur);
   }
 
   rotKey(p) { return this.doc.totalRotation(p) + ':' + (p.pattern || ''); }
@@ -226,7 +238,15 @@ export class Viewer {
     if (v.pdfScale) this.drawAnnots(v);
     this.renderObjects(v);
     this.renderSelection();
-    this.app.onPageChanged?.(this.doc, pageId);
+    this.app.onPageChanged?.(this.doc, pageId, this);
+  }
+  /** Seite wurde in der anderen Hälfte (geteilte Ansicht) geändert */
+  refreshPage(pageId) {
+    const v = this.views.get(pageId);
+    if (!v) return;
+    if (v.pdfScale) this.drawAnnots(v);
+    this.renderObjects(v);
+    this.renderSelection();
   }
 
   /** Textfelder & Notizen als DOM */
@@ -309,6 +329,23 @@ export class Viewer {
         v.selL.append(h('div.sel-handle', { style: { left: hx * s + 'px', top: hy * s + 'px' } }));
       }
     }
+    if (!this.app.input?.drag) this.selectionMenu(v, u, s);
+  }
+
+  /** Kleines Menü an der Auswahl: kopieren, duplizieren, Ebene, löschen */
+  selectionMenu(v, u, s) {
+    const B = (ic, t, cmd) => iconBtn(ic, t, () => { this.app.focusViewer(this); this.app.cmd(cmd); }, { small: true });
+    const m = h('div.sel-menu', { onpointerdown: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation() },
+      B('Copy', 'Kopieren (Strg+C)', 'copy'), B('CopyPlus', 'Duplizieren (Strg+D)', 'duplicate'),
+      B('BringToFront', 'In den Vordergrund', 'front'), B('SendToBack', 'In den Hintergrund', 'back'), B('Trash2', 'Löschen (Entf)', 'delete'));
+    v.selL.append(m);
+    // über der Auswahl, sonst darunter; nie außerhalb der Seite
+    const W = v.w * s, H = v.h * s, mw = m.offsetWidth, mh = m.offsetHeight;
+    let top = u.y * s - mh - 14;
+    if (top < 2) top = (u.y + u.h) * s + 14;
+    if (top + mh > H - 2) top = Math.max(2, u.y * s + 8);
+    m.style.left = clamp((u.x + u.w / 2) * s - mw / 2, 2, Math.max(2, W - mw - 2)) + 'px';
+    m.style.top = top + 'px';
   }
 
   /* ---------- Zoom & Scroll ---------- */
@@ -365,10 +402,16 @@ export class Viewer {
     this.scrollToPage(this.current, 'start');
   }
   gap() {
-    return parseFloat(getComputedStyle(this.el).paddingTop) || 18;
+    return this.solo ? 0 : parseFloat(getComputedStyle(this.el).paddingTop) || 18;
   }
 
   onWheel(e) {
+    // Präsentation: Mausrad blättert, solange nichts zu scrollen ist
+    if (this.solo && !e.ctrlKey && !e.metaKey && this.el.scrollHeight <= this.el.clientHeight + 2) {
+      e.preventDefault();
+      if (Math.abs(e.deltaY) > 8 && e.timeStamp - (this.wheelT || 0) > 350) { this.wheelT = e.timeStamp; this.app.go(Math.sign(e.deltaY)); }
+      return;
+    }
     if (e.altKey && !e.ctrlKey) { e.preventDefault(); this.el.scrollLeft += e.deltaY || e.deltaX; return; } // Alt + Mausrad = seitlich
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
@@ -378,7 +421,7 @@ export class Viewer {
   }
 
   onScroll() {
-    if (this.scrollRaf) return;
+    if (this.scrollRaf || this.solo) return;
     this.scrollRaf = requestAnimationFrame(() => {
       this.scrollRaf = 0;
       const r = this.el.getBoundingClientRect();
@@ -400,6 +443,14 @@ export class Viewer {
     const p = this.doc.pages[clamp(i, 0, this.doc.pages.length - 1)];
     const v = p && this.views.get(p.id);
     if (!v) return;
+    if (this.solo) {
+      this.current = this.doc.pageIndex(p.id);
+      this.applySolo();
+      this.el.scrollTo({ top: 0, left: 0 });
+      if (Math.abs(v.pdfScale - this.pxScale(v)) > 1e-6) this.renderPage(v);
+      this.app.onCurrentPageChanged?.(this);
+      return;
+    }
     const top = v.el.offsetTop - this.gap() + (block === 'center' ? -(this.el.clientHeight - v.el.offsetHeight) / 2 : 0);
     this.el.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
     this.current = this.doc.pageIndex(p.id);
@@ -432,8 +483,17 @@ export class Viewer {
     return el && this.views.get(el.dataset.id);
   }
 
-  rerenderAll() {
+  /** hard: auch die Zeichenflächen neu anlegen (macOS verwirft deren Inhalt im Ruhezustand) */
+  rerenderAll(hard = false) {
+    if (hard) {
+      const { scrollTop, scrollLeft } = this.el;
+      this.pagesEl.style.display = 'none';
+      void this.el.offsetHeight; // Ebenen neu aufbauen lassen
+      this.pagesEl.style.display = '';
+      Object.assign(this.el, { scrollTop, scrollLeft });
+    }
     for (const v of this.views.values()) {
+      if (hard) v.inkC.width = v.hlC.width = 0;
       v.pdfScale = 0;
       this.layoutView(v);
       if (this.visible.has(v.id)) this.renderPage(v);

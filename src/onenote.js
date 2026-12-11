@@ -1,8 +1,9 @@
 // OneNote-artige Helfer: AutoKorrektur, Rechnen beim Tippen, automatische Listen, Freihand → Form.
 
 /* ================= Rechnen: „12*3=“ → „12*3=36“ ================= */
-/** Sicherer Rechner (kein eval): + − * / ^ %, Klammern, Komma-Dezimalen, sqrt/sin/cos/tan/log/ln/abs, pi, e. */
-export function calc(src) {
+/** Sicherer Rechner (kein eval): + − * / ^ %, Klammern, Komma-Dezimalen, sqrt/sin/cos/tan/log/ln/abs, pi, e.
+ *  vars: {x: 3, rad: true} für Funktionen (erlaubt dann auch „2x“, „3(x+1)“); rad = Winkel im Bogenmaß */
+export function calc(src, vars = null) {
   const s = src.replace(/\s+/g, '').replace(/×/g, '*').replace(/÷|:/g, '/').replace(/−/g, '-').replace(/,/g, '.');
   let i = 0;
   const peek = () => s[i];
@@ -12,15 +13,18 @@ export function calc(src) {
     i += m[0].length;
     return parseFloat(m[0]);
   };
-  const FN = { sqrt: Math.sqrt, wurzel: Math.sqrt, sin: (x) => Math.sin((x * Math.PI) / 180), cos: (x) => Math.cos((x * Math.PI) / 180), tan: (x) => Math.tan((x * Math.PI) / 180), log: Math.log10, ln: Math.log, abs: Math.abs };
+  const ang = vars?.rad ? 1 : Math.PI / 180;
+  const FN = { sqrt: Math.sqrt, wurzel: Math.sqrt, sin: (x) => Math.sin(x * ang), cos: (x) => Math.cos(x * ang), tan: (x) => Math.tan(x * ang), log: Math.log10, ln: Math.log, abs: Math.abs };
   const atom = () => {
     if (peek() === '(') { i++; const v = expr(); if (s[i++] !== ')') throw 0; return v; }
-    if (peek() === '-') { i++; return -atom(); }
+    if (peek() === '-') { i++; return -pow(); } // −x² = −(x²)
     if (peek() === '+') { i++; return atom(); }
     const m = /^[a-zA-Zäöü]+/.exec(s.slice(i));
     if (m) {
-      const n = m[0].toLowerCase();
-      i += m[0].length;
+      let n = m[0].toLowerCase();
+      if (vars && n[0] === 'x') n = 'x'; // „xsin(x)“ → x · sin(x)
+      i += n.length;
+      if (vars && n === 'x') return vars.x;
       if (n === 'pi') return Math.PI;
       if (n === 'e') return Math.E;
       if (!FN[n]) throw 0;
@@ -33,7 +37,10 @@ export function calc(src) {
   const pow = () => { const b = atom(); if (peek() === '^') { i++; return b ** pow(); } return b; };
   const term = () => {
     let v = pow();
-    while (peek() === '*' || peek() === '/') v = s[i++] === '*' ? v * pow() : v / pow();
+    while (peek() === '*' || peek() === '/' || (vars && /[a-z(]/i.test(peek() || ''))) {
+      if (/[a-z(]/i.test(peek())) v *= pow(); // „2x“
+      else v = s[i++] === '*' ? v * pow() : v / pow();
+    }
     return v;
   };
   const expr = () => {

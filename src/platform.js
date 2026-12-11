@@ -31,14 +31,14 @@ export async function saveTextAs(defaultName, text, ext = 'json', label = 'Inkor
   return true;
 }
 
-/** Öffnet PDF-Dateien. Liefert [{name, path, bytes}] */
-export async function pickPdfs() {
+/** Öffnet PDF-Dateien. Liefert [{name, path, bytes}]; lazy: ohne bytes (liest später openFile) */
+export async function pickPdfs(lazy = false) {
   if (isTauri) {
     const { open } = await import('@tauri-apps/plugin-dialog');
     let sel = await open({ multiple: true, filters: [{ name: 'PDF-Dokumente', extensions: ['pdf'] }] });
     if (!sel) return [];
     if (!Array.isArray(sel)) sel = [sel];
-    return Promise.all(sel.map(async (path) => ({ name: baseName(path), path, bytes: await readFile(path) })));
+    return Promise.all(sel.map(async (path) => ({ name: baseName(path), path, bytes: lazy ? null : await readFile(path) })));
   }
   const files = await pickViaInput('application/pdf', true);
   return Promise.all(files.map(async (f) => ({ name: f.name, path: null, bytes: new Uint8Array(await f.arrayBuffer()) })));
@@ -86,7 +86,7 @@ export async function startupFiles() {
   if (!isTauri) return [];
   try {
     const paths = await invoke('startup_files');
-    return Promise.all(paths.map(async (path) => ({ name: baseName(path), path, bytes: await readFile(path) })));
+    return paths.map((path) => ({ name: baseName(path), path }));
   } catch {
     return [];
   }
@@ -97,9 +97,7 @@ export async function onOpenFiles(cb) {
   if (!isTauri) return;
   const { listen } = await import('@tauri-apps/api/event');
   await listen('open-files', async (e) => {
-    for (const path of e.payload || []) {
-      try { cb({ name: baseName(path), path, bytes: await readFile(path) }); } catch { /* Datei nicht lesbar */ }
-    }
+    for (const path of e.payload || []) await cb({ name: baseName(path), path });
   });
 }
 

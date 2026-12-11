@@ -1,9 +1,25 @@
 // OneNote-artige Textfelder: Formatierung, Tabellen, Tab-Taste, To-dos, Rechtschreibprüfung.
-import { h, icon, iconBtn, menu, uid, escapeHtml } from './util.js';
+import { h, icon, iconBtn, menu, modal, uid, escapeHtml, numCombo } from './util.js';
 import * as ON from './onenote.js';
 
-const FONTS = ['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free'];
-const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 60, 72];
+const FONT_CANDIDATES = ['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free',
+  'Aptos', 'Aptos Display', 'Aptos Serif', 'Arial Black', 'Arial Narrow', 'Arial Rounded MT Bold', 'Bahnschrift', 'Baskerville Old Face', 'Bell MT', 'Book Antiqua', 'Bookman Old Style', 'Bradley Hand ITC', 'Brush Script MT', 'Calibri Light', 'Candara', 'Cascadia Code', 'Castellar', 'Century', 'Century Gothic', 'Century Schoolbook', 'Constantia', 'Cooper Black', 'Corbel', 'Courier New', 'Curlz MT', 'Ebrima', 'Elephant', 'Footlight MT Light', 'Forte', 'Franklin Gothic Medium', 'Freestyle Script', 'French Script MT', 'Gabriola', 'Garamond', 'Gill Sans MT', 'Goudy Old Style', 'Harrington', 'Impact', 'Jokerman', 'Kristen ITC', 'Leelawadee UI', 'Lucida Bright', 'Lucida Calligraphy', 'Lucida Console', 'Lucida Handwriting', 'Lucida Sans Unicode', 'Magneto', 'Microsoft Sans Serif', 'Mistral', 'Monotype Corsiva', 'MV Boli', 'Old English Text MT', 'Palace Script MT', 'Palatino Linotype', 'Papyrus', 'Perpetua', 'Ravie', 'Rockwell', 'Script MT Bold', 'Segoe Script', 'Showcard Gothic', 'Sitka Text', 'Stencil', 'Sylfaen', 'Tahoma', 'Tempus Sans ITC', 'Trebuchet MS', 'Tw Cen MT', 'Viner Hand ITC', 'Vivaldi', 'Vladimir Script',
+  // macOS
+  'Helvetica Neue', 'Avenir Next', 'American Typewriter', 'Apple Chancery', 'Baskerville', 'Bradley Hand', 'Chalkboard SE', 'Chalkduster', 'Charter', 'Cochin', 'Copperplate', 'Didot', 'Futura', 'Gill Sans', 'Hoefler Text', 'Marker Felt', 'Menlo', 'Monaco', 'Noteworthy', 'Optima', 'Palatino', 'Snell Roundhand', 'Zapfino'];
+/** Nur Schriften anbieten, die auf diesem Computer installiert sind (Breitenvergleich mit Ersatzschriften) */
+const installed = (() => {
+  const g = document.createElement('canvas').getContext('2d');
+  const width = (f) => { g.font = '72px ' + f; return g.measureText('mmmmwwwwllliii@#Qg').width; };
+  const base = { monospace: width('monospace'), serif: width('serif') };
+  return (f) => Object.keys(base).some((b) => width(`"${f}", ${b}`) !== base[b]);
+})();
+export const FONTS = FONT_CANDIDATES.filter((f, i) => i < 1 || installed(f));
+/** Absatzformate: [Schlüssel, Name, Element, Klasse] */
+const BLOCKS = [['div', 'Normal', 'div', ''], ['title', 'Titel', 'h1', 'title'], ['sub', 'Untertitel', 'h2', 'sub'],
+  ...[1, 2, 3, 4, 5, 6].map((n) => ['h' + n, 'Überschrift ' + n, 'h' + n, '']),
+  ['line', 'Überschrift mit Linie', 'h2', 'line'], ['bar', 'Überschrift farbig hinterlegt', 'h2', 'bar'], ['side', 'Überschrift mit Balken', 'h2', 'side'],
+  ['blockquote', 'Zitat', 'blockquote', ''], ['hint', 'Hinweis-Kasten', 'blockquote', 'hint'], ['warn', 'Achtung-Kasten', 'blockquote', 'warn'], ['pre', 'Code', 'pre', '']];
+const SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 60, 72, 96, 120];
 const MARKER = ['#fff176', '#a5f3a1', '#9ad7ff', '#ffb3d9', '#ffcc80', '#d1c4ff', 'transparent'];
 const TEXT_COLORS = ['#111111', '#555555', '#d32f2f', '#e8590c', '#f2b400', '#2f9e44', '#1971c2', '#7048e8', '#c2255c', '#ffffff'];
 const BOX_BG = [null, '#fffbe6', '#eef6ff', '#effaf0', '#fff0f6', '#f4f0ff', '#ffffff', '#f1f3f5'];
@@ -340,8 +356,7 @@ export class TextEditor {
     this.bar.hidden = !show;
     if (show && !this.editing) {
       const s = this.app.settings;
-      if (FONTS.includes(s.textFont)) this.fontSel.value = s.textFont;
-      if (![...this.sizeSel.options].some((o) => +o.value === s.textSize)) this.sizeSel.append(h('option', { value: s.textSize }, s.textSize));
+      this.showFont(s.textFont);
       this.sizeSel.value = s.textSize;
     }
   }
@@ -366,6 +381,40 @@ export class TextEditor {
       n.replaceWith(s);
     });
     this.onInput();
+  }
+
+  /** Absatzformat: Element per formatBlock, Variante als Klasse */
+  setBlock(key) {
+    const b = BLOCKS.find(([k]) => k === key);
+    if (!b || !this.restore()) return;
+    this.exec('formatBlock', b[2]);
+    const sel = getSelection();
+    const range = sel.rangeCount && sel.getRangeAt(0);
+    if (range) for (const el of this.el().querySelectorAll(b[2])) if (range.intersectsNode(el)) { if (b[3]) el.className = b[3]; else if (BLOCKS.some((x) => x[3] && x[3] === el.className)) el.removeAttribute('class'); }
+    this.onInput();
+    this.updateBarState();
+  }
+
+  fontOptions() {
+    const own = (this.app.settings.customFonts || []).filter((f) => !FONTS.includes(f));
+    this.fontSel.replaceChildren(...[...FONTS].sort((a, b) => a.localeCompare(b)).concat(own).map((f) => h('option', { value: f, style: { fontFamily: `"${f}"` } }, f)), h('option', { value: '+' }, 'Andere Schrift …'));
+  }
+  showFont(f) {
+    if (![...this.fontSel.options].some((o) => o.value === f)) this.fontSel.prepend(h('option', { value: f }, f));
+    this.fontSel.value = f;
+  }
+  async pickFont(f) {
+    if (f !== '+') return this.setFont(f);
+    const inp = h('input.mini', { placeholder: 'Name der Schriftart', style: { width: '240px' } });
+    setTimeout(() => inp.focus(), 50);
+    const ok = await modal('Andere Schrift', h('div', {}, h('p', { style: { marginTop: 0 } }, 'Name einer auf diesem Computer installierten Schriftart:'), inp), [{ label: 'Abbrechen', value: false }, { label: 'OK', value: true, primary: true }], { enterValue: true });
+    f = inp.value.trim().replace(/["';<>]/g, '');
+    if (!ok || !f) return this.showFont(this.app.settings.textFont);
+    if (!FONTS.includes(f) && !(this.app.settings.customFonts || []).includes(f)) (this.app.settings.customFonts ||= []).push(f);
+    this.app.saveSettings();
+    this.fontOptions();
+    this.showFont(f);
+    this.setFont(f);
   }
 
   stepFontSize(dir) {
@@ -502,12 +551,12 @@ export class TextEditor {
       sel.addEventListener('mousedown', () => { /* Range ist schon gespeichert */ });
       return sel;
     };
-    this.fontSel = keepSel(h('select.mini', { title: 'Schriftart', onchange: (e) => this.setFont(e.target.value) },
-      FONTS.map((f) => h('option', { value: f, style: { fontFamily: f } }, f))));
-    this.sizeSel = keepSel(h('select.mini', { title: 'Schriftgröße', onchange: (e) => this.setFontSize(+e.target.value) },
-      SIZES.map((s) => h('option', { value: s }, s))));
-    this.blockSel = keepSel(h('select.mini', { title: 'Absatzformat', onchange: (e) => this.exec('formatBlock', e.target.value) },
-      h('option', { value: 'div' }, 'Normal'), h('option', { value: 'h1' }, 'Überschrift 1'), h('option', { value: 'h2' }, 'Überschrift 2'), h('option', { value: 'pre' }, 'Code')));
+    this.fontSel = keepSel(h('select.mini', { title: 'Schriftart', onchange: (e) => this.pickFont(e.target.value), style: { maxWidth: '150px' } }));
+    this.fontOptions();
+    const size = numCombo(14, SIZES, (v) => this.setFontSize(v), 'Schriftgröße', { min: 4, max: 400 });
+    this.sizeSel = size.input;
+    this.blockSel = keepSel(h('select.mini', { title: 'Absatzformat', onchange: (e) => this.setBlock(e.target.value) },
+      BLOCKS.map(([k, l]) => h('option', { value: k }, l))));
 
     this.btn = {};
     const B = (key, iconName, title, fn) => (this.btn[key] = kb(iconName, title, fn));
@@ -565,7 +614,7 @@ export class TextEditor {
 
     const g = (...kids) => h('div.group', {}, ...kids);
     this.bar.append(
-      g(this.fontSel, this.sizeSel, this.blockSel),
+      g(this.fontSel, size.el, this.blockSel),
       g(
         B('bold', 'Bold', 'Fett (Strg+B)', () => this.exec('bold')),
         B('italic', 'Italic', 'Kursiv (Strg+I)', () => this.exec('italic')),
@@ -613,12 +662,11 @@ export class TextEditor {
     if (pe && this.el()?.contains(pe)) {
       const cs = getComputedStyle(pe);
       const size = Math.round(parseFloat(cs.fontSize));
-      if (![...this.sizeSel.options].some((o) => +o.value === size)) this.sizeSel.append(h('option', { value: size }, size));
-      this.sizeSel.value = size;
+      if (document.activeElement !== this.sizeSel) this.sizeSel.value = size;
       const fam = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
-      if (FONTS.includes(fam)) this.fontSel.value = fam;
-      const blk = pe.closest('h1,h2,pre');
-      this.blockSel.value = blk ? blk.tagName.toLowerCase() : 'div';
+      this.showFont(fam);
+      const blk = pe.closest('h1,h2,h3,h4,h5,h6,blockquote,pre');
+      this.blockSel.value = blk && this.el().contains(blk) ? BLOCKS.find(([, , t, c]) => t === blk.tagName.toLowerCase() && c === blk.className)?.[0] || 'div' : 'div';
       this.btn.todo.classList.toggle('active', !!pe.closest('ul.todo'));
     }
   }

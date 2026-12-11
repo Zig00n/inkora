@@ -1,7 +1,7 @@
 // Speichern als PDF (Anmerkungen sichtbar in jedem PDF-Programm + bearbeitbar in Inkora) und Drucken.
 import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, rgb } from 'pdf-lib';
 import { OCG_NAME, DATA_FILE, pdfjs } from './doc.js';
-import { drawPageAnnots, patternShapes, drawPattern, isHl, inkOutline, isVector, arrowGeom } from './draw.js';
+import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 
@@ -275,8 +275,9 @@ export function inkOps(a, gs) {
   const pts = a.points;
   let o = 'q ';
   if (alpha < 1 || a.hl) o += `/${gs(alpha)} gs `;
-  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${pathOps(inkOutline(pts, a.width))} h f Q\n`;
-  if (a.fill && a.closed) o += `q /${gs(alpha * 0.35)} gs ${pdfColor(a.fill)} rg ${pathOps(pts)} h f Q `;
+  if (a.fill) o += `q /${gs(fillAlpha(a))} gs ${pdfColor(a.fill)} rg ${pathOps(pts)} h f Q `;
+  if (!a.width) return o + 'Q\n';
+  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${inkPolys(pts, a.width).map((q) => pathOps(q) + ' h').join(' ')} f Q\n`;
   o += `${col} RG ${f2(a.width)} w ${a.hl ? 2 : 1} J 1 j `;
   if (pts.length === 1) o += `${f2(pts[0][0])} ${f2(pts[0][1])} m ${f2(pts[0][0] + 0.01)} ${f2(pts[0][1])} l `;
   else if (a.straight) o += pathOps(pts) + (a.closed ? ' h ' : ' ');
@@ -319,7 +320,7 @@ export function shapeOps(a, gs) {
       `${f2(cx - rx)} ${f2(cy - k * ry)} ${f2(cx - k * rx)} ${f2(cy - ry)} ${f2(cx)} ${f2(cy - ry)} c ` +
       `${f2(cx + k * rx)} ${f2(cy - ry)} ${f2(cx + rx)} ${f2(cy - k * ry)} ${f2(cx + rx)} ${f2(cy)} c h`;
   }
-  if (a.fill) o += `q /${gs(alpha * 0.35)} gs ${pdfColor(a.fill)} rg ${path} f Q `;
+  if (a.fill) o += `q /${gs(fillAlpha(a))} gs ${pdfColor(a.fill)} rg ${path} f Q `;
   return o + `${col} RG ${f2(a.width)} w ${path} S Q\n`;
 }
 

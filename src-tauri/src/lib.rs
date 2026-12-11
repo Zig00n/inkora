@@ -130,6 +130,11 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin({
+            // Fenstergröße, Position und „maximiert“ merken (Vollbild bewusst nicht: die Präsentation nutzt es)
+            use tauri_plugin_window_state::{Builder, StateFlags};
+            Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
+        })
         .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
