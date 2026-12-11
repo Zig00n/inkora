@@ -953,8 +953,9 @@ class App {
     b.onpointerdown = (e) => {
       if (e.button !== 0) return;
       b.dragged = false;
-      b.setPointerCapture(e.pointerId);
-      b.onpointermove = (ev) => {
+      // Fenster statt Pointer-Capture: das Umhängen im DOM würde die Capture beenden
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
         if (!b.dragged && Math.abs(ev.clientX - e.clientX) < 6) return;
         b.dragged = true;
         b.classList.add('rk-dragging');
@@ -962,8 +963,11 @@ class App {
         const before = sibs.find((s) => { const r = s.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
         if (before) before.before(b); else sibs[sibs.length - 1]?.after(b);
       };
-      b.onpointerup = b.onpointercancel = () => {
-        b.onpointermove = null;
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
         if (!b.dragged) return;
         // Reihenfolge aus der Leiste übernehmen
         const order = [...b.parentNode.querySelectorAll('.swatch:not(.add)')].map((s) => s.title.split(' ')[0]);
@@ -971,6 +975,9 @@ class App {
         this.saveSettings();
         setTimeout(() => this.renderToolOpts()); // nach dem click-Ereignis
       };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
     };
   }
 

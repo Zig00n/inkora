@@ -29,6 +29,7 @@ export class Input {
     const penNear = (e) => el.classList.toggle('pen-near', e.pointerType === 'pen');
     el.addEventListener('pointerover', penNear);
     el.addEventListener('pointerdown', penNear, true);
+    el.addEventListener('lostpointercapture', () => { el.style.cursor = ''; });
     el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen') el.classList.remove('pen-near'); this.ring?.remove(); });
     el.addEventListener('pointerdown', (e) => this.down(viewer, e));
     el.addEventListener('pointermove', (e) => this.move(viewer, e));
@@ -110,6 +111,7 @@ export class Input {
     }
     const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
     const page = viewer.doc.pageById(v.id);
+    viewer.el.style.cursor = getComputedStyle(e.target).cursor; // während der Capture gilt der Zeiger der Ansicht, nicht der Seite
     viewer.el.setPointerCapture(e.pointerId);
     e.preventDefault();
     viewer.el.focus({ preventScroll: true });
