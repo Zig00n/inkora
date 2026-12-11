@@ -1,4 +1,4 @@
-// OneNote-artige Helfer: AutoKorrektur, Rechnen beim Tippen, automatische Listen, Freihand → Form.
+// Schreibhilfen: AutoKorrektur, Rechnen beim Tippen, automatische Listen, Freihand → Form.
 
 /* ================= Rechnen: „12*3=“ → „12*3=36“ ================= */
 /** Sicherer Rechner (kein eval): + − * / ^ %, Klammern, Komma-Dezimalen, sqrt/sin/cos/tan/log/ln/abs, pi, e.

@@ -314,7 +314,7 @@ class App {
     if (doc === this.doc) this.updateUndo();
   }
 
-  /** Automatisch speichern (wie OneNote) – nur Dateien, die schon einen Speicherort haben */
+  /** Automatisch speichern – nur Dateien, die schon einen Speicherort haben */
   scheduleAutosave(doc) {
     clearTimeout(doc.autosaveT);
     const s = this.settings;
@@ -1500,7 +1500,7 @@ class App {
       if (!this.input.spaceDown) { this.input.spaceDown = true; this.updateToolClasses(); }
       return;
     }
-    // „Einfach lostippen“ nach Klick auf leere Stelle (wie OneNote)
+    // „Einfach lostippen“ nach Klick auf leere Stelle
     if (this.tool === 'select' && this.lastClick?.viewer === v && k.length === 1 && !e.altKey) {
       e.preventDefault();
       const lc = this.lastClick;

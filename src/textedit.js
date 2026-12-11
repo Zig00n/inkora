@@ -1,6 +1,6 @@
-// OneNote-artige Textfelder: Formatierung, Tabellen, Tab-Taste, To-dos, Rechtschreibprüfung.
+// Textfelder: Formatierung, Tabellen, Tab-Taste, To-dos, Rechtschreibprüfung.
 import { h, icon, iconBtn, menu, modal, uid, escapeHtml, numCombo } from './util.js';
-import * as ON from './onenote.js';
+import * as ON from './schreibhilfen.js';
 
 const FONT_CANDIDATES = ['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free',
   'Aptos', 'Aptos Display', 'Aptos Serif', 'Arial Black', 'Arial Narrow', 'Arial Rounded MT Bold', 'Bahnschrift', 'Baskerville Old Face', 'Bell MT', 'Book Antiqua', 'Bookman Old Style', 'Bradley Hand ITC', 'Brush Script MT', 'Calibri Light', 'Candara', 'Cascadia Code', 'Castellar', 'Century', 'Century Gothic', 'Century Schoolbook', 'Constantia', 'Cooper Black', 'Corbel', 'Courier New', 'Curlz MT', 'Ebrima', 'Elephant', 'Footlight MT Light', 'Forte', 'Franklin Gothic Medium', 'Freestyle Script', 'French Script MT', 'Gabriola', 'Garamond', 'Gill Sans MT', 'Goudy Old Style', 'Harrington', 'Impact', 'Jokerman', 'Kristen ITC', 'Leelawadee UI', 'Lucida Bright', 'Lucida Calligraphy', 'Lucida Console', 'Lucida Handwriting', 'Lucida Sans Unicode', 'Magneto', 'Microsoft Sans Serif', 'Mistral', 'Monotype Corsiva', 'MV Boli', 'Old English Text MT', 'Palace Script MT', 'Palatino Linotype', 'Papyrus', 'Perpetua', 'Ravie', 'Rockwell', 'Script MT Bold', 'Segoe Script', 'Showcard Gothic', 'Sitka Text', 'Stencil', 'Sylfaen', 'Tahoma', 'Tempus Sans ITC', 'Trebuchet MS', 'Tw Cen MT', 'Viner Hand ITC', 'Vivaldi', 'Vladimir Script',
@@ -243,7 +243,7 @@ export class TextEditor {
     if ((e.ctrlKey || e.metaKey) && e.altKey && k === 't') { e.preventDefault(); this.insertTable(2, 2); }
   }
 
-  /** OneNote-Verhalten beim Tippen. 'consumed' = Zeichen nicht einfügen, 'changed' = Text vor dem Cursor geändert, false = nichts. */
+  /** Schreibhilfen beim Tippen. 'consumed' = Zeichen nicht einfügen, 'changed' = Text vor dem Cursor geändert, false = nichts. */
   autoFormat(k) {
     const s = this.app.settings;
     const sel = getSelection();
