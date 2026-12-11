@@ -315,7 +315,7 @@ input.mini[type="number"] { width: 58px; }
 .set-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
 .set-row .unit { width: 52px; color: var(--muted); font-size: 12px; }
 .set-row .val { width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; padding: 8px 0 14px; }
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; padding: 8px 4px 14px; /* Platz für den Auswahlrahmen, sonst schneidet der Rand ihn ab */ }
 .preset { border-radius: var(--radius); overflow: hidden; border: 2px solid var(--bar-border); cursor: pointer; }
 .preset:hover { border-color: var(--accent); }
 .preset .pv { height: 58px; position: relative; }
@@ -573,11 +573,24 @@ body.ribbon-edit #st-tools [data-rk] { cursor: grab; touch-action: none; }
 .pick-page.on { border-color: var(--accent); background: var(--hover); }
 .pick-thumb { width: 110px; min-height: 140px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); display: grid; place-items: start; }
 .pick-page.on .pick-thumb { outline: 3px solid var(--accent); }
-#ribbon-tabs > .tabs-lead { flex: var(--tabs-lead, 0); }
-#ribbon-tabs > .tabs-trail { flex: var(--tabs-trail, 1); }
-#ribbon-tabs > #btn-prefs, #ribbon-tabs > #tab-new { margin-bottom: 2px; }
+#ribbon-tabs { display: grid; grid-template-columns: var(--rt-cols, max-content max-content 1fr); align-items: end; }
+#ribbon-tabs[hidden] { display: none; }
+.rt-side, .rt-mid, #rt-right { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
+.rt-r { justify-content: flex-end; }
+.rt-side > .icon-btn, #rt-right > .icon-btn { margin-bottom: 2px; }
+#rt-right > .icon-btn .lbl { display: none; }
+body.ribbon-edit #rt-right { min-width: 60px; min-height: 30px; outline: 1px dashed var(--bar-border); border-radius: var(--radius); }
 /* Dateileiste unter den Werkzeugen: Reiter hängen nach unten */
 body.doc-tabs-below #tabbar { align-items: flex-start; padding: 0 8px 6px; border-bottom: 1px solid var(--bar-border); border-top: 1px solid var(--bar-border); }
 body.doc-tabs-below .tab { border-radius: 0 0 var(--radius) var(--radius); border: 1px solid transparent; border-top: none; }
 body.doc-tabs-below .tab.active { border-color: var(--bar-border); box-shadow: inset 0 -2px 0 var(--accent); }
 body.doc-tabs-below #tabbar > .icon-btn { margin: 4px 0 0; }
+.graph-prev { max-height: none; display: grid; place-items: center; }
+
+/* ---------- Glas-Effekt: Dokument läuft hinter den Leisten durch, die es verwischen ---------- */
+body.glass #tabbar, body.glass #ribbon-tabs, body.glass #ribbon, body.glass #subbar, body.glass #statusbar { position: relative; z-index: 3; }
+body.glass #body { margin: calc(-1 * var(--glass-top, 0px)) 0 calc(-1 * var(--glass-bottom, 0px)); }
+body.glass .viewer:not(.solo) { padding-top: calc(var(--page-gap) + var(--glass-top, 0px)); padding-bottom: calc(var(--page-gap) + var(--glass-bottom, 0px)); }
+body.glass .viewer.solo { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
+body.glass #sidebar { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
+body.glass #side-resizer { margin-top: var(--glass-top, 0px); }
