@@ -43,10 +43,10 @@ const TOOLS2 = [
 ];
 // Reiter der Werkzeugleiste (wie ein Menüband): [id, Name]
 const RIBBON_TABS = [['file', 'Datei'], ['start', 'Start'], ['draw', 'Zeichnen'], ['insert', 'Einfügen'], ['pages', 'Seiten'], ['view', 'Ansicht']];
-const BARS = { ribbon: null, subbar: 'sub', 'st-tools': 'bottom' }; // Leiste → Liste (ribbon: Liste des aktiven Reiters)
+const BARS = { 'rt-right': 'head', ribbon: null, subbar: 'sub', 'st-tools': 'bottom' }; // Leiste → Liste (ribbon: Liste des aktiven Reiters; rt-right: rechts neben den Reitern)
 // Ein-/ausblendbare Gruppen der Werkzeugleiste (Einstellungen → Werkzeugleiste)
 const RIBBON_GROUPS = [
-  ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme'], ['ruler', 'Lineal'],
+  ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme, Graphen'], ['ruler', 'Lineal'],
   ['g:fav', 'Favoriten'], ['g:opts', 'Werkzeug-Optionen (Farben, Breiten)'], ['g:pages', 'Seiten (einfügen, drehen, löschen, Dokument)'],
   ['g:zoom', 'Zoom'], ['g:view', 'Ansicht (Seitenleiste, Ansicht, Präsentation)'],
 ];
@@ -114,6 +114,16 @@ class App {
     document.getElementById('btn-prefs').onclick = () => openSettings(this, 'Allgemein');
     this.showGuides = !!this.settings.guidesOnStart;
     this.bindRibbonDrag();
+    // Glas-Effekt: Höhe der Leisten über/unter der Ansicht messen, die Ansicht läuft dahinter weiter
+    const glassRO = new ResizeObserver(() => {
+      const app = document.getElementById('app'), body = document.getElementById('body');
+      let top = 0;
+      for (const el of app.children) { if (el === body) break; top += el.offsetHeight; }
+      const st = document.documentElement.style;
+      st.setProperty('--glass-top', top + 'px');
+      st.setProperty('--glass-bottom', document.getElementById('statusbar').offsetHeight + 'px');
+    });
+    for (const id of ['tabbar', 'ribbon-tabs', 'ribbon', 'subbar', 'statusbar']) glassRO.observe(document.getElementById(id));
     this.buildRibbon();
     this.renderTabs();
     this.renderStart();
@@ -487,6 +497,7 @@ class App {
         pages: ['page:nav', 'page:add', 'page:pick', 'page:rotate', 'page:del', 'page:doc'],
         view: ['zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'zoom', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
       },
+      head: ['undo', 'redo'],
       sub: ['opts', '|', 'fav'],
       bottom: [],
     };
@@ -503,11 +514,12 @@ class App {
     if (!L?.tabs || !L?.sub) return def; // auch: Anordnung aus der Zeit vor den Reitern
     const seen = new Set();
     const ok = (k) => k === '|' || (items[k] && !seen.has(k) && seen.add(k));
-    const out = { tabs: {}, sub: L.sub.filter(ok), bottom: (L.bottom || []).filter(ok) };
+    const out = { tabs: {}, head: (L.head || []).filter(ok), sub: L.sub.filter(ok), bottom: (L.bottom || []).filter(ok) };
     for (const [id] of RIBBON_TABS) out.tabs[id] = (L.tabs[id] || []).filter(ok);
     // neue Symbole (z. B. nach einem Update) an ihren Standardplatz
     for (const [id] of RIBBON_TABS) for (const k of def.tabs[id]) if (k !== '|' && items[k] && !seen.has(k)) { seen.add(k); out.tabs[id].push(k); }
     for (const k of def.sub) if (k !== '|' && !seen.has(k)) out.sub.push(k);
+    for (const k of def.head) if (!seen.has(k)) { seen.add(k); out.head.push(k); } // Rückgängig/Wiederholen (früher fest)
     return out;
   }
 
@@ -522,10 +534,12 @@ class App {
       { label: 'Speichern unter…', icon: 'SaveAll', kbd: 'Strg+Umschalt+S', onclick: () => this.save(this.doc, true) },
       { label: 'Als flache PDF exportieren (zum Weitergeben)', icon: 'FileOutput', onclick: () => this.save(this.doc, true, true) },
     ])), 'Export'));
+    add('undo', 'g:undo', this.undoBtn);
+    add('redo', 'g:undo', this.redoBtn);
     add('file:print', 'g:file', B('Printer', 'Drucken (Strg+P)', () => this.print(), 'Drucken'));
     for (const t of [...TOOLS, ...TOOLS2]) add(t[0], t[0], this.toolBtns[t[0]]);
     add('image', 'image', B('ImagePlus', 'Bild einfügen', (e) => this.imageMenu(e.currentTarget), 'Bild'));
-    add('math', 'math', B('Sigma', 'Formel, Wertetabelle, Wahrheitstabelle, KV-Diagramm einfügen', (e) => this.mathMenu(e.currentTarget), 'Mathe'));
+    add('math', 'math', B('Sigma', 'Formel, Wertetabelle, Wahrheitstabelle, KV-Diagramm, Funktionsgraph einfügen', (e) => this.mathMenu(e.currentTarget), 'Mathe'));
     this.rulerBtn = B('PencilRuler', 'Lineal (U) – Striche entlang der Kante werden gerade', () => this.toggleRuler(), 'Lineal');
     this.rulerBtn.classList.toggle('active', !!this.ruler?.on);
     add('ruler', 'ruler', this.rulerBtn);
@@ -570,9 +584,9 @@ class App {
     const flat = this.settings.ribbonTabs === false;
     for (const id of Object.keys(BARS)) {
       const bar = document.getElementById(id);
+      if (!bar) continue; // rt-right fehlt ohne Reiter
       bar.innerHTML = '';
-      if (id === 'ribbon' && flat) bar.append(h('div.group', {}, ...(hid.has('g:undo') ? [] : [this.undoBtn, this.redoBtn])));
-      const names = BARS[id] ? [BARS[id]] : flat ? RIBBON_TABS.map(([t]) => 'tab:' + t) : ['tab:' + this.ribbonTab];
+      const names = BARS[id] ? [BARS[id]] : flat ? ['head', ...RIBBON_TABS.map(([t]) => 'tab:' + t)] : ['tab:' + this.ribbonTab];
       for (const name of names) {
       if (bar.lastElementChild) bar.append(h('div.sep'));
       this.layoutList(name, L).forEach((k, i) => {
@@ -626,9 +640,9 @@ class App {
       bar.append(design);
       return;
     }
-    const host = document.getElementById(s.ribbonTabs === false ? 'ribbon' : 'ribbon-tabs');
-    host.prepend(prefs, add);
-    host.append(design);
+    const flat = s.ribbonTabs === false, row = document.getElementById('ribbon-tabs');
+    (flat ? document.getElementById('ribbon') : row.querySelector('.rt-l')).prepend(prefs, add);
+    (flat ? document.getElementById('ribbon') : row.querySelector('.rt-r')).append(design);
   }
 
   /** Reiterzeile über der Werkzeugleiste; rechts Rückgängig/Wiederholen */
@@ -638,11 +652,10 @@ class App {
     row.hidden = this.settings.ribbonTabs === false;
     if (row.hidden) return row.replaceChildren();
     row.replaceChildren(
-      h('div.tabs-lead'),
-      ...RIBBON_TABS.map(([id, label]) => h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
-        onclick: () => { if (this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label)),
-      h('div.tabs-trail'),
-      ...(hid.has('g:undo') ? [] : [this.undoBtn, this.redoBtn]),
+      h('div.rt-side.rt-l'),
+      h('div.rt-mid', {}, ...RIBBON_TABS.map(([id, label]) => h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
+        onclick: () => { if (this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label))),
+      h('div.rt-side.rt-r', {}, h('div#rt-right')),
     );
   }
 
@@ -690,6 +703,9 @@ class App {
       { label: 'Wertetabelle…', icon: 'Table', onclick: M((m) => m.valueTableDialog(this)) },
       { label: 'Wahrheitstabelle…', icon: 'Binary', onclick: M((m) => m.kvDialog(this, 'truth')) },
       { label: 'KV-Diagramm…', icon: 'Grid2x2', onclick: M((m) => m.kvDialog(this, 'kv')) },
+      '-',
+      { label: 'Funktionsgraph…', icon: 'ChartSpline', onclick: M((m) => m.graphDialog(this)) },
+      { label: 'Koordinatensystem (selbst zeichnen)…', icon: 'ChartNoAxesCombined', onclick: M((m) => m.graphDialog(this, true)) },
     ]);
   }
 
@@ -708,7 +724,7 @@ class App {
   /** Im Anordnen-Modus: Symbol greifen und an neue Stelle (auch andere Leiste) ziehen */
   bindRibbonDrag() {
     for (const id of Object.keys(BARS)) {
-      const bar = document.getElementById(id);
+      const bar = document.getElementById(id === 'rt-right' ? 'ribbon-tabs' : id); // rt-right wird bei jedem Aufbau neu erzeugt
       // Leisten-Menü nur auf freier Fläche; auf Symbolen gilt deren eigener Rechtsklick (z. B. Favorit entfernen)
       bar.oncontextmenu = (e) => { e.preventDefault(); if (!e.target.closest('button, input, select, .width-dot, .zoom-label, .swatch')) this.ribbonMenu(e.clientX, e.clientY); };
       bar.addEventListener('click', (e) => { if (this.ribbonEdit && !e.target.closest('.ribbon-edit-bar')) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -1412,7 +1428,8 @@ class App {
   }
 
   /** at = {page, x, y} (Ablegen per Maus), sonst mittig im sichtbaren Bereich */
-  async insertImage(dataUrl, at) {
+  /** ptW = feste Breite in pt (sonst aus der Bildgröße) */
+  async insertImage(dataUrl, at, ptW) {
     const v = this.viewer;
     if (!v) return toast('Bitte zuerst ein Dokument öffnen.', true);
     dataUrl ??= await platform.pickImageDataUrl();
@@ -1425,6 +1442,7 @@ class App {
     const pg = at?.page || this.viewCenter().page;
     const size = v.doc.pageSize(pg);
     let w = img.naturalWidth * 0.75, hh = img.naturalHeight * 0.75;
+    if (ptW) { hh *= ptW / w; w = ptW; }
     const f = Math.min(1, (size.w * 0.6) / w, (size.h * 0.6) / hh, (v.el.clientHeight * 0.8) / (hh * v.scale), (v.el.clientWidth * 0.8) / (w * v.scale));
     w *= f; hh *= f;
     const { x, y } = at || this.viewCenter(w, hh);

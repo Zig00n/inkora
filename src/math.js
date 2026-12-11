@@ -237,3 +237,108 @@ export async function kvDialog(app, kind = 'kv') {
   [{ label: 'Abbrechen', value: false }, { label: 'Einfügen', value: true, primary: true }], { sticky: true });
   if (ok && names().length >= min) insertBox(app, html());
 }
+
+/* ================= Funktionsgraphen ================= */
+const GRAPH_COLORS = ['#1971c2', '#e03131', '#2f9e44', '#f08c00'];
+const niceStep = (range) => { const r = range / 8, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
+
+/** Graph als Canvas: W×H in pt, res = Pixel pro pt. exprs leer → leeres Koordinatensystem zum selbst Zeichnen */
+export function graphCanvas({ exprs, xmin, xmax, ymin, ymax, grid = true, label = true, rad = true, W = 360, H = 270, res = 3 }) {
+  const fns = exprs.map((e) => (x) => { try { return calc(e, { x, rad }); } catch { return NaN; } });
+  const N = 600, samples = fns.map((f) => Array.from({ length: N + 1 }, (_, i) => { const x = xmin + ((xmax - xmin) * i) / N; return [x, f(x)]; }));
+  if (!(ymax > ymin)) { // automatisch: Werte ohne Ausreißer (Polstellen)
+    const ys = samples.flat().map((p) => p[1]).filter(isFinite).sort((a, b) => a - b);
+    const lo = ys[Math.floor(ys.length * 0.02)] ?? -5, hi = ys[Math.ceil(ys.length * 0.98) - 1] ?? 5;
+    const pad = (hi - lo || 2) * 0.1;
+    ymin = Math.min(lo - pad, 0); ymax = Math.max(hi + pad, 0);
+    if (ymax - ymin < 1e-9) { ymin -= 1; ymax += 1; }
+  }
+  const c = document.createElement('canvas');
+  c.width = W * res; c.height = H * res;
+  const ctx = c.getContext('2d');
+  ctx.scale(res, res);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const m = 14, px = (x) => m + ((x - xmin) / (xmax - xmin)) * (W - 2 * m), py = (y) => H - m - ((y - ymin) / (ymax - ymin)) * (H - 2 * m);
+  const ax = Math.min(Math.max(px(0), m), W - m), ay = Math.min(Math.max(py(0), m), H - m); // Achsen am Rand, wenn 0 außerhalb
+  const sx = niceStep(xmax - xmin), sy = niceStep(ymax - ymin);
+  const ticks = (a, b, s) => { const out = []; for (let v = Math.ceil(a / s) * s; v <= b + s * 1e-9; v += s) out.push(+v.toFixed(10)); return out; };
+  ctx.lineWidth = 0.5; ctx.strokeStyle = '#dde3ec';
+  if (grid) {
+    for (const x of ticks(xmin, xmax, sx)) { ctx.beginPath(); ctx.moveTo(px(x), m); ctx.lineTo(px(x), H - m); ctx.stroke(); }
+    for (const y of ticks(ymin, ymax, sy)) { ctx.beginPath(); ctx.moveTo(m, py(y)); ctx.lineTo(W - m, py(y)); ctx.stroke(); }
+  }
+  // Achsen mit Pfeilen
+  ctx.strokeStyle = ctx.fillStyle = '#333'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(m - 6, ay); ctx.lineTo(W - m + 6, ay); ctx.moveTo(ax, H - m + 6); ctx.lineTo(ax, m - 6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W - m + 8, ay); ctx.lineTo(W - m + 2, ay - 3); ctx.lineTo(W - m + 2, ay + 3); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(ax, m - 8); ctx.lineTo(ax - 3, m - 2); ctx.lineTo(ax + 3, m - 2); ctx.fill();
+  ctx.font = 'italic 9px sans-serif';
+  ctx.textAlign = 'right'; ctx.fillText('x', W - 2, ay - 5);
+  ctx.textAlign = 'left'; ctx.fillText('y', ax + 5, 9);
+  ctx.font = '7px sans-serif'; ctx.fillStyle = '#555';
+  ctx.textAlign = 'center';
+  for (const x of ticks(xmin, xmax, sx)) if (Math.abs(x) > sx / 2) { ctx.fillRect(px(x) - 0.25, ay - 2, 0.5, 4); ctx.fillText(formatNumber(x), px(x), ay + 9); }
+  ctx.textAlign = 'right';
+  for (const y of ticks(ymin, ymax, sy)) if (Math.abs(y) > sy / 2) { ctx.fillRect(ax - 2, py(y) - 0.25, 4, 0.5); ctx.fillText(formatNumber(y), ax - 4, py(y) + 2.5); }
+  // Kurven, an Polstellen / Lücken unterbrochen
+  ctx.save(); ctx.beginPath(); ctx.rect(m, m, W - 2 * m, H - 2 * m); ctx.clip();
+  ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+  samples.forEach((pts, k) => {
+    ctx.strokeStyle = GRAPH_COLORS[k % GRAPH_COLORS.length];
+    ctx.beginPath();
+    let pen = false, prev = null;
+    for (const [x, y] of pts) {
+      if (!isFinite(y) || (prev != null && Math.abs(y - prev) > (ymax - ymin) * 2)) { pen = false; prev = isFinite(y) ? y : null; continue; }
+      pen ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y));
+      pen = true; prev = y;
+    }
+    ctx.stroke();
+  });
+  ctx.restore();
+  if (label && exprs.length) { // Funktionsterme oben links
+    ctx.font = '9px sans-serif'; ctx.textAlign = 'left';
+    const lines = exprs.map((e, k) => `${'fghk'[k] || 'f' + k}(x) = ${e}`);
+    const bw = Math.max(...lines.map((t) => ctx.measureText(t).width)) + 10;
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(m + 4, m + 2, bw, lines.length * 12 + 4);
+    lines.forEach((t, k) => { ctx.fillStyle = GRAPH_COLORS[k % GRAPH_COLORS.length]; ctx.fillText(t, m + 9, m + 13 + k * 12); });
+  }
+  return c;
+}
+
+/** Funktionsgraph zeichnen lassen; empty = nur Koordinatensystem zum selbst Zeichnen */
+export async function graphDialog(app, empty = false) {
+  const num = (v, w = '64px') => field(v, { type: 'number', step: 'any', style: { width: w } });
+  const f = field(empty ? '' : 'x^2 - 2', { style: { width: '280px' }, placeholder: 'leer = nur Koordinatensystem' });
+  const xmin = num(-5), xmax = num(5), ymin = num(''), ymax = num('');
+  ymin.placeholder = ymax.placeholder = 'auto';
+  const unit = h('select.mini', {}, h('option', { value: 'rad' }, 'Bogenmaß'), h('option', { value: 'deg' }, 'Grad'));
+  const grid = h('input', { type: 'checkbox', checked: true });
+  const label = h('input', { type: 'checkbox', checked: true });
+  const prev = h('div.math-prev.graph-prev');
+  const opts = (res) => ({
+    exprs: f.value.split(';').map((t) => t.trim().replace(/^[a-z]\s*(\(x\))?\s*=/i, '').trim()).filter(Boolean),
+    xmin: +xmin.value, xmax: +xmax.value, ymin: ymin.value === '' ? NaN : +ymin.value, ymax: ymax.value === '' ? NaN : +ymax.value,
+    grid: grid.checked, label: label.checked, rad: unit.value === 'rad', res,
+  });
+  const show = () => {
+    const o = opts(2);
+    if (!(o.xmax > o.xmin)) { prev.textContent = '„x bis“ muss größer als „x von“ sein.'; return; }
+    const c = graphCanvas(o);
+    c.style.width = '360px';
+    prev.replaceChildren(c);
+  };
+  for (const el of [f, xmin, xmax, ymin, ymax, unit, grid, label]) el.oninput = el.onchange = show;
+  show();
+  setTimeout(() => f.focus(), 50);
+  const ok = await modal(empty ? 'Koordinatensystem' : 'Funktionsgraph', h('div.math-dlg', {},
+    h('div.form-row', {}, h('span', {}, 'f(x) ='), f),
+    h('small', { style: { color: 'var(--muted)' } }, 'Mehrere Funktionen mit ; trennen · leer lassen für ein leeres Koordinatensystem zum selbst Zeichnen. Möglich: + − * / ^ ( ) sqrt() sin() cos() tan() ln() log() abs() pi e'),
+    h('div.form-row', {}, h('span', {}, 'x von'), xmin, h('span', {}, 'bis'), xmax, h('span', {}, 'y von'), ymin, h('span', {}, 'bis'), ymax, unit),
+    h('div.form-row', {}, h('label.tool-check', {}, grid, 'Gitter'), h('label.tool-check', {}, label, 'Funktionsterm anzeigen')),
+    prev),
+  [{ label: 'Abbrechen', value: false }, { label: 'Einfügen', value: true, primary: true }], { sticky: true });
+  if (!ok) return;
+  const o = opts(4);
+  if (!(o.xmax > o.xmin)) return toast('„x bis“ muss größer als „x von“ sein.', true);
+  app.insertImage(graphCanvas(o).toDataURL('image/png'), undefined, 360);
+}

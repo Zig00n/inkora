@@ -146,18 +146,18 @@ export async function applySettings(s0) {
   }
   const r = document.documentElement.style;
   r.setProperty('--ribbon-justify', { center: 'center', right: 'flex-end' }[s.toolbarAlign] || 'flex-start');
-  const ta = s.ribbonTabsAlign; // Abstand vor/hinter den Reitern
-  r.setProperty('--tabs-lead', ta === 'center' || ta === 'right' ? '1' : '0');
-  r.setProperty('--tabs-trail', ta === 'right' ? '0' : '1');
+  // Reiterzeile: links | Reiter | rechts. Zentriert = echte Mitte, außer die Seiten brauchen mehr Platz
+  r.setProperty('--rt-cols', { center: 'minmax(max-content, 1fr) max-content minmax(max-content, 1fr)', right: '1fr max-content max-content' }[s.ribbonTabsAlign] || 'max-content max-content 1fr');
   document.body.classList.toggle('side-right', s.sidebarSide === 'right');
   document.body.classList.toggle('scroll-left', !!s.scrollbarLeft);
   uiPrefs.tips = s.tooltips || 'full';
   r.setProperty('--accent', s.accent);
   r.setProperty('--accent-fg', isDark(s.accent) ? '#ffffff' : '#111111');
-  r.setProperty('--bar-bg', rgba(s.barBg, s.barOpacity));
+  const barOp = s.glassBlur > 0 ? Math.min(s.barOpacity, 0.85) : s.barOpacity; // Glas braucht durchscheinende Leisten
+  r.setProperty('--bar-bg', rgba(s.barBg, barOp));
   r.setProperty('--bar-fg', s.barFg);
   r.setProperty('--bar-border', isDark(s.barBg) ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.08)');
-  r.setProperty('--side-bg', rgba(s.sideBg, s.barOpacity));
+  r.setProperty('--side-bg', rgba(s.sideBg, barOp));
   r.setProperty('--work-bg', s.workBg);
   r.setProperty('--panel-bg', s.panelBg);
   r.setProperty('--muted', `color-mix(in srgb, ${s.barFg} 58%, transparent)`);
@@ -168,6 +168,7 @@ export async function applySettings(s0) {
   r.setProperty('--page-gap', s.pageGap + 'px');
   r.setProperty('--page-shadow', s.pageShadow ? '0 2px 10px rgba(0,0,0,.18)' : 'none');
   r.setProperty('--blur', s.glassBlur + 'px');
+  document.body.classList.toggle('glass', s.glassBlur > 0);
   r.setProperty('--font-family', `"${s.uiFontFamily}", "Segoe UI", system-ui, sans-serif`);
   document.body.classList.toggle('show-labels', !!s.showLabels);
   document.documentElement.style.colorScheme = isDark(s.barBg) ? 'dark' : 'light';
@@ -228,7 +229,7 @@ export function openSettings(app, start = 'Design') {
       color('workBg', 'Arbeitsfläche', 'Hintergrund hinter den Seiten'),
       color('panelBg', 'Dialoge & Karten'),
       range('barOpacity', 'Deckkraft der Leisten', 0.3, 1, 0.01, '', 'niedrig + Glas-Effekt = durchscheinend'),
-      range('glassBlur', 'Glas-Effekt (Unschärfe)', 0, 30, 1, 'px'),
+      range('glassBlur', 'Glas-Effekt (Unschärfe)', 0, 30, 1, 'px', 'Das Dokument läuft beim Scrollen verschwommen hinter den Leisten durch'),
       h('div', { style: { display: 'flex', gap: '8px', padding: '12px 0' } },
         h('button.btn', { onclick: () => exportTheme(s) }, 'Design exportieren…'),
         h('button.btn', { onclick: () => importTheme(app, () => { save(); show('Design'); }) }, 'Design importieren…'),

@@ -397,12 +397,19 @@ export class Viewer {
     const p = this.doc.pages[this.current] || this.doc.pages[0];
     const { w, h: hh } = this.doc.pageSize(p);
     const zw = (this.el.clientWidth - 2 * this.gap() - 4) / (w * CSS_UNIT);
-    const zh = (this.el.clientHeight - 2 * this.gap()) / (hh * CSS_UNIT);
+    const pd = this.pad();
+    const zh = (this.el.clientHeight - pd.top - pd.bottom) / (hh * CSS_UNIT);
     this.setZoom(Math.min(zw, zh));
     this.scrollToPage(this.current, 'start');
   }
   gap() {
-    return this.solo ? 0 : parseFloat(getComputedStyle(this.el).paddingTop) || 18;
+    return this.solo ? 0 : parseFloat(getComputedStyle(this.el).getPropertyValue('--page-gap')) || 18;
+  }
+
+  /** Abstand oben/unten in px (Seitenabstand + beim Glas-Effekt die Leisten, die über der Ansicht liegen) */
+  pad() {
+    const cs = getComputedStyle(this.el);
+    return { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
   }
 
   onWheel(e) {
@@ -451,7 +458,7 @@ export class Viewer {
       this.app.onCurrentPageChanged?.(this);
       return;
     }
-    const top = v.el.offsetTop - this.gap() + (block === 'center' ? -(this.el.clientHeight - v.el.offsetHeight) / 2 : 0);
+    const top = v.el.offsetTop - this.pad().top + (block === 'center' ? -(this.el.clientHeight - v.el.offsetHeight) / 2 : 0);
     this.el.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
     this.current = this.doc.pageIndex(p.id);
     this.app.onCurrentPageChanged?.(this);
