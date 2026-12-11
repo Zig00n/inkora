@@ -110,6 +110,60 @@ export function menu(x, y, items) {
   return m;
 }
 
+export function hsvToHex(hue, s, v) {
+  const f = (n) => { const k = (n + hue / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return '#' + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+export function hexToHsv(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let hue = 0;
+  if (d) hue = ((max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  return [hue, max ? d / max : 0, max];
+}
+
+/** Farbwähler zum Einbetten in ein Menü: Feld (Sättigung/Helligkeit), Farbton, Hex. onPick(hex) beim Bestätigen */
+export function colorPicker(initial, onPick, okLabel = 'Hinzufügen') {
+  let [hue, s, v] = hexToHsv(/^#[0-9a-f]{6}$/i.test(initial) ? initial : '#000000');
+  const W = 220, H = 130;
+  const sv = h('canvas.cp-sv', { width: W, height: H });
+  const dot = h('i.cp-dot');
+  const hueIn = h('input.cp-hue', { type: 'range', min: 0, max: 359, value: Math.round(hue), title: 'Farbton' });
+  const hex = h('input.mini.cp-hex', { value: '', maxlength: 7, spellcheck: false, title: 'Hex-Code, z. B. #1971c2' });
+  const prev = h('span.cp-prev');
+  const cur = () => hsvToHex(hue, s, v);
+  const draw = (fromHex) => {
+    const g = sv.getContext('2d');
+    g.fillStyle = hsvToHex(hue, 1, 1); g.fillRect(0, 0, W, H);
+    const wh = g.createLinearGradient(0, 0, W, 0); wh.addColorStop(0, '#fff'); wh.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = wh; g.fillRect(0, 0, W, H);
+    const bk = g.createLinearGradient(0, 0, 0, H); bk.addColorStop(0, 'rgba(0,0,0,0)'); bk.addColorStop(1, '#000');
+    g.fillStyle = bk; g.fillRect(0, 0, W, H);
+    Object.assign(dot.style, { left: s * 100 + '%', top: (1 - v) * 100 + '%' });
+    prev.style.background = cur();
+    if (!fromHex) hex.value = cur();
+  };
+  const pick = (e) => {
+    const r = sv.getBoundingClientRect();
+    s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    draw();
+  };
+  sv.onpointerdown = (e) => { sv.setPointerCapture(e.pointerId); pick(e); sv.onpointermove = pick; };
+  sv.onpointerup = sv.onpointercancel = () => { sv.onpointermove = null; };
+  hueIn.oninput = () => { hue = +hueIn.value; draw(); };
+  const ok = () => onPick(cur());
+  hex.oninput = () => {
+    const t = hex.value.trim().replace(/^#?/, '#');
+    if (/^#[0-9a-f]{6}$/i.test(t)) { [hue, s, v] = hexToHsv(t); hueIn.value = Math.round(hue); draw(true); }
+  };
+  hex.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') ok(); };
+  const el = h('div.cp', {}, h('div.cp-field', {}, sv, dot), hueIn,
+    h('div.cp-row', {}, prev, hex, h('button.btn.primary', { onclick: ok }, okLabel)));
+  draw();
+  return el;
+}
+
 /** Zahlenfeld mit Auswahlliste: eigene Größe tippen oder vorgegebene wählen. liefert {el, input} */
 export function numCombo(value, list, onset, title, { min = 1, max = 500 } = {}) {
   const set = (v) => { if (v >= min && v <= max) onset(v); };

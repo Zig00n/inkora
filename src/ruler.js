@@ -1,18 +1,20 @@
-// Lineal: liegt über der Seite, lässt sich verschieben und drehen; Striche nahe der Kante werden gerade.
+// Lineal: liegt über der Seite, lässt sich verschieben, drehen und an den Enden lang ziehen; Striche nahe der Kante werden gerade.
 import { h, iconBtn } from './util.js';
 
-const LEN = 640, WIDE = 84, SNAP = 26; // px
+const WIDE = 84, SNAP = 26, MIN_LEN = 160, MAX_LEN = 4000; // px
 
 export class Ruler {
   constructor(app) {
     this.app = app;
     this.on = false;
     this.angle = 0;
+    this.len = Math.max(MIN_LEN, Math.min(MAX_LEN, +app.settings.rulerLen || 640));
     this.canvas = h('canvas');
     this.label = h('button.ruler-angle', { title: 'Winkel – Klick: waagrecht/senkrecht', onclick: () => this.turn(this.angle % 90 ? Math.round(this.angle / 90) * 90 - this.angle : 90) });
     this.grip = h('div.ruler-grip', { title: 'Drehen' }, '⟳');
     this.body = h('div.ruler-body', { title: 'Ziehen = verschieben · Mausrad = drehen (Umschalt = 15°)' });
-    this.el = h('div.ruler', { hidden: true }, this.canvas, this.body, this.label, this.grip,
+    this.ends = [-1, 1].map((side) => Object.assign(h('div.ruler-end.' + (side < 0 ? 'start' : 'stop'), { title: 'Ziehen: Länge ändern' }), { side }));
+    this.el = h('div.ruler', { hidden: true }, this.canvas, this.body, ...this.ends, this.label, this.grip,
       h('div.ruler-close', {}, iconBtn('X', 'Lineal ausblenden', () => app.toggleRuler(), { small: true })));
     app.workspace.append(this.el);
     this.bind();
@@ -29,7 +31,8 @@ export class Ruler {
 
   update() {
     if (!this.on) return;
-    this.el.style.transform = `translate(${this.x - LEN / 2}px, ${this.y - WIDE / 2}px) rotate(${this.angle}deg)`;
+    this.el.style.width = this.len + 'px';
+    this.el.style.transform = `translate(${this.x - this.len / 2}px, ${this.y - WIDE / 2}px) rotate(${this.angle}deg)`;
     this.label.textContent = Math.round(this.angle % 180) + '°';
     this.drawTicks();
   }
@@ -37,10 +40,10 @@ export class Ruler {
   /** Skala in echten Seiten-Millimetern (folgt dem Zoom) */
   drawTicks() {
     const mm = ((this.app.viewer?.scale || 1) * 72) / 25.4;
-    if (this.tickMm === mm) return;
-    this.tickMm = mm;
+    if (this.tickMm === mm && this.tickLen === this.len) return;
+    this.tickMm = mm; this.tickLen = this.len;
     const d = devicePixelRatio || 1, c = this.canvas;
-    c.width = LEN * d; c.height = WIDE * d;
+    c.width = this.len * d; c.height = WIDE * d;
     const ctx = c.getContext('2d');
     ctx.scale(d, d);
     ctx.strokeStyle = ctx.fillStyle = '#333';
@@ -48,7 +51,7 @@ export class Ruler {
     ctx.textAlign = 'center';
     const step = mm < 0.8 ? 10 : mm < 2.5 ? 5 : 1;
     ctx.beginPath();
-    for (let i = 0; i * mm < LEN - 8; i += step) {
+    for (let i = 0; i * mm < this.len - 8; i += step) {
       const x = 4 + i * mm, l = i % 10 === 0 ? 14 : i % 5 === 0 ? 10 : 6;
       for (const [y, s] of [[0, 1], [WIDE, -1]]) { ctx.moveTo(x, y); ctx.lineTo(x, y + s * l); }
       if (i % 10 === 0 && (mm > 1.6 || i % 50 === 0)) { ctx.fillText(i / 10, x + (i ? 0 : 3), 25); ctx.fillText(i / 10, x + (i ? 0 : 3), WIDE - 18); }
@@ -63,10 +66,10 @@ export class Ruler {
     const t = (this.angle * Math.PI) / 180, ux = Math.cos(t), uy = Math.sin(t);
     const local = (x, y) => { const dx = x - r.left - this.x, dy = y - r.top - this.y; return [dx * ux + dy * uy, -dx * uy + dy * ux]; };
     const [a, b] = local(cx, cy);
-    if (Math.abs(a) > LEN / 2 + 10 || Math.abs(Math.abs(b) - WIDE / 2) > SNAP) return null;
+    if (Math.abs(a) > this.len / 2 + 10 || Math.abs(Math.abs(b) - WIDE / 2) > SNAP) return null;
     const edge = (Math.sign(b) || 1) * (WIDE / 2);
     return (x, y) => {
-      const s = Math.max(-LEN / 2, Math.min(LEN / 2, local(x, y)[0]));
+      const s = Math.max(-this.len / 2, Math.min(this.len / 2, local(x, y)[0]));
       return [r.left + this.x + s * ux - edge * uy, r.top + this.y + s * uy + edge * ux];
     };
   }
@@ -96,6 +99,22 @@ export class Ruler {
     this.body.addEventListener('pointerup', end);
     this.body.addEventListener('pointercancel', end);
     this.el.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); this.turn(Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? 15 : 1)); }, { passive: false });
+    for (const end of this.ends) end.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      end.setPointerCapture(e.pointerId);
+      const t = (this.angle * Math.PI) / 180, ux = Math.cos(t), uy = Math.sin(t);
+      const x0 = this.x, y0 = this.y, fixed = (-end.side * this.len) / 2; // das andere Ende bleibt liegen
+      end.onpointermove = (ev) => {
+        const r = this.app.workspace.getBoundingClientRect();
+        const a = (ev.clientX - r.left - x0) * ux + (ev.clientY - r.top - y0) * uy; // Position entlang des Lineals
+        const len = Math.max(MIN_LEN, Math.min(MAX_LEN, (a - fixed) * end.side));
+        const mid = fixed + (end.side * len) / 2;
+        this.x = x0 + mid * ux; this.y = y0 + mid * uy;
+        this.len = len;
+        this.update();
+      };
+      end.onpointerup = end.onpointercancel = () => { end.onpointermove = null; this.app.settings.rulerLen = Math.round(this.len); this.app.saveSettings(); };
+    });
     this.grip.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       this.grip.setPointerCapture(e.pointerId);

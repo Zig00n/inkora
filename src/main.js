@@ -1,5 +1,5 @@
 // Inkora – Hauptmodul
-import { h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo } from './util.js';
+import { h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo, colorPicker } from './util.js';
 import * as platform from './platform.js';
 import { Doc } from './doc.js';
 import { Viewer } from './viewer.js';
@@ -47,6 +47,7 @@ const RIBBON_GROUPS = [
   ['g:fav', 'Favoriten'], ['g:opts', 'Werkzeug-Optionen (Farben, Breiten)'], ['g:pages', 'Seiten (einfügen, drehen, löschen, Dokument)'],
   ['g:zoom', 'Zoom'], ['g:view', 'Ansicht (Seitenleiste, Ansicht, Präsentation)'],
 ];
+const MAX_COLORS = 24;
 const TOOL_KEYS = { v: 'select', p: 'pen', h: 'highlighter', e: 'eraser', t: 'text', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', n: 'note', s: 'stamp', k: 'laser', m: 'textmark', x: 'textselect', g: 'polygon', d: 'measure', q: 'lasso', c: 'snapshot', z: 'zoom', f: 'fill' };
 const STAMP_SIZES = [12, 16, 20, 24, 28, 36, 44, 56, 72, 96];
 const WIDTHS = {
@@ -851,13 +852,18 @@ class App {
         this.dragSwatch(b, key);
         g.append(b);
       }
-      const picker = h('input', { type: 'color', value: cur || '#000000', style: { position: 'absolute', opacity: 0, width: 0, height: 0 } });
-      picker.onchange = () => {
-        const key = hlPal ? 'hlPalette' : 'palette';
-        if (!this.settings[key].includes(picker.value)) { this.settings[key].push(picker.value); if (this.settings[key].length > 14) this.settings[key].shift(); this.saveSettings(); }
-        this.applyColor(picker.value);
+      const add = (c) => {
+        const p = this.settings[key];
+        if (!p.includes(c)) {
+          if (p.length >= MAX_COLORS) toast(`Höchstens ${MAX_COLORS} Farben. Entferne zuerst eine (Rechtsklick auf die Farbe).`, true, 4000);
+          else { p.push(c); this.saveSettings(); }
+        }
+        this.applyColor(c);
       };
-      g.append(h('button.swatch.add', { title: 'Eigene Farbe (Rechtsklick auf Farbe = entfernen)', onclick: () => picker.click() }, '+'), picker);
+      g.append(h('button.swatch.add', { title: 'Farbe hinzufügen', onclick: (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const m = menu(r.left, r.bottom + 4, [colorPicker(cur || '#1971c2', (c) => { m.close(); add(c); })]);
+      } }, '+'));
     }
     const widthsFor = target === 'sel' ? (sel.find((a) => a.width) ? WIDTHS[sel.find((a) => a.width).hl ? 'highlighter' : sel.find((a) => a.width).type === 'ink' ? 'pen' : 'line'] : null) : WIDTHS[t];
     if (widthsFor) {
@@ -938,9 +944,10 @@ class App {
     const pal = this.settings[key];
     const done = () => { this.saveSettings(); this.renderToolOpts(); };
     const move = (to) => { pal.splice(to, 0, pal.splice(i, 1)[0]); done(); };
-    const inp = h('input', { type: 'color', value: pal[i], onchange: () => { pal[i] = inp.value; m.close(); done(); } });
     const m = menu(e.clientX, e.clientY, [
-      h('label.menu-row', {}, 'Farbe ändern', inp),
+      { label: 'Farbe ändern…', icon: 'Pipette', onclick: () => {
+        const m2 = menu(e.clientX, e.clientY, [colorPicker(pal[i], (c) => { m2.close(); pal[i] = c; done(); }, 'Übernehmen')]);
+      } },
       { label: 'Nach links', icon: 'ArrowLeft', disabled: i <= 0, onclick: () => move(i - 1) },
       { label: 'Nach rechts', icon: 'ArrowRight', disabled: i >= pal.length - 1, onclick: () => move(i + 1) },
       '-',

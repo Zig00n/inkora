@@ -488,7 +488,7 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .eraser-ring { position: absolute; left: 0; top: 0; z-index: 40; pointer-events: none; border: 1.5px solid #333; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, .9), inset 0 0 0 1px rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .25); }
 
 /* Lineal */
-.ruler { position: absolute; left: 0; top: 0; width: 640px; height: 84px; z-index: 30; border-radius: 3px; background: rgba(255, 246, 214, .72); box-shadow: 0 2px 12px rgba(0, 0, 0, .3); pointer-events: none; transform-origin: 50% 50%; }
+.ruler { position: absolute; left: 0; top: 0; height: 84px; z-index: 30; border-radius: 3px; background: rgba(255, 246, 214, .72); box-shadow: 0 2px 12px rgba(0, 0, 0, .3); pointer-events: none; transform-origin: 50% 50%; }
 .ruler canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Randstreifen bleibt für den Stift frei */
 .ruler-body { position: absolute; inset: 16px 0; pointer-events: auto; cursor: move; touch-action: none; }
@@ -511,3 +511,20 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .hotkey { min-width: 120px; }
 
 .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
+
+/* ---------- Farbwähler ---------- */
+.cp { display: flex; flex-direction: column; gap: 8px; padding: 6px; width: 220px; }
+.cp-field { position: relative; width: 220px; height: 130px; touch-action: none; }
+.cp-sv { display: block; width: 100%; height: 100%; border-radius: calc(var(--radius) * .6); cursor: crosshair; }
+.cp-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; }
+.cp-hue { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; border-radius: 6px; touch-action: none;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.cp-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid #555; cursor: pointer; }
+.cp-row { display: flex; align-items: center; gap: 6px; }
+.cp-prev { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--bar-border); flex: none; }
+.cp-hex { width: 74px; min-width: 0; font-family: Consolas, monospace; }
+.cp-row .btn { margin-left: auto; padding: 5px 12px; white-space: nowrap; }
+.ruler-end { position: absolute; top: 0; bottom: 0; width: 16px; pointer-events: auto; cursor: ew-resize; touch-action: none; z-index: 1; }
+.ruler-end.start { left: 0; border-left: 4px solid rgba(0, 0, 0, .25); border-radius: 3px 0 0 3px; }
+.ruler-end.stop { right: 0; border-right: 4px solid rgba(0, 0, 0, .25); border-radius: 0 3px 3px 0; }
+.ruler-end:hover { background: rgba(0, 0, 0, .06); }
