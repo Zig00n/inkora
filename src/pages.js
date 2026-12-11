@@ -1,7 +1,7 @@
 // Seitenverwaltung: einfügen, löschen, drehen, verschieben, duplizieren.
-import { uid, menu, toast, h } from './util.js';
+import { uid, menu, toast, h, modal } from './util.js';
 import * as platform from './platform.js';
-import { buildPdf } from './export.js';
+import { buildPdf, renderFullPage } from './export.js';
 import { Doc, PAPER, PAGE_SIZES } from './doc.js';
 
 const MM = 72 / 25.4;
@@ -133,6 +133,57 @@ export class Pages {
     toast(`${pos - at} Seite(n) eingefügt`);
   }
 
+  /** Einzelne Seiten einer anderen PDF auswählen und an Position at einfügen */
+  async insertPdfPages(at) {
+    const doc = this.doc;
+    if (!doc) return toast('Bitte zuerst ein Dokument öffnen.', true);
+    const [f] = await platform.pickPdfs();
+    if (!f) return;
+    let pages;
+    try { pages = await doc.addPdf(f.bytes); } catch (e) { return toast(`„${f.name}“ konnte nicht geöffnet werden: ${e.message || e}`, true, 5000); }
+    const chosen = new Set();
+    let last = null; // für Umschalt+Klick (Bereich)
+    const count = h('span.pick-count');
+    const tiles = pages.map((p, i) => h('button.pick-page', { type: 'button', title: `Seite ${i + 1}`, onclick: (e) => {
+      const range = e.shiftKey && last != null ? [Math.min(last, i), Math.max(last, i)] : [i, i];
+      const on = !chosen.has(i);
+      for (let k = range[0]; k <= range[1]; k++) on ? chosen.add(k) : chosen.delete(k);
+      last = i;
+      sync();
+    } }, h('div.pick-thumb'), h('span', {}, i + 1)));
+    const sync = () => {
+      tiles.forEach((t, i) => t.classList.toggle('on', chosen.has(i)));
+      count.textContent = chosen.size ? `${chosen.size} von ${pages.length} Seiten ausgewählt` : 'Seiten anklicken (Umschalt+Klick = Bereich)';
+    };
+    const all = (on) => { chosen.clear(); if (on) pages.forEach((_, i) => chosen.add(i)); sync(); };
+    sync();
+    // Vorschaubilder nach und nach, solange der Dialog offen ist
+    (async () => {
+      for (let i = 0; i < pages.length; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        if (!tiles[i].isConnected) return; // Dialog geschlossen
+        try {
+          const c = await renderFullPage(doc, pages[i], (110 / doc.pageSize(pages[i]).w) * Math.min(2, devicePixelRatio || 1));
+          c.style.width = '100%';
+          tiles[i].firstChild.append(c);
+        } catch { /* Vorschau ist nur Hilfe */ }
+      }
+    })();
+    const ok = await modal(`Seiten aus „${f.name}“ einfügen`, h('div.pick', {},
+      h('div.pick-bar', {}, count, h('div.spacer'), h('button.btn', { onclick: () => all(true) }, 'Alle'), h('button.btn', { onclick: () => all(false) }, 'Keine')),
+      h('div.pick-grid', {}, tiles)),
+    [{ label: 'Abbrechen', value: false }, { label: `Nach Seite ${at} einfügen`, value: true, primary: true }]);
+    if (!ok || !chosen.size) {
+      doc.sources.delete(pages[0]?.src); // nichts übernommen: Quelle wieder vergessen
+      if (ok) toast('Keine Seite ausgewählt.', true);
+      return;
+    }
+    doc.checkpoint();
+    doc.pages.splice(at, 0, ...[...chosen].sort((a, b) => a - b).map((i) => pages[i]));
+    this.done(at);
+    toast(`${chosen.size} Seite(n) eingefügt`);
+  }
+
   /** Seiten als neue PDF speichern */
   async extract(indices) {
     const doc = this.doc;
@@ -189,6 +240,7 @@ export class Pages {
       ...Object.entries(PATTERNS).map(([k, label]) => ({ label: 'Neue Seite: ' + label, icon: 'FilePlus', onclick: () => this.insertBlank(at, k) })),
       '-',
       { label: 'PDF-Datei hier einfügen…', icon: 'FileInput', onclick: () => this.insertPdf(at) },
+      { label: 'Einzelne Seiten aus PDF hier einfügen…', icon: 'FileSearch', onclick: () => this.insertPdfPages(at) },
       { label: 'PDF-Datei am Ende anhängen…', icon: 'FileStack', onclick: () => this.insertPdf(this.doc.pages.length) },
       { label: 'Kopierte Seiten einfügen', icon: 'ClipboardPaste', disabled: !this.app.pageClipboard, onclick: () => this.pastePages(at) },
     ]);
