@@ -1,7 +1,7 @@
 // Formeln (LaTeX → MathML), Wertetabellen, Wahrheitstabellen und KV-Diagramme.
 import temml from 'temml';
 import { h, modal, toast, uid, numCombo, escapeHtml as esc } from './util.js';
-import { calc, formatNumber } from './onenote.js';
+import { calc, formatNumber } from './schreibhilfen.js';
 
 const field = (value, props = {}) => h('input.mini', { value, onkeydown: (e) => { if (e.key !== 'Escape') e.stopPropagation(); }, ...props });
 

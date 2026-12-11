@@ -178,7 +178,7 @@ input.mini[type="number"] { width: 58px; }
 }
 .marquee { position: absolute; border: 1px solid var(--accent); background: rgba(124, 92, 255, .08); }
 
-/* ---------- Textfelder (OneNote-artig) ---------- */
+/* ---------- Textfelder ---------- */
 .tb {
   position: absolute; min-width: 40px; padding: 4px 6px; font-family: Calibri, "Segoe UI", sans-serif;
   font-size: 14px; line-height: 1.35; color: #111; white-space: pre-wrap; tab-size: 4; word-wrap: break-word;

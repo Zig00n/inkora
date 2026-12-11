@@ -3,7 +3,7 @@ import { uid, menu, toast } from './util.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
 import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
-import { inkToShape } from './onenote.js';
+import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
 /** Platzhalter in Stempeln: {datum}, {zeit} */
@@ -538,7 +538,7 @@ export class Input {
     const hit = [...page.annots].reverse().find((a) => ['text', 'note', 'stamp', 'label'].includes(a.type) && hitTest(a, x, y, 3));
     if (hit?.tex) return void import('./math.js').then((M) => M.formulaDialog(this.app, viewer, v.id, hit));
     if (!hit) {
-      // Doppelklick auf leere Stelle = neues Textfeld (wie OneNote)
+      // Doppelklick auf leere Stelle = neues Textfeld
       this.app.text.create(viewer, v.id, x, y);
       return;
     }
@@ -548,7 +548,7 @@ export class Input {
     else if (hit.type === 'label') this.app.editLabel(viewer, v.id, hit.id);
   }
 
-  /** Freihand → Form: Stift nach dem Zeichnen kurz still halten (wie OneNote) */
+  /** Freihand → Form: Stift nach dem Zeichnen kurz still halten */
   armShapeHold(d, cx, cy) {
     const S = this.app.settings;
     if (d.a.hl || d.edge || (S.inkToShape ?? 'hold') !== 'hold') return;

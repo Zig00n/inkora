@@ -81,13 +81,13 @@ export const DEFAULTS = {
   scrollbarLeft: false,
   followSystem: false,
   guidesOnStart: false,
-  // Stift (OneNote: Freihand glätten, Freihand-zu-Form, automatisch umschalten)
+  // Stift (Freihand glätten, Freihand-zu-Form, automatisch umschalten)
   inkSmoothing: 30,
   inkToShape: 'hold', // hold | always | off
   mouseSelects: false,
   penEraserEnd: 'eraser', // Stift umgedreht
   penBarrel: 'context', // Seitentaste
-  // Text (OneNote: Standardschriftfarbe, AutoKorrektur, Listen, Mathe)
+  // Text (Standardschriftfarbe, AutoKorrektur, Listen, Mathe)
   textColor: '#000000',
   autoCorrect: true,
   acReplace: true,
@@ -96,7 +96,7 @@ export const DEFAULTS = {
   acWeekdays: true,
   autoLists: true,
   autoMath: true,
-  // Speichern (OneNote speichert automatisch)
+  // Speichern
   autosave: false,
   autosaveSeconds: 30,
   palette: ['#111111', '#d32f2f', '#1971c2', '#2f9e44', '#f08c00', '#7048e8', '#e64980', '#ffffff'],
@@ -265,8 +265,6 @@ export function openSettings(app, start = 'Design') {
       select('sidebarSide', 'Seitenleiste', { left: 'Links', right: 'Rechts' }),
       check('scrollbarLeft', 'Bildlaufleiste links'),
       check('guidesOnStart', 'Hilfslinien beim Start einblenden'),
-      check('autosave', 'Automatisch speichern', 'Wie OneNote: Änderungen werden ohne Strg+S in die Datei geschrieben (nur bereits gespeicherte Dateien)'),
-      range('autosaveSeconds', 'Speichern nach', 5, 300, 5, ' s', 'Wartezeit nach der letzten Änderung'),
     ],
     'Werkzeugleiste': () => {
       const cat = app.catalog;
@@ -274,7 +272,7 @@ export function openSettings(app, start = 'Design') {
       const toggle = (k, on) => { on ? hid.delete(k) : hid.add(k); s.hiddenTools = [...hid]; save(); };
       const item = ([k, label]) => h('label.tool-check', {}, h('input', { type: 'checkbox', checked: !hid.has(k), onchange: (e) => toggle(k, e.target.checked) }), label);
       return [
-        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Wie „Menüband anpassen“ in OneNote: Haken entfernen blendet Werkzeuge aus. Tastenkürzel funktionieren weiterhin. Anordnen: Rechtsklick auf eine Leiste → „Symbole anordnen“, dann Symbole ziehen – auch in die Optionsleiste darunter.'),
+        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Haken entfernen blendet Werkzeuge aus. Tastenkürzel funktionieren weiterhin. Anordnen: Rechtsklick auf eine Leiste → „Symbole anordnen“, dann Symbole ziehen – auch in die Optionsleiste darunter.'),
         select('toolbarAlign', 'Ausrichtung', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }),
         check('showLabels', 'Beschriftung unter den Werkzeugen'),
         range('iconSize', 'Icon-Größe', 14, 40, 1, 'px'),
@@ -305,7 +303,7 @@ export function openSettings(app, start = 'Design') {
       select('exportScale', 'Qualität der Anmerkungen beim Speichern', { 2: 'Normal (kleine Datei)', 3: 'Hoch', 4: 'Sehr hoch' }),
     ],
     'Stift & Eingabe': () => [
-      check('pressure', 'Druckempfindlichkeit', 'Strichbreite folgt dem Stiftdruck (Surface, Wacom …)'),
+      check('pressure', 'Druckempfindlichkeit', 'Strichbreite folgt dem Stiftdruck'),
       check('penOnly', 'Nur mit Stift zeichnen', 'Finger scrollt und zoomt – ideal gegen versehentliche Striche mit der Hand'),
       check('gesturePinch', 'Zwei-Finger-Zoom', 'Mit zwei Fingern auf dem Touchscreen zoomen'),
       check('gestureStrike', 'Durchstreich-Geste', 'Mit dem Stift im Zickzack über Anmerkungen fahren löscht sie (Bilder nie)'),
@@ -315,7 +313,7 @@ export function openSettings(app, start = 'Design') {
       range('shapeHoldMs', 'Form erkennen nach', 200, 2000, 50, ' ms', 'So lange musst du den Stift still halten'),
       range('shapeHoldTol', 'Toleranz beim Stillhalten', 1, 25, 1, ' px', 'Höher = leichtes Zittern stört nicht'),
       check('mouseSelects', 'Maus wählt aus, Stift zeichnet', 'Automatisch umschalten: Mit der Maus wird ausgewählt, auch wenn der Stift aktiv ist'),
-      h('h4.set-h', {}, 'Stift-Tasten (z. B. Surface Slim Pen 2)'),
+      h('h4.set-h', {}, 'Stift-Tasten'),
       select('penEraserEnd', 'Stift umgedreht (Radierende)', { eraser: 'Radierer (wie eingestellt)', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', lasso: 'Lasso-Auswahl', select: 'Auswählen', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', none: 'Nichts' }),
       select('penBarrel', 'Seitentaste gedrückt halten', { context: 'Rechtsklick / Kontextmenü (Standard)', lasso: 'Lasso-Auswahl', select: 'Auswählen', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', undo: 'Rückgängig', redo: 'Wiederholen' }, 'Seitentaste halten und den Stift aufsetzen'),
       h('p', { style: { color: 'var(--muted)', margin: '6px 0 0', fontSize: '12px' } }, 'Die obere Taste (Klick/Doppelklick) des Slim Pen 2 steuert Windows selbst: Einstellungen → Bluetooth und Geräte → Stift und Windows Ink → Stifttastenverknüpfungen.'),
@@ -392,6 +390,8 @@ export function openSettings(app, start = 'Design') {
         h('button.btn', { onclick: () => importTheme(app, () => { save(); show('Import / Export'); }) }, 'Design importieren…')),
     ],
     'Speichern': () => [
+      check('autosave', 'Automatisch speichern', 'Änderungen werden ohne Strg+S in die Datei geschrieben (nur bereits gespeicherte Dateien)'),
+      range('autosaveSeconds', 'Speichern nach', 5, 300, 5, ' s', 'Wartezeit nach der letzten Änderung'),
       check('backup', 'Sicherungskopie (.bak) anlegen', 'Vor dem Überschreiben wird die alte Datei als „Name.pdf.bak“ gesichert'),
       check('recovery', 'Automatisch wiederherstellen', 'Ungespeicherte Änderungen werden regelmäßig gesichert und nach einem Absturz angeboten'),
       range('recoveryMinutes', 'Sichern alle', 1, 15, 1, ' min'),
@@ -416,7 +416,7 @@ export function openSettings(app, start = 'Design') {
       check('acTwoCaps', 'ZWei GRoßbuchstaben am Wortanfang korrigieren'),
       check('acWeekdays', 'Englische Wochentage großschreiben (monday → Monday)'),
       check('acReplace', 'Während der Eingabe ersetzen', '(c) → ©, -> → →, => → ⇒, -- → –, ... → …, :) → 🙂, +- → ±, != → ≠, 1/2 → ½'),
-      h('h4.set-h', {}, 'Wie OneNote'),
+      h('h4.set-h', {}, 'Schreibhilfen'),
       check('autoLists', 'Listen automatisch erstellen', '„-“ oder „*“ + Leertaste → Aufzählung, „1.“ + Leertaste → Nummerierung'),
       check('autoMath', 'Mathematische Ausdrücke automatisch berechnen', '„12*3=“ + Leertaste → „12*3=36“ · auch ^, %, Klammern, sqrt(), sin()'),
     ],
@@ -489,7 +489,7 @@ function shortcutTable() {
     ['Strg + Mausrad', 'Zoomen'], ['Strg+Tab', 'Tab wechseln'],
     ['— im Textfeld —', ''], ['Tab / Umschalt+Tab', 'Tabulator · nächste Tabellenzelle · Listen-Einzug'], ['Strg+1', 'To-do-Kästchen'],
     ['Strg+Alt+T', 'Tabelle einfügen'], ['Alt+Umschalt+D / T', 'Datum / Uhrzeit'], ['Strg+Umschalt+> / <', 'Schrift größer / kleiner'],
-    ['Einfach lostippen', 'Nach Klick auf eine leere Stelle entsteht ein Textfeld (wie OneNote)'],
+    ['Einfach lostippen', 'Nach Klick auf eine leere Stelle entsteht ein Textfeld'],
   ];
   return h('table.kbd-table', {}, h('tbody', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, keyText(k)), h('td', {}, v)))));
 }
