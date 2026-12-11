@@ -1003,9 +1003,14 @@ class App {
       const to = (this.toolOpts.text ||= {});
       const b = iconBtn('Shrink', 'An Text anpassen: Beim Verlassen passt sich das Textfeld an Länge und Größe des Textes an', () => { to.fit = !to.fit; b.classList.toggle('active', to.fit); this.saveToolOpts(); }, { small: true });
       b.classList.toggle('active', !!to.fit);
-      const g2 = iconBtn('MoveHorizontal', 'Automatisch erweitern: Feld wächst beim Schreiben bis zum Seitenrand', () => { this.settings.textAutoGrow = this.settings.textAutoGrow === false; g2.classList.toggle('active', this.settings.textAutoGrow); this.saveSettings(); }, { small: true });
-      g2.classList.toggle('active', this.settings.textAutoGrow !== false);
-      g.append(g2, b);
+      const auto = this.settings.textAutoGrow !== false;
+      const g2 = iconBtn('MoveHorizontal', 'Automatisch erweitern: Feld wächst beim Schreiben bis zum Seitenrand', () => { this.settings.textAutoGrow = !auto; this.saveSettings(); this.renderToolOpts(); }, { small: true });
+      g2.classList.toggle('active', auto);
+      const w = h('label.mini-label', { title: auto ? 'Breite neuer Textfelder – erst nach Ausschalten von „Automatisch erweitern“' : 'Breite neuer Textfelder' }, 'Breite',
+        h('input.mini', { type: 'number', min: 120, max: 600, step: 10, value: this.settings.textWidth || 320, disabled: auto, style: { width: '58px' },
+          onchange: (e) => { this.settings.textWidth = Math.max(120, Math.min(600, +e.target.value || 320)); e.target.value = this.settings.textWidth; this.saveSettings(); },
+          onkeydown: (e) => e.stopPropagation() }), 'pt');
+      g.append(g2, w, b);
     }
     if (t === 'fill') {
       g.append(h('select.mini', { title: 'Deckkraft der Füllung', onchange: (e) => { o.opacity = +e.target.value; this.saveToolOpts(); } },

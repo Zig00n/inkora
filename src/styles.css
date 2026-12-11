@@ -386,7 +386,8 @@ body.fullscreen #tabbar, body.fullscreen #ribbon-tabs, body.fullscreen #ribbon, 
 .form-row > span { color: var(--muted); }
 .hf-grid { display: grid; grid-template-columns: max-content repeat(3, 1fr); gap: 6px 8px; align-items: center; }
 .hf-grid small { color: var(--muted); text-align: center; }
-.pattern-grid { display: grid; grid-template-columns: repeat(4, 96px); gap: 10px; }
+.pattern-grid { display: grid; grid-template-columns: repeat(4, 116px); gap: 10px; }
+.pattern { justify-content: flex-end; }
 .pattern { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: var(--radius); cursor: pointer; border: 2px solid transparent; font-size: 12px; }
 .pattern canvas { box-shadow: 0 1px 4px rgba(0, 0, 0, .25); border-radius: 2px; }
 .pattern:hover { background: var(--hover); }
