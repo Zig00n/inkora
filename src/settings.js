@@ -273,7 +273,7 @@ export function openSettings(app, start = 'Design') {
       const toggle = (k, on) => { on ? hid.delete(k) : hid.add(k); s.hiddenTools = [...hid]; save(); };
       const item = ([k, label]) => h('label.tool-check', {}, h('input', { type: 'checkbox', checked: !hid.has(k), onchange: (e) => toggle(k, e.target.checked) }), label);
       return [
-        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Haken entfernen blendet Werkzeuge aus. Tastenkürzel funktionieren weiterhin. Anordnen: Rechtsklick auf eine Leiste → „Symbole anordnen“, dann Symbole ziehen – auch in die Optionsleiste darunter.'),
+        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Haken entfernen blendet Werkzeuge aus. Tastenkürzel funktionieren weiterhin. Anordnen: Rechtsklick auf eine Leiste → „Symbole anordnen“, dann Symbole ziehen – auf einen anderen Reiter, in die Optionsleiste oder in die untere Leiste (immer sichtbar).'),
         select('toolbarAlign', 'Ausrichtung', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }),
         check('showLabels', 'Beschriftung unter den Werkzeugen'),
         range('iconSize', 'Icon-Größe', 14, 40, 1, 'px'),

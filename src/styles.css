@@ -40,7 +40,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
 
 /* ---------- Leisten ---------- */
-#tabbar, #ribbon, #subbar, #textbar, #statusbar, #sidebar {
+#tabbar, #ribbon-tabs, #ribbon, #subbar, #textbar, #statusbar, #sidebar {
   backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur));
 }
 #tabbar {
@@ -327,7 +327,7 @@ input.mini[type="number"] { width: 58px; }
 .kbd-table td:first-child { font-family: ui-monospace, Consolas, monospace; color: var(--accent); white-space: nowrap; }
 
 /* Präsentation */
-body.presenting #tabbar, body.presenting #ribbon, body.presenting #subbar, body.presenting #textbar, body.presenting #statusbar, body.presenting #sidebar, body.presenting #side-resizer { display: none !important; }
+body.presenting #tabbar, body.presenting #ribbon-tabs, body.presenting #ribbon, body.presenting #subbar, body.presenting #textbar, body.presenting #statusbar, body.presenting #sidebar, body.presenting #side-resizer { display: none !important; }
 body.presenting .viewer { background: #000; }
 body.presenting .page { box-shadow: none; }
 #present-bar {
@@ -377,7 +377,7 @@ svg.lasso polygon { fill: color-mix(in srgb, var(--accent) 12%, transparent); st
 .viewer.hide-annots .hl-layer, .viewer.hide-annots .ink-layer, .viewer.hide-annots .obj-layer { visibility: hidden; }
 
 /* Vollbild: nur Arbeitsfläche */
-body.fullscreen #tabbar, body.fullscreen #ribbon, body.fullscreen #subbar, body.fullscreen #statusbar, body.fullscreen #sidebar, body.fullscreen #side-resizer { display: none !important; }
+body.fullscreen #tabbar, body.fullscreen #ribbon-tabs, body.fullscreen #ribbon, body.fullscreen #subbar, body.fullscreen #statusbar, body.fullscreen #sidebar, body.fullscreen #side-resizer { display: none !important; }
 
 /* Dialog-Formulare */
 .form-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; margin-top: 10px; }
@@ -541,3 +541,23 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
   font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
 .emoji:hover { background: var(--hover); }
 .stamp-preview.plain { border: none !important; font-weight: 400; font-size: 18px; padding: 0 2px; }
+
+/* ---------- Reiter der Werkzeugleiste ---------- */
+#ribbon-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 2px 8px 0; background: var(--bar-bg); }
+.ribbon-tab { border: none; background: transparent; color: var(--muted); padding: 5px 12px 6px; border-radius: var(--radius) var(--radius) 0 0; cursor: pointer; font: inherit; box-shadow: inset 0 -2px 0 transparent; }
+.ribbon-tab:hover { background: var(--hover); color: var(--bar-fg); }
+.ribbon-tab.active { color: var(--bar-fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.ribbon-tab.rk-drop { background: var(--hover); outline: 2px dashed var(--accent); outline-offset: -2px; }
+#ribbon-tabs > .icon-btn { margin-bottom: 2px; }
+#ribbon-tabs > .icon-btn .lbl { display: none; }
+#ribbon { min-height: calc(var(--icon-size) + 18px); } /* gleiche Höhe in jedem Reiter: Seiten springen nicht */
+.show-labels #ribbon { min-height: calc(var(--icon-size) + 32px); }
+
+/* Symbole in der unteren Leiste */
+#st-tools { display: flex; align-items: center; gap: 2px; }
+#st-tools:empty { display: none; }
+#st-tools > .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--bar-border); }
+#st-tools .icon-btn .lbl { display: none; }
+body.ribbon-edit #st-tools { display: flex; min-width: 120px; min-height: 26px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 4px; }
+body.ribbon-edit #st-tools:empty::before { content: 'Hierher ziehen'; color: var(--muted); padding: 0 6px; }
+body.ribbon-edit #st-tools [data-rk] { cursor: grab; touch-action: none; }

@@ -41,6 +41,9 @@ const TOOLS2 = [
   ['snapshot', 'Camera', 'Schnappschuss (C) – Bereich als Bild kopieren', 'Foto'],
   ['zoom', 'ZoomIn', 'Lupe (Z) – Klick vergrößert, Alt+Klick verkleinert, Rahmen ziehen', 'Lupe'],
 ];
+// Reiter der Werkzeugleiste (wie ein Menüband): [id, Name]
+const RIBBON_TABS = [['file', 'Datei'], ['start', 'Start'], ['draw', 'Zeichnen'], ['insert', 'Einfügen'], ['pages', 'Seiten'], ['view', 'Ansicht']];
+const BARS = { ribbon: null, subbar: 'sub', 'st-tools': 'bottom' }; // Leiste → Liste (ribbon: Liste des aktiven Reiters)
 // Ein-/ausblendbare Gruppen der Werkzeugleiste (Einstellungen → Werkzeugleiste)
 const RIBBON_GROUPS = [
   ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme'], ['ruler', 'Lineal'],
@@ -475,22 +478,35 @@ class App {
   /** Standard-Anordnung; '|' = Trennlinie. Optionen (Farben, Breiten) + Favoriten in der unteren Leiste. */
   defaultRibbonLayout() {
     return {
-      top: ['file:open', 'file:save', 'file:export', 'file:print', '|', 'undo', 'redo', '|', ...TOOLS.map((t) => t[0]), 'image', 'math', '|', ...TOOLS2.map((t) => t[0]), 'ruler', '|', 'page:nav',
-        'page:add', 'page:rotate', 'page:del', 'page:doc', '|', 'zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
+      tabs: {
+        file: ['file:open', 'file:save', 'file:export', 'file:print'],
+        start: ['select', 'hand', 'pen', 'highlighter', 'eraser', 'text', '|', 'lasso', 'textmark', 'textselect', '|', 'laser'],
+        draw: ['line', 'arrow', 'rect', 'ellipse', 'polygon', '|', 'fill', 'measure', 'ruler'],
+        insert: ['note', 'stamp', 'image', 'math', '|', 'snapshot'],
+        pages: ['page:nav', 'page:add', 'page:rotate', 'page:del', 'page:doc'],
+        view: ['zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'zoom', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
+      },
       sub: ['opts', '|', 'fav'],
+      bottom: [],
     };
   }
+
+  /** Liste zu einem Namen: 'tab:start', 'sub', 'bottom' */
+  layoutList(name, L = this.layout) { return name.startsWith('tab:') ? L.tabs[name.slice(4)] : L[name]; }
+  get ribbonTab() { const t = this.settings.ribbonTab; return RIBBON_TABS.some(([id]) => id === t) ? t : 'start'; }
 
   /** Gespeicherte Anordnung, ergänzt um neue / bereinigt um unbekannte Einträge */
   ribbonLayout(items) {
     const def = this.defaultRibbonLayout();
     const L = this.settings.toolbarLayout;
-    if (!L?.top || !L?.sub) return def;
-    const ok = (k) => k === '|' || items[k];
-    const out = { top: L.top.filter(ok), sub: L.sub.filter(ok) };
-    const seen = new Set([...out.top, ...out.sub]);
-    for (const k of def.top) if (!seen.has(k)) out.top.push(k);
-    for (const k of def.sub) if (!seen.has(k)) out.sub.push(k);
+    if (!L?.tabs || !L?.sub) return def; // auch: Anordnung aus der Zeit vor den Reitern
+    const seen = new Set();
+    const ok = (k) => k === '|' || (items[k] && !seen.has(k) && seen.add(k));
+    const out = { tabs: {}, sub: L.sub.filter(ok), bottom: (L.bottom || []).filter(ok) };
+    for (const [id] of RIBBON_TABS) out.tabs[id] = (L.tabs[id] || []).filter(ok);
+    // neue Symbole (z. B. nach einem Update) an ihren Standardplatz
+    for (const [id] of RIBBON_TABS) for (const k of def.tabs[id]) if (k !== '|' && items[k] && !seen.has(k)) { seen.add(k); out.tabs[id].push(k); }
+    for (const k of def.sub) if (k !== '|' && !seen.has(k)) out.sub.push(k);
     return out;
   }
 
@@ -506,8 +522,6 @@ class App {
       { label: 'Als flache PDF exportieren (zum Weitergeben)', icon: 'FileOutput', onclick: () => this.save(this.doc, true, true) },
     ])), 'Export'));
     add('file:print', 'g:file', B('Printer', 'Drucken (Strg+P)', () => this.print(), 'Drucken'));
-    add('undo', 'g:undo', this.undoBtn);
-    add('redo', 'g:undo', this.redoBtn);
     for (const t of [...TOOLS, ...TOOLS2]) add(t[0], t[0], this.toolBtns[t[0]]);
     add('image', 'image', B('ImagePlus', 'Bild einfügen', (e) => this.imageMenu(e.currentTarget), 'Bild'));
     add('math', 'math', B('Sigma', 'Formel, Wertetabelle, Wahrheitstabelle, KV-Diagramm einfügen', (e) => this.mathMenu(e.currentTarget), 'Mathe'));
@@ -550,15 +564,17 @@ class App {
     this.zoomLabel = h('span.zoom-label', { title: 'Zoom', onclick: (e) => this.zoomMenu(e.currentTarget) }, '100 %');
     const items = this.ribbonItems();
     const L = (this.layout = this.ribbonLayout(items));
-    for (const [id, keys] of [['ribbon', L.top], ['subbar', L.sub]]) {
+    this.buildRibbonTabs(hid);
+    for (const id of Object.keys(BARS)) {
+      const name = BARS[id] || 'tab:' + this.ribbonTab;
       const bar = document.getElementById(id);
       bar.innerHTML = '';
-      keys.forEach((k, i) => {
+      this.layoutList(name, L).forEach((k, i) => {
         const x = k === '|' ? null : items[k];
         if (k !== '|' && !x) return;
         if (x && (hid.has(k) || hid.has(x.g))) return;
         const el = x ? x.el : h('div.sep');
-        el.dataset.rk = k; el.dataset.ri = i; el.dataset.rb = id;
+        el.dataset.rk = k; el.dataset.ri = i; el.dataset.rb = name;
         bar.append(el);
       });
       if (!edit) { // doppelte / randständige Trennlinien weglassen
@@ -570,8 +586,8 @@ class App {
     const sub = document.getElementById('subbar');
     if (edit) {
       sub.append(h('div.ribbon-edit-bar', {},
-        h('span', {}, 'Symbole ziehen – auch zwischen den Leisten'),
-        h('button.btn', { onclick: () => { this.layout.top.push('|'); this.saveRibbonLayout(); } }, '+ Trennlinie'),
+        h('span', {}, 'Symbole ziehen – auf einen anderen Reiter, in diese Leiste oder in die untere Leiste'),
+        h('button.btn', { onclick: () => { this.layout.tabs[this.ribbonTab].push('|'); this.saveRibbonLayout(); } }, '+ Trennlinie'),
         h('button.btn', { onclick: () => { this.settings.toolbarLayout = null; this.saveSettings(); this.buildRibbon(); } }, 'Zurücksetzen'),
         h('button.btn.primary', { onclick: () => this.setRibbonEdit(false) }, 'Fertig')));
     }
@@ -584,6 +600,18 @@ class App {
     this.renderFavorites();
     for (const [k, b] of Object.entries(this.toolBtns)) b.classList.toggle('active', k === this.tool);
     this.updateStatus();
+  }
+
+  /** Reiterzeile über der Werkzeugleiste; rechts Rückgängig/Wiederholen */
+  buildRibbonTabs(hid) {
+    const row = document.getElementById('ribbon-tabs');
+    const cur = this.ribbonTab;
+    row.replaceChildren(
+      ...RIBBON_TABS.map(([id, label]) => h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
+        onclick: () => { if (this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label)),
+      h('div.spacer'),
+      ...(hid.has('g:undo') ? [] : [this.undoBtn, this.redoBtn]),
+    );
   }
 
   /** Seitenwechsel ‹ 3 / 12 › – unten in der Statusleiste oder oben in der Werkzeugleiste */
@@ -647,7 +675,7 @@ class App {
 
   /** Im Anordnen-Modus: Symbol greifen und an neue Stelle (auch andere Leiste) ziehen */
   bindRibbonDrag() {
-    for (const id of ['ribbon', 'subbar']) {
+    for (const id of Object.keys(BARS)) {
       const bar = document.getElementById(id);
       // Leisten-Menü nur auf freier Fläche; auf Symbolen gilt deren eigener Rechtsklick (z. B. Favorit entfernen)
       bar.oncontextmenu = (e) => { e.preventDefault(); if (!e.target.closest('button, input, select, .width-dot, .zoom-label, .swatch')) this.ribbonMenu(e.clientX, e.clientY); };
@@ -657,7 +685,7 @@ class App {
         const el = e.target.closest('[data-rk]');
         if (!el) return;
         e.preventDefault(); e.stopPropagation();
-        const from = { arr: el.dataset.rb === 'ribbon' ? 'top' : 'sub', i: +el.dataset.ri };
+        const from = { arr: el.dataset.rb, i: +el.dataset.ri };
         const r0 = el.getBoundingClientRect();
         const ghost = el.cloneNode(true);
         ghost.classList.add('rk-ghost');
@@ -665,30 +693,40 @@ class App {
         document.body.append(ghost);
         el.classList.add('rk-dragging');
         const mark = h('div.rk-mark');
-        let target = null;
+        let target = null, tabHead = null;
         const move = (ev) => {
           ghost.style.left = ev.clientX - r0.width / 2 + 'px';
           ghost.style.top = ev.clientY - r0.height / 2 + 'px';
-          const b = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.id === 'ribbon' || n.id === 'subbar');
+          const under = document.elementsFromPoint(ev.clientX, ev.clientY);
+          const head = under.find((n) => n.classList?.contains('ribbon-tab'));
+          tabHead?.classList.remove('rk-drop'); tabHead = null;
+          if (head) { // auf einen Reiter: dort ans Ende
+            mark.remove();
+            tabHead = head; head.classList.add('rk-drop');
+            const arr = 'tab:' + head.dataset.tab;
+            target = { arr, i: this.layoutList(arr).length };
+            return;
+          }
+          const b = under.find((n) => n.id in BARS);
           if (!b) { mark.remove(); target = null; return; }
-          const arr = b.id === 'ribbon' ? 'top' : 'sub';
+          const arr = BARS[b.id] || 'tab:' + this.ribbonTab;
           let before = null;
           for (const k of b.querySelectorAll(':scope > [data-rk]')) {
             if (k === el) continue;
             const r = k.getBoundingClientRect();
             if (ev.clientY < r.top || (ev.clientY <= r.bottom && ev.clientX < r.left + r.width / 2)) { before = k; break; }
           }
-          target = { arr, i: before ? +before.dataset.ri : this.layout[arr].length };
+          target = { arr, i: before ? +before.dataset.ri : this.layoutList(arr).length };
           if (before) { if (mark.nextSibling !== before) b.insertBefore(mark, before); }
           else if (mark.parentNode !== b || mark.nextElementSibling?.matches('[data-rk]')) b.insertBefore(mark, b.querySelector(':scope > .ribbon-edit-bar'));
         };
         const up = () => {
           window.removeEventListener('pointermove', move);
-          ghost.remove(); mark.remove(); el.classList.remove('rk-dragging');
-          const src = this.layout[from.arr];
+          ghost.remove(); mark.remove(); el.classList.remove('rk-dragging'); tabHead?.classList.remove('rk-drop');
+          const src = this.layoutList(from.arr);
           const key = src[from.i];
           if (!target) { if (key === '|') { src.splice(from.i, 1); this.saveRibbonLayout(); } return; }
-          const dst = this.layout[target.arr];
+          const dst = this.layoutList(target.arr);
           let ti = target.i;
           if (src === dst && ti > from.i) ti--;
           src.splice(from.i, 1);
@@ -1202,7 +1240,7 @@ class App {
     const pn = document.querySelector('#present-bar .present-page');
     if (pn && v) pn.textContent = `${v.current + 1} / ${n}`;
     const z = v ? Math.round(v.zoom * 100) + ' %' : '';
-    document.getElementById('st-zoom').textContent = z;
+    document.getElementById('st-zoom').textContent = this.zoomLabel?.closest('#st-tools') ? '' : z; // Zoom-Symbol liegt schon unten
     if (this.zoomLabel) this.zoomLabel.textContent = z || '—';
   }
   updateUndo() {
