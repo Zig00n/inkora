@@ -640,6 +640,12 @@ export class TextEditor {
       g(
         kb('CalendarDays', 'Datum einfügen (Alt+Umschalt+D)', () => this.insertDate()),
         kb('Clock', 'Uhrzeit einfügen (Alt+Umschalt+T)', () => this.insertTime()),
+        kb('Smile', 'Emoji einfügen', (e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          import('./emoji.js').then(({ emojiPicker }) => {
+            const m = menu(r.left, r.bottom + 4, [emojiPicker((em) => { m.close(); this.exec('insertText', em); })]);
+          });
+        }),
         kb('PaintBucket', 'Hintergrund des Textfelds', (e) => colorMenu(e.currentTarget, BOX_BG, (c) => this.setBoxBg(c))),
       ),
       g(B('spell', 'SpellCheck', 'Rechtschreibprüfung (Deutsch + Englisch) an/aus – Vorschläge per Rechtsklick', () => this.toggleSpell())),

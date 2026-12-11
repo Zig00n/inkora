@@ -181,9 +181,9 @@ export class Input {
         const o = this.opts('stamp');
         const hgt = o.size || 28;
         const text = stampText(o.text);
-        const w = measureStamp(text, hgt);
+        const w = measureStamp(text, hgt, o.plain);
         viewer.doc.checkpoint();
-        page.annots.push({ id: uid(), type: 'stamp', text, color: o.color, x: x - w / 2, y: y - hgt / 2, w, h: hgt });
+        page.annots.push({ id: uid(), type: 'stamp', text, color: o.color, plain: o.plain || undefined, x: x - w / 2, y: y - hgt / 2, w, h: hgt });
         viewer.redrawPage(v.id);
         break;
       }
