@@ -3,7 +3,7 @@
 import { h, modal, toast, uid, idbGet, idbSet } from './util.js';
 import * as platform from './platform.js';
 import { Doc, PAPER } from './doc.js';
-import { PATTERNS, drawPattern, measureLabel } from './draw.js';
+import { PATTERNS, patternShapes, measureLabel } from './draw.js';
 import { buildPdf } from './export.js';
 
 const row = (label, ctrl) => h('label.form-row', {}, h('span', {}, label), ctrl);
@@ -15,19 +15,34 @@ export async function newNotebookDialog(app) {
   const grid = h('div.pattern-grid');
   const renderGrid = () => {
     grid.innerHTML = '';
+    // Seitenform nach Größe/Ausrichtung; gezeigt wird die obere linke Hälfte in doppelter Größe,
+    // damit Linien und Kästchen erkennbar sind (die ganze Seite wäre zu fein)
+    let [pw, ph] = PAPER[size.value] || PAPER.A4;
+    if (orient.value === 'l') [pw, ph] = [ph, pw];
+    const box = 100, cw = Math.round(pw >= ph ? box : box * pw / ph), chh = Math.round(pw >= ph ? box * ph / pw : box);
+    const dpr = Math.min(3, devicePixelRatio || 1), sc = (cw * dpr) / (pw / 2);
     for (const [k, label] of Object.entries(PATTERNS)) {
-      const c = h('canvas', { width: 84, height: 112 });
+      const c = h('canvas', { width: cw * dpr, height: chh * dpr, style: { width: cw + 'px', height: chh + 'px' } });
       const ctx = c.getContext('2d');
+      ctx.scale(sc, sc);
       ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, 84, 112);
-      ctx.scale(84 / 595, 112 / 842);
-      drawPattern(ctx, k, 595, 842);
+      ctx.fillRect(0, 0, pw, ph);
+      const { lines, dots } = patternShapes(k, pw, ph);
+      for (const l of lines) {
+        ctx.strokeStyle = l.c === '#c9d3e3' ? '#94a3bf' : l.c; // Hilfslinien in der kleinen Vorschau kräftiger
+        ctx.lineWidth = Math.max(l.lw, dpr / sc); // mindestens 1 Bildschirmpixel
+        ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke();
+      }
+      for (const d of dots) {
+        ctx.fillStyle = d.c;
+        ctx.beginPath(); ctx.arc(d.x, d.y, Math.max(d.r, dpr / sc), 0, Math.PI * 2); ctx.fill();
+      }
       grid.append(h('div.pattern' + (k === pattern ? '.active' : ''), { onclick: () => { pattern = k; renderGrid(); }, ondblclick: () => ok.click() }, c, h('span', {}, label)));
     }
   };
+  const size = h('select.mini', { onchange: () => renderGrid() }, Object.keys(PAPER).map((k) => h('option', { value: k, selected: k === 'A4' }, k)));
+  const orient = h('select.mini', { onchange: () => renderGrid() }, h('option', { value: 'p' }, 'Hochformat'), h('option', { value: 'l' }, 'Querformat'));
   renderGrid();
-  const size = h('select.mini', {}, Object.keys(PAPER).map((k) => h('option', { value: k, selected: k === 'A4' }, k)));
-  const orient = h('select.mini', {}, h('option', { value: 'p' }, 'Hochformat'), h('option', { value: 'l' }, 'Querformat'));
   const count = h('input.mini', { type: 'number', min: 1, max: 500, value: 1 });
   const ok = h('button', { hidden: true });
   const body = h('div', {}, grid, h('div.form-grid', {}, row('Größe', size), row('Ausrichtung', orient), row('Seiten', count)), ok);
