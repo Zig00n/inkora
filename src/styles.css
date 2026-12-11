@@ -572,3 +572,11 @@ body.ribbon-edit #st-tools [data-rk] { cursor: grab; touch-action: none; }
 .pick-page.on { border-color: var(--accent); background: var(--hover); }
 .pick-thumb { width: 110px; min-height: 140px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); display: grid; place-items: start; }
 .pick-page.on .pick-thumb { outline: 3px solid var(--accent); }
+#ribbon-tabs > .tabs-lead { flex: var(--tabs-lead, 0); }
+#ribbon-tabs > .tabs-trail { flex: var(--tabs-trail, 1); }
+#ribbon-tabs > #btn-prefs, #ribbon-tabs > #tab-new { margin-bottom: 2px; }
+/* Dateileiste unter den Werkzeugen: Reiter hängen nach unten */
+body.doc-tabs-below #tabbar { align-items: flex-start; padding: 0 8px 6px; border-bottom: 1px solid var(--bar-border); border-top: 1px solid var(--bar-border); }
+body.doc-tabs-below .tab { border-radius: 0 0 var(--radius) var(--radius); border: 1px solid transparent; border-top: none; }
+body.doc-tabs-below .tab.active { border-color: var(--bar-border); box-shadow: inset 0 -2px 0 var(--accent); }
+body.doc-tabs-below #tabbar > .icon-btn { margin: 4px 0 0; }

@@ -347,6 +347,7 @@ class App {
         onauxclick: (e) => { if (e.button === 1) this.closeDoc(d); },
       }, d.dirty ? h('span.dirty') : null, h('span.name', {}, d.name), close));
     }
+    this.placeDocTabs();
   }
 
   renderStart() {
@@ -566,10 +567,14 @@ class App {
     const items = this.ribbonItems();
     const L = (this.layout = this.ribbonLayout(items));
     this.buildRibbonTabs(hid);
+    const flat = this.settings.ribbonTabs === false;
     for (const id of Object.keys(BARS)) {
-      const name = BARS[id] || 'tab:' + this.ribbonTab;
       const bar = document.getElementById(id);
       bar.innerHTML = '';
+      if (id === 'ribbon' && flat) bar.append(h('div.group', {}, ...(hid.has('g:undo') ? [] : [this.undoBtn, this.redoBtn])));
+      const names = BARS[id] ? [BARS[id]] : flat ? RIBBON_TABS.map(([t]) => 'tab:' + t) : ['tab:' + this.ribbonTab];
+      for (const name of names) {
+      if (bar.lastElementChild) bar.append(h('div.sep'));
       this.layoutList(name, L).forEach((k, i) => {
         const x = k === '|' ? null : items[k];
         if (k !== '|' && !x) return;
@@ -578,6 +583,7 @@ class App {
         el.dataset.rk = k; el.dataset.ri = i; el.dataset.rb = name;
         bar.append(el);
       });
+      }
       if (!edit) { // doppelte / randständige Trennlinien weglassen
         let prevSep = true;
         for (const el of [...bar.children]) { const s = el.classList.contains('sep'); if (s && prevSep) el.remove(); prevSep = s; }
@@ -601,16 +607,41 @@ class App {
     this.renderFavorites();
     for (const [k, b] of Object.entries(this.toolBtns)) b.classList.toggle('active', k === this.tool);
     this.updateStatus();
+    this.placeDocTabs();
+  }
+
+  /** Dateileiste oben oder unter den Werkzeugen; bei „auto“ mit nur einer Datei ausgeblendet –
+   *  ihre Knöpfe (Einstellungen, Neu, Design) wandern dann in die Reiterzeile bzw. Werkzeugleiste */
+  placeDocTabs() {
+    const s = this.settings, bar = document.getElementById('tabbar');
+    // einmal merken: beim Neuaufbau der Reiterzeile fallen sie kurz aus dem Dokument
+    const [prefs, add, design] = (this.docBtns ??= ['btn-prefs', 'tab-new', 'btn-settings'].map((id) => document.getElementById(id)));
+    const below = s.docTabsPos === 'below';
+    document.getElementById('app').insertBefore(bar, document.getElementById(below ? 'body' : 'ribbon-tabs'));
+    document.body.classList.toggle('doc-tabs-below', below);
+    bar.hidden = s.docTabs === 'auto' && this.docs.length <= 1;
+    if (!bar.hidden) {
+      bar.prepend(prefs);
+      document.getElementById('tabs').after(add);
+      bar.append(design);
+      return;
+    }
+    const host = document.getElementById(s.ribbonTabs === false ? 'ribbon' : 'ribbon-tabs');
+    host.prepend(prefs, add);
+    host.append(design);
   }
 
   /** Reiterzeile über der Werkzeugleiste; rechts Rückgängig/Wiederholen */
   buildRibbonTabs(hid) {
     const row = document.getElementById('ribbon-tabs');
     const cur = this.ribbonTab;
+    row.hidden = this.settings.ribbonTabs === false;
+    if (row.hidden) return row.replaceChildren();
     row.replaceChildren(
+      h('div.tabs-lead'),
       ...RIBBON_TABS.map(([id, label]) => h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
         onclick: () => { if (this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label)),
-      h('div.spacer'),
+      h('div.tabs-trail'),
       ...(hid.has('g:undo') ? [] : [this.undoBtn, this.redoBtn]),
     );
   }
@@ -710,13 +741,14 @@ class App {
           }
           const b = under.find((n) => n.id in BARS);
           if (!b) { mark.remove(); target = null; return; }
-          const arr = BARS[b.id] || 'tab:' + this.ribbonTab;
           let before = null;
           for (const k of b.querySelectorAll(':scope > [data-rk]')) {
             if (k === el) continue;
             const r = k.getBoundingClientRect();
             if (ev.clientY < r.top || (ev.clientY <= r.bottom && ev.clientX < r.left + r.width / 2)) { before = k; break; }
           }
+          // ohne Reiter liegen mehrere Listen in einer Leiste: Liste des Nachbarn nehmen
+          const arr = before?.dataset.rb || [...b.querySelectorAll(':scope > [data-rk]')].pop()?.dataset.rb || BARS[b.id] || 'tab:' + this.ribbonTab;
           target = { arr, i: before ? +before.dataset.ri : this.layoutList(arr).length };
           if (before) { if (mark.nextSibling !== before) b.insertBefore(mark, before); }
           else if (mark.parentNode !== b || mark.nextElementSibling?.matches('[data-rk]')) b.insertBefore(mark, b.querySelector(':scope > .ribbon-edit-bar'));
@@ -1181,7 +1213,7 @@ class App {
   saveToolOpts() { localStorage.setItem('inkora.tools', JSON.stringify(this.toolOpts)); }
   saveSettings() { storeSettings(this.settings); }
   onSettingsChanged() {
-    const rk = JSON.stringify([this.settings.hiddenTools, this.settings.tooltips, this.settings.hotkeys, this.settings.pageNav]);
+    const rk = JSON.stringify([this.settings.hiddenTools, this.settings.tooltips, this.settings.hotkeys, this.settings.pageNav, this.settings.ribbonTabs, this.settings.docTabs, this.settings.docTabsPos]);
     if (rk !== this.ribbonKey) { this.ribbonKey = rk; this.buildRibbon(); this.updateUndo(); }
     this.updateToolClasses();
     this.renderToolOpts();

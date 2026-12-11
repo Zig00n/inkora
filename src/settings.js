@@ -69,6 +69,10 @@ export const DEFAULTS = {
   favorites: [],
   // Werkzeugleiste & Oberfläche
   toolbarAlign: 'left', // left | center | right
+  ribbonTabs: true, // Werkzeuge in Reitern (Datei, Start …) statt einer langen Leiste
+  ribbonTabsAlign: 'left', // left | center | right: Reiterzeile
+  docTabs: 'always', // always | auto (Dateileiste nur bei mehreren offenen Dateien)
+  docTabsPos: 'top', // top | below (zwischen Werkzeugleiste und Dokument)
   autostart: false, // mit Windows starten
   autoUpdate: true, // automatisch nach Updates suchen
   exportBg: true, // Hintergrundbild beim Export mitnehmen
@@ -142,6 +146,9 @@ export async function applySettings(s0) {
   }
   const r = document.documentElement.style;
   r.setProperty('--ribbon-justify', { center: 'center', right: 'flex-end' }[s.toolbarAlign] || 'flex-start');
+  const ta = s.ribbonTabsAlign; // Abstand vor/hinter den Reitern
+  r.setProperty('--tabs-lead', ta === 'center' || ta === 'right' ? '1' : '0');
+  r.setProperty('--tabs-trail', ta === 'right' ? '0' : '1');
   document.body.classList.toggle('side-right', s.sidebarSide === 'right');
   document.body.classList.toggle('scroll-left', !!s.scrollbarLeft);
   uiPrefs.tips = s.tooltips || 'full';
@@ -274,7 +281,12 @@ export function openSettings(app, start = 'Design') {
       const item = ([k, label]) => h('label.tool-check', {}, h('input', { type: 'checkbox', checked: !hid.has(k), onchange: (e) => toggle(k, e.target.checked) }), label);
       return [
         h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Haken entfernen blendet Werkzeuge aus. Tastenkürzel funktionieren weiterhin. Anordnen: Rechtsklick auf eine Leiste → „Symbole anordnen“, dann Symbole ziehen – auf einen anderen Reiter, in die Optionsleiste oder in die untere Leiste (immer sichtbar).'),
-        select('toolbarAlign', 'Ausrichtung', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }),
+        check('ribbonTabs', 'Werkzeuge in Gruppen (Reitern)', 'Datei, Start, Zeichnen … – aus: alle Werkzeuge in einer Leiste'),
+        s.ribbonTabs === false ? null : select('ribbonTabsAlign', 'Gruppenleiste ausrichten', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }),
+        select('toolbarAlign', 'Werkzeuge ausrichten', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }),
+        h('h4.set-h', {}, 'Dateileiste'),
+        select('docTabs', 'Dateileiste anzeigen', { always: 'Immer', auto: 'Nur wenn mehrere Dateien offen sind' }, 'Mit einer Datei wird sie ausgeblendet und erscheint, sobald eine weitere geöffnet wird'),
+        select('docTabsPos', 'Position der Dateileiste', { top: 'Ganz oben', below: 'Zwischen Werkzeugleiste und Dokument' }),
         check('showLabels', 'Beschriftung unter den Werkzeugen'),
         range('iconSize', 'Icon-Größe', 14, 40, 1, 'px'),
         h('h4.set-h', {}, 'Werkzeuge'),
