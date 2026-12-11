@@ -1,8 +1,11 @@
 // Personalisierung: Designs, Farben, Hintergrundbild, Größen, Verhalten.
-import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText } from './util.js';
+import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText, keyCombo, iconBtn, toast } from './util.js';
+import { CURSOR_GROUPS, CURSOR_KINDS } from './cursor.js';
+import { FONTS } from './textedit.js';
 import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs } from './platform.js';
 import * as UP from './update.js';
 import { PAGE_SIZES } from './doc.js';
+import LICENSE from '../LICENSE.md?raw';
 
 export const THEMES = {
   hell: { name: 'Hell', accent: '#7c5cff', barBg: '#ffffff', barFg: '#1f2330', sideBg: '#f6f7fb', workBg: '#e9ebf1', panelBg: '#ffffff' },
@@ -46,6 +49,16 @@ export const DEFAULTS = {
   newPageH: 297,
   gesturePinch: true,
   gestureStrike: true,
+  strikeTurns: 6, // Kehrtwenden, ab denen Zickzack löscht
+  shapeHoldMs: 650,
+  shapeHoldTol: 4, // px
+  lockImageRatio: false,
+  hotkeys: {}, // {befehl: 'Strg+K'}; '' = kein Kürzel
+  cursors: {}, // {gruppe: art}, siehe cursor.js
+  customFonts: [],
+  pageNav: 'bottom', // bottom | bottom-left | bottom-right | top | off
+  presentTools: ['prev', 'page', 'next', 'laser', 'pen', 'highlighter', 'eraser', 'colors'],
+  presentBarPos: 'bottom', // bottom | top | left | right
   backup: false,
   recovery: true,
   recoveryMinutes: 3,
@@ -184,9 +197,11 @@ export function openSettings(app, start = 'Design') {
   const row = (label, hint, ctrl) => h('div.set-row', {}, h('label', {}, label, hint ? h('small', {}, hint) : null), ctrl);
   const color = (key, label, hint) => row(label, hint, h('input', { type: 'color', value: s[key], oninput: (e) => { s[key] = e.target.value; s.theme = 'eigen'; save(); } }));
   const range = (key, label, min, max, step = 1, unit = '', hint) => {
-    const val = h('span.val', {}, s[key] + unit);
-    return row(label, hint, h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-      h('input', { type: 'range', min, max, step, value: s[key], oninput: (e) => { s[key] = +e.target.value; val.textContent = s[key] + unit; save(); } }), val));
+    // Regler + Zahlenfeld zum Eintippen
+    const sl = h('input', { type: 'range', min, max, step, value: s[key], oninput: () => { s[key] = +sl.value; num.value = s[key]; save(); } });
+    const num = h('input.mini', { type: 'number', min, max, step: 'any', value: s[key], onkeydown: (e) => { if (e.key !== 'Escape') e.stopPropagation(); },
+      onchange: () => { if (num.value !== '') s[key] = Math.max(min, Math.min(max, +num.value)); num.value = sl.value = s[key]; save(); } });
+    return row(label, hint, h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, sl, num, h('span.unit', {}, unit)));
   };
   const check = (key, label, hint) => row(label, hint, h('input', { type: 'checkbox', checked: !!s[key], onchange: (e) => { s[key] = e.target.checked; save(); } }));
   const select = (key, label, opts, hint) => row(label, hint, h('select.mini', { onchange: (e) => { s[key] = isNaN(+e.target.value) ? e.target.value : +e.target.value; save(); } },
@@ -244,6 +259,7 @@ export function openSettings(app, start = 'Design') {
         h('option', { value: 'tabs', selected: s.openMode !== 'windows' }, 'Als neuer Tab im offenen Fenster'),
         h('option', { value: 'windows', selected: s.openMode === 'windows' }, 'In einem neuen Programmfenster'))),
       select('toolbarAlign', 'Werkzeugleiste ausrichten', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }, 'auch per Rechtsklick auf die Werkzeugleiste'),
+      select('pageNav', 'Seitenwechsel ‹ 3 / 12 ›', { bottom: 'Unten, Mitte', 'bottom-left': 'Unten links', 'bottom-right': 'Unten rechts', top: 'Oben in der Werkzeugleiste', off: 'Ausblenden' }, 'Oben lässt er sich mit „Symbole anordnen“ beliebig verschieben. Die Pfeiltasten links/rechts blättern immer.'),
       select('tooltips', 'QuickInfo-Format', { full: 'Mit Beschreibung und Tastenkürzel', short: 'Nur Name', off: 'Keine QuickInfos' }),
       check('followSystem', isMac ? 'Hell/Dunkel wie macOS' : 'Hell/Dunkel wie Windows', 'Design folgt automatisch dem Farbmodus des Systems'),
       select('sidebarSide', 'Seitenleiste', { left: 'Links', right: 'Rechts' }),
@@ -292,15 +308,40 @@ export function openSettings(app, start = 'Design') {
       check('pressure', 'Druckempfindlichkeit', 'Strichbreite folgt dem Stiftdruck (Surface, Wacom …)'),
       check('penOnly', 'Nur mit Stift zeichnen', 'Finger scrollt und zoomt – ideal gegen versehentliche Striche mit der Hand'),
       check('gesturePinch', 'Zwei-Finger-Zoom', 'Mit zwei Fingern auf dem Touchscreen zoomen'),
-      check('gestureStrike', 'Durchstreich-Geste', 'Mit dem Stift im Zickzack über Anmerkungen fahren löscht sie'),
+      check('gestureStrike', 'Durchstreich-Geste', 'Mit dem Stift im Zickzack über Anmerkungen fahren löscht sie (Bilder nie)'),
+      range('strikeTurns', 'Durchstreichen ab', 3, 15, 1, ' Zacken', 'Höher = unempfindlicher, falls Schrift versehentlich gelöscht wird'),
       range('inkSmoothing', 'Freihand glätten', 0, 80, 5, ' %', '0 = aus · höher = ruhigere, rundere Striche (leicht verzögert)'),
-      select('inkToShape', 'Freihand in Formen umwandeln', { hold: 'Beim Zeichnen kurz halten', always: 'Immer automatisch', off: 'Aus' }, 'Linie, Rechteck, Ellipse und Dreieck werden erkannt'),
+      select('inkToShape', 'Freihand in Formen umwandeln', { hold: 'Beim Zeichnen kurz halten', always: 'Immer automatisch', off: 'Aus' }, 'Linie, Rechteck, Ellipse und Dreieck werden erkannt. Solange du danach gedrückt hältst, kannst du die Form größer oder kleiner ziehen.'),
+      range('shapeHoldMs', 'Form erkennen nach', 200, 2000, 50, ' ms', 'So lange musst du den Stift still halten'),
+      range('shapeHoldTol', 'Toleranz beim Stillhalten', 1, 25, 1, ' px', 'Höher = leichtes Zittern stört nicht'),
       check('mouseSelects', 'Maus wählt aus, Stift zeichnet', 'Automatisch umschalten: Mit der Maus wird ausgewählt, auch wenn der Stift aktiv ist'),
       h('h4.set-h', {}, 'Stift-Tasten (z. B. Surface Slim Pen 2)'),
       select('penEraserEnd', 'Stift umgedreht (Radierende)', { eraser: 'Radierer (wie eingestellt)', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', lasso: 'Lasso-Auswahl', select: 'Auswählen', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', none: 'Nichts' }),
       select('penBarrel', 'Seitentaste gedrückt halten', { context: 'Rechtsklick / Kontextmenü (Standard)', lasso: 'Lasso-Auswahl', select: 'Auswählen', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', undo: 'Rückgängig', redo: 'Wiederholen' }, 'Seitentaste halten und den Stift aufsetzen'),
       h('p', { style: { color: 'var(--muted)', margin: '6px 0 0', fontSize: '12px' } }, 'Die obere Taste (Klick/Doppelklick) des Slim Pen 2 steuert Windows selbst: Einstellungen → Bluetooth und Geräte → Stift und Windows Ink → Stifttastenverknüpfungen.'),
     ],
+    'Cursor': () => [
+      h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Aussehen des Mauszeigers je Werkzeug. „Standard“ zeigt beim Radierer einen Kreis in seiner Größe.'),
+      ...Object.entries(CURSOR_GROUPS).map(([k, g]) => row(g.label, null, h('select.mini', { onchange: (e) => { s.cursors = { ...s.cursors, [k]: e.target.value }; save(); } },
+        Object.entries(CURSOR_KINDS).map(([v, t]) => h('option', { value: v, selected: (s.cursors?.[k] || 'auto') === v }, v === 'auto' && k === 'eraser' ? 'Standard (Kreis)' : t))))),
+    ],
+    'Präsentation': () => {
+      const names = { prev: 'Vorherige Seite', next: 'Nächste Seite', page: 'Seitenzahl', undo: 'Rückgängig', redo: 'Wiederholen', ruler: 'Lineal', colors: 'Farben', ...Object.fromEntries([...app.catalog.TOOLS, ...app.catalog.TOOLS2].map(([k, , t]) => [k, t.split(/ [(–]/)[0]])) };
+      const L = s.presentTools;
+      const done = () => { save(); show('Präsentation'); };
+      const swap = (i, j) => { [L[i], L[j]] = [L[j], L[i]]; done(); };
+      return [
+        h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Werkzeuge in der Leiste der Präsentation (F5), von links nach rechts.'),
+        ...L.map((k, i) => row(names[k] || k, null, h('div', { style: { display: 'flex' } },
+          Object.assign(iconBtn('ArrowUp', 'Nach vorn', () => swap(i, i - 1), { small: true }), { disabled: !i }),
+          Object.assign(iconBtn('ArrowDown', 'Nach hinten', () => swap(i, i + 1), { small: true }), { disabled: i === L.length - 1 }),
+          iconBtn('X', 'Entfernen', () => { L.splice(i, 1); done(); }, { small: true })))),
+        row('Hinzufügen', null, h('select.mini', { onchange: (e) => { if (e.target.value) { L.push(e.target.value); done(); } } },
+          h('option', { value: '' }, 'Werkzeug wählen …'), Object.entries(names).filter(([k]) => !L.includes(k)).map(([v, t]) => h('option', { value: v }, t)))),
+        select('presentBarPos', 'Position der Leiste', { bottom: 'Unten', top: 'Oben', left: 'Links', right: 'Rechts' }),
+        h('button.btn', { style: { marginTop: '10px' }, onclick: () => { s.presentTools = [...DEFAULTS.presentTools]; done(); } }, 'Zurücksetzen'),
+      ];
+    },
     'Updates': () => {
       const status = h('div.set-row', {}, h('label', {}, 'Status', h('small', {}, 'Noch nicht geprüft')));
       const setStatus = (t, hint) => { status.firstChild.replaceChildren(t, h('small', {}, hint || '')); };
@@ -357,14 +398,14 @@ export function openSettings(app, start = 'Design') {
     ],
     'Hilfslinien': () => [
       h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Raster über den Seiten zum genauen Ausrichten (nur Anzeige, wird nicht gespeichert). Ein-/ausschalten: Strg+H'),
-      range('guideSpacing', 'Abstand', 2, 50, 1, ' mm'),
+      range('guideSpacing', 'Abstand', 1, 100, 0.5, ' mm'),
       color('guideColor', 'Farbe'),
     ],
     'Text': () => [
       check('spellcheck', 'Rechtschreibprüfung', 'Deutsch + Englisch (Wörterbücher des Systems), Vorschläge per Rechtsklick'),
       select('spellLang', 'Hauptsprache', { de: 'Deutsch', en: 'Englisch' }),
-      select('textFont', 'Standard-Schrift', Object.fromEntries(['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free'].map((f) => [f, f]))),
-      range('textSize', 'Standard-Schriftgröße', 8, 40, 1, 'px'),
+      select('textFont', 'Standard-Schrift', Object.fromEntries([...new Set([...FONTS, ...(s.customFonts || []), s.textFont])].sort((a, b) => a.localeCompare(b)).map((f) => [f, f]))),
+      range('textSize', 'Standard-Schriftgröße', 6, 120, 1, 'px'),
       check('textAutoGrow', 'Textfelder automatisch erweitern', 'Das Feld wächst beim Schreiben mit und bricht erst am Seitenrand um'),
       range('textWidth', 'Breite neuer Textfelder (ohne Auto-Erweitern)', 120, 600, 10, 'pt'),
       row('Standard-Schriftfarbe', null, h('input', { type: 'color', value: s.textColor || '#000000', oninput: (e) => { s.textColor = e.target.value; save(); } })),
@@ -379,13 +420,24 @@ export function openSettings(app, start = 'Design') {
       check('autoLists', 'Listen automatisch erstellen', '„-“ oder „*“ + Leertaste → Aufzählung, „1.“ + Leertaste → Nummerierung'),
       check('autoMath', 'Mathematische Ausdrücke automatisch berechnen', '„12*3=“ + Leertaste → „12*3=36“ · auch ^, %, Klammern, sqrt(), sin()'),
     ],
-    'Tastenkürzel': () => [shortcutTable()],
+    'Tastenkürzel': () => [
+      h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Auf ein Kürzel klicken und die neue Taste(n) drücken. Entf = kein Kürzel, Esc = abbrechen.'),
+      h('div', { style: { padding: '4px 0 8px' } }, h('button.btn', { onclick: () => { s.hotkeys = {}; save(); show('Tastenkürzel'); } }, 'Alle zurücksetzen')),
+      ...app.hotkeyActions().map((a) => hotkeyRow(app, a, row, () => { save(); show('Tastenkürzel'); })),
+      h('h4.set-h', {}, 'Feste Tasten'), shortcutTable(),
+    ],
+    'Lizenz': () => [
+      h('h4.set-h', { style: { marginTop: 0 } }, 'Nutzungsbedingungen'),
+      ...LICENSE.split(/\n\s*\n/).map((t) => h('p', { style: { margin: '0 0 10px', whiteSpace: 'pre-line', userSelect: 'text' } }, t.replace(/^#+ /, '').replace(/\*\*/g, ''))),
+    ],
   };
 
   function show(name) {
+    const top = nav.querySelector('.active')?.textContent === name ? pane.scrollTop : 0; // gleiche Seite neu aufgebaut: Stelle behalten
     nav.querySelectorAll('.list-item').forEach((n) => n.classList.toggle('active', n.textContent === name));
     pane.innerHTML = '';
     pane.append(...sections[name]().filter(Boolean));
+    pane.scrollTop = top;
   }
   for (const name of Object.keys(sections)) nav.append(h('div.list-item', { onclick: () => show(name) }, name));
   content.append(h('div.settings', {}, nav, pane));
@@ -393,15 +445,48 @@ export function openSettings(app, start = 'Design') {
   return modal('Design & Einstellungen', content, [{ label: 'Fertig', value: true, primary: true }]);
 }
 
+/** Zeile zum Umbelegen eines Kürzels */
+function hotkeyRow(app, a, row, done) {
+  const s = app.settings;
+  const [id, label, def] = a;
+  const text = () => keyLabel(app.keysOf(a).join(' / ')) || '–';
+  const set = (combo) => { s.hotkeys = { ...s.hotkeys, [id]: combo }; };
+  const btn = h('button.btn.hotkey', { onclick: () => {
+    btn.textContent = 'Taste drücken …';
+    btn.classList.add('primary');
+    const stop = () => { removeEventListener('keydown', onKey, true); removeEventListener('pointerdown', stop, true); btn.textContent = text(); btn.classList.remove('primary'); };
+    const onKey = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const combo = keyCombo(e);
+      if (!combo) return; // nur Umschalt/Strg gedrückt
+      stop();
+      if (combo === 'Escape') return;
+      if (combo === 'Delete' || combo === 'Backspace') { set(''); return done(); }
+      if (FIXED_KEYS.has(combo)) return toast('„' + keyLabel(combo) + '“ ist fest vergeben.', true);
+      const other = app.hotkeyActions().find((b) => b[0] !== id && app.keysOf(b).includes(combo));
+      if (other) {
+        const rest = app.keysOf(other).filter((k) => k !== combo);
+        s.hotkeys = { ...s.hotkeys, [other[0]]: rest[0] || '' };
+        toast('„' + keyLabel(combo) + '“ war bisher „' + other[1] + '“ und wurde dort entfernt.', false, 4000);
+      }
+      set(combo);
+      done();
+    };
+    addEventListener('keydown', onKey, true);
+    setTimeout(() => addEventListener('pointerdown', stop, true));
+  } }, text());
+  const own = s.hotkeys?.[id] !== undefined;
+  return row(label, own ? 'Standard: ' + (keyLabel(def.join(' / ')) || 'keins') : null, h('div', { style: { display: 'flex', gap: '4px' } }, btn,
+    own ? iconBtn('RotateCcw', 'Standard', () => { const k = { ...s.hotkeys }; delete k[id]; s.hotkeys = k; done(); }, { small: true }) : null));
+}
+const FIXED_KEYS = new Set(['Enter', 'Tab', 'Strg+Tab', 'Strg+C', 'Strg+X', 'Strg+V', 'Leertaste']);
+const keyLabel = (t) => keyText(t.replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/ArrowUp/g, '↑').replace(/ArrowDown/g, '↓').replace(/PageUp/g, 'Bild↑').replace(/PageDown/g, 'Bild↓').replace(/Delete/g, 'Entf'));
+
 function shortcutTable() {
   const rows = [
-    ['V / Esc', 'Auswählen'], ['P', 'Stift'], ['H', 'Textmarker'], ['E', 'Radierer'], ['T', 'Text'], ['L', 'Linie'], ['A', 'Pfeil'],
-    ['R', 'Rechteck'], ['O', 'Ellipse'], ['N', 'Notiz'], ['S', 'Stempel'], ['K', 'Laserpointer'], ['M', 'Text markieren'], ['X', 'Text kopieren'], ['G', 'Polygon (Doppelklick/Enter = fertig)'], ['D', 'Bemaßung'], ['Q', 'Lasso-Auswahl'], ['C', 'Schnappschuss'], ['Z', 'Lupe (Alt = verkleinern)'], ['Leertaste halten', 'Verschieben (Hand)'],
-    ['Strg+O / Strg+N', 'Öffnen / Neues Notizbuch'], ['Strg+S / Strg+Umschalt+S', 'Speichern / Speichern unter'], ['Strg+P', 'Drucken'],
-    ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+C / X / V / D', 'Kopieren / Ausschneiden / Einfügen / Duplizieren'],
-    ['Entf', 'Auswahl löschen'], ['Strg+A', 'Alles auf der Seite auswählen'], ['Pfeiltasten', 'Auswahl bewegen (Umschalt = schneller)'],
-    ['Strg + Mausrad / Strg + + −', 'Zoomen'], ['Strg+0 / Strg+1', 'Ganze Seite / Seitenbreite'], ['Bild↑ / Bild↓', 'Seite zurück / vor'],
-    ['Strg+F', 'Suchen'], ['Strg+W / Strg+Tab', 'Tab schließen / wechseln'], ['F5', 'Präsentation'], ['F11', 'Vollbild'], ['Strg+B', 'Seitenleiste ein/aus'], ['Strg+H', 'Hilfslinien'], ['Strg+Umschalt+H', 'Anmerkungen verstecken'], ['Strg+2 / 3 / 4', 'Eine Seite / Zwei Seiten / Titelseite separat'], ['Strg+Umschalt+B', 'Lesezeichen für die Seite'],
+    ['Esc', 'Auswählen / abbrechen'], ['Leertaste halten', 'Verschieben (Hand)'], ['Doppelklick / Enter', 'Polygon beenden'],
+    ['Strg+C / X / V', 'Kopieren / Ausschneiden / Einfügen'], ['Entf', 'Auswahl löschen'], ['Pfeiltasten', 'Auswahl bewegen (Umschalt = schneller)'],
+    ['Strg + Mausrad', 'Zoomen'], ['Strg+Tab', 'Tab wechseln'],
     ['— im Textfeld —', ''], ['Tab / Umschalt+Tab', 'Tabulator · nächste Tabellenzelle · Listen-Einzug'], ['Strg+1', 'To-do-Kästchen'],
     ['Strg+Alt+T', 'Tabelle einfügen'], ['Alt+Umschalt+D / T', 'Datum / Uhrzeit'], ['Strg+Umschalt+> / <', 'Schrift größer / kleiner'],
     ['Einfach lostippen', 'Nach Klick auf eine leere Stelle entsteht ein Textfeld (wie OneNote)'],

@@ -50,3 +50,7 @@ Vektorpfade und bleiben in jedem Zoom scharf; ebenso Linien, Rechtecke und Ellip
 „Als flache PDF exportieren“ lässt die bearbeitbaren Daten weg (zum Weitergeben).
 Lesezeichen stehen in derselben JSON-Datei (nur Inkora zeigt sie), eigene Anhänge werden als
 normale PDF-Anhänge gespeichert. Ein Dokument kann Seiten aus mehreren PDFs enthalten (`page.src`).
+
+## Lizenz
+
+Inkora darf kostenlos benutzt, aber nicht verändert oder als eigenes Produkt angeboten werden. Es gelten die [Nutzungsbedingungen](LICENSE.md).

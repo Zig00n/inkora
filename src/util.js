@@ -110,6 +110,27 @@ export function menu(x, y, items) {
   return m;
 }
 
+/** Zahlenfeld mit Auswahlliste: eigene Größe tippen oder vorgegebene wählen. liefert {el, input} */
+export function numCombo(value, list, onset, title, { min = 1, max = 500 } = {}) {
+  const set = (v) => { if (v >= min && v <= max) onset(v); };
+  const input = h('input.mini', { type: 'number', min, max, step: 'any', value: value ?? '', title, onchange: () => set(+input.value), onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); } });
+  const btn = h('button.combo-btn', { type: 'button', title, onmousedown: (e) => e.preventDefault(), onclick: () => {
+    const r = input.getBoundingClientRect();
+    menu(r.left, r.bottom + 4, list.map((v) => ({ label: String(v), onclick: () => { input.value = v; set(v); } })));
+  } }, '▾');
+  return { el: h('span.combo', {}, input, btn), input };
+}
+
+/** Tastendruck als Text, z. B. „Strg+Umschalt+S“ ('' bei reiner Umschalttaste) */
+export function keyCombo(e) {
+  let k = e.key;
+  if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'Dead'].includes(k)) return '';
+  if (k === ' ') k = 'Leertaste';
+  const letter = k.length === 1 && k.toLowerCase() !== k.toUpperCase();
+  if (letter) k = k.toUpperCase();
+  return (e.ctrlKey || e.metaKey ? 'Strg+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && (letter || k.length > 1) ? 'Umschalt+' : '') + k;
+}
+
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const debounce = (fn, ms) => {
   let t;

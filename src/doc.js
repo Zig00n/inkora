@@ -241,7 +241,7 @@ export class Doc {
   }
 
   destroy() {
-    for (const s of this.sources.values()) s.pdf?.destroy();
+    for (const s of this.sources.values()) (s.pdf?.loadingTask || s.pdf)?.destroy?.(); // PDF.js 6: nur noch über loadingTask
   }
 }
 

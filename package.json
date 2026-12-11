@@ -1,6 +1,7 @@
 {
   "name": "inkora",
   "version": "1.0.0",
+  "license": "SEE LICENSE IN LICENSE.md",
   "description": "",
   "scripts": {
     "dev": "vite",
@@ -19,7 +20,8 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "lucide": "^1.89.0",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "temml": "^0.14.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

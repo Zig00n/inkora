@@ -2,26 +2,18 @@
 import { uid, menu, toast } from './util.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
-import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, simplify, boxIntersects, measureStamp, inkSvg } from './draw.js';
+import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
 import { inkToShape } from './onenote.js';
+import { fillAt } from './fill.js';
 
 /** Platzhalter in Stempeln: {datum}, {zeit} */
 export const stampText = (t) => t.replace(/\{datum\}/gi, new Date().toLocaleDateString('de-DE')).replace(/\{zeit\}/gi, new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
 import { handlePositions } from './viewer.js';
 
-export const DRAW_TOOLS = new Set(['pen', 'highlighter', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'note', 'polygon', 'measure', 'lasso', 'snapshot', 'zoom']);
+export const DRAW_TOOLS = new Set(['pen', 'highlighter', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'note', 'polygon', 'measure', 'lasso', 'snapshot', 'zoom', 'fill']);
 /** Werkzeuge, mit denen sich eine bestehende (Lasso-)Auswahl direkt greifen lässt */
 const GRAB_TOOLS = new Set(['lasso', 'pen', 'highlighter', 'line', 'arrow', 'measure', 'rect', 'ellipse', 'polygon']);
 export const TEXT_TOOLS = new Set(['text', 'textmark', 'textselect']);
-
-function pointInPoly(x, y, pts) {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i], [xj, yj] = pts[j];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
 
 export class Input {
   constructor(app) {
@@ -33,10 +25,11 @@ export class Input {
   attach(viewer) {
     const el = viewer.el;
     // Stift in der Nähe: Browser darf nicht scrollen (bräche Striche und Verschieben ab). Finger scrollen weiter.
+    el.addEventListener('pointerdown', () => this.app.focusViewer(viewer), true); // geteilte Ansicht: angetippte Hälfte ist aktiv
     const penNear = (e) => el.classList.toggle('pen-near', e.pointerType === 'pen');
     el.addEventListener('pointerover', penNear);
     el.addEventListener('pointerdown', penNear, true);
-    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen') el.classList.remove('pen-near'); });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen') el.classList.remove('pen-near'); this.ring?.remove(); });
     el.addEventListener('pointerdown', (e) => this.down(viewer, e));
     el.addEventListener('pointermove', (e) => this.move(viewer, e));
     el.addEventListener('pointerup', (e) => this.up(viewer, e));
@@ -53,8 +46,14 @@ export class Input {
       if (!this.pinch) {
         if (this.drag && this.drag.kind !== 'pan') this.up(viewer, { pointerId: this.drag.pointerId }, true);
         this.drag = null;
-        this.pinch = { d, z: viewer.zoom };
-      } else viewer.setZoom(this.pinch.z * (d / this.pinch.d), c);
+        this.pinch = { d, z: viewer.zoom, c };
+      } else {
+        // erst mit den Fingern verschieben, dann um ihren Mittelpunkt zoomen
+        viewer.el.scrollLeft -= c.x - this.pinch.c.x;
+        viewer.el.scrollTop -= c.y - this.pinch.c.y;
+        this.pinch.c = c;
+        viewer.setZoom(this.pinch.z * (d / this.pinch.d), c);
+      }
     }, { passive: false });
     el.addEventListener('touchend', (e) => { if (e.touches.length < 2) this.pinch = null; });
   }
@@ -130,14 +129,16 @@ export class Input {
       case 'highlighter': {
         const hl = tool === 'highlighter';
         const o = this.opts(tool);
+        const edge = app.ruler?.edgeNear(e.clientX, e.clientY); // am Lineal: gerade Linie entlang der Kante
+        const [ax, ay] = edge ? viewer.toPage(v, ...edge(e.clientX, e.clientY)) : [x, y];
         const a = {
-          id: uid(), type: 'ink', color: o.color, width: o.width, hl, points: [[x, y, e.pressure || 0.5]],
+          id: uid(), type: 'ink', color: o.color, width: o.width, hl, points: [[ax, ay, e.pressure || 0.5]],
           pressure: !hl && app.settings.pressure && e.pointerType === 'pen',
         };
         if (o.opacity && o.opacity < 1) a.opacity = o.opacity;
-        this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap && page.kind === 'pdf' ? viewer.doc.textItems(page) : null };
-        this.inkSegment(this.drag, x, y, e.pressure || 0.5, true);
-        this.armShapeHold(this.drag);
+        this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap && page.kind === 'pdf' ? viewer.doc.textItems(page) : null, edge, at: [x, y] };
+        this.inkSegment(this.drag, ax, ay, e.pressure || 0.5, true);
+        this.armShapeHold(this.drag, e.clientX, e.clientY);
         break;
       }
       case 'eraser':
@@ -185,6 +186,12 @@ export class Input {
         break;
       }
       case 'laser':
+        this.drag = { kind: 'laser', viewer, v, pointerId: e.pointerId };
+        app.laser.held = true;
+        app.laser.point(e.clientX, e.clientY);
+        break;
+      case 'fill':
+        fillAt(app, viewer, v.id, x, y);
         break;
       case 'polygon':
         this.polyClick(viewer, v, page, x, y);
@@ -267,7 +274,9 @@ export class Input {
 
   move(viewer, e) {
     const app = this.app;
-    if (this.tool === 'laser' || app.presentLaser) app.laser.point(e.clientX, e.clientY);
+    if (this.tool === 'laser') for (const ce of e.getCoalescedEvents?.() || []) app.laser.point(ce.clientX, ce.clientY);
+    if (this.tool === 'laser') app.laser.point(e.clientX, e.clientY);
+    this.showRing(viewer, e);
     const pl = this.poly;
     if (pl && pl.viewer === viewer && !this.drag) {
       const [px, py] = viewer.toPage(pl.v, e.clientX, e.clientY);
@@ -288,7 +297,15 @@ export class Input {
     switch (d.kind) {
       case 'ink': {
         const evs = e.getCoalescedEvents?.() || [e];
-        if (e.shiftKey) {
+        d.at = [x, y];
+        if (d.edge) {
+          const [rx, ry] = viewer.toPage(d.v, ...d.edge(e.clientX, e.clientY));
+          d.a.points = [d.a.points[0], [rx, ry, d.a.points[0][2]]];
+          viewer.drawAnnots(d.v, d.a);
+          d.straight = true;
+        } else if (d.shape) {
+          this.stretchShape(d, x, y);
+        } else if (e.shiftKey) {
           // gerade Linie
           const p0 = d.a.points[0];
           d.a.points = [p0, [x, y, e.pressure || 0.5]];
@@ -297,13 +314,12 @@ export class Input {
         } else if (d.straight) {
           d.a.points.push([x, y, e.pressure || 0.5]);
           viewer.drawAnnots(d.v, d.a);
-        } else if (!d.shape) {
-          const n0 = d.a.points.length;
+        } else {
           for (const ce of evs) {
             const [cx, cy] = viewer.toPage(d.v, ce.clientX, ce.clientY);
             this.inkSegment(d, cx, cy, ce.pressure || 0.5);
           }
-          if (d.a.points.length !== n0) this.armShapeHold(d);
+          this.armShapeHold(d, e.clientX, e.clientY);
         }
         break;
       }
@@ -363,7 +379,8 @@ export class Input {
         if ([0, 1, 2].includes(hi)) y0 = Math.min(y, y1 - 4);
         if ([5, 6, 7].includes(hi)) y1 = Math.max(y, y0 + 4);
         const sel = JSON.parse(d.orig);
-        const keepRatio = e.shiftKey || (sel.length === 1 && sel[0].type === 'image' && !e.altKey);
+        const lock = sel.length === 1 && sel[0].type === 'image' && app.settings.lockImageRatio;
+        const keepRatio = lock !== e.shiftKey; // Umschalt kehrt die Einstellung um
         if (keepRatio && [0, 2, 5, 7].includes(hi) && d.u.w && d.u.h) {
           const r = d.u.w / d.u.h;
           const nw = x1 - x0, nh = y1 - y0;
@@ -427,8 +444,11 @@ export class Input {
     try { viewer.el.releasePointerCapture(e.pointerId); } catch {}
     const doc = viewer.doc;
     switch (d.kind) {
+      case 'laser':
+        this.app.laser.held = false;
+        break;
       case 'ink': {
-        if (cancel) { viewer.drawAnnots(d.v); break; }
+        if (cancel) { clearTimeout(d.holdT); viewer.drawAnnots(d.v); break; }
         this.finishInk(d);
         break;
       }
@@ -514,6 +534,7 @@ export class Input {
     const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
     const page = viewer.doc.pageById(v.id);
     const hit = [...page.annots].reverse().find((a) => ['text', 'note', 'stamp', 'label'].includes(a.type) && hitTest(a, x, y, 3));
+    if (hit?.tex) return void import('./math.js').then((M) => M.formulaDialog(this.app, viewer, v.id, hit));
     if (!hit) {
       // Doppelklick auf leere Stelle = neues Textfeld (wie OneNote)
       this.app.text.create(viewer, v.id, x, y);
@@ -526,16 +547,49 @@ export class Input {
   }
 
   /** Freihand → Form: Stift nach dem Zeichnen kurz still halten (wie OneNote) */
-  armShapeHold(d) {
+  armShapeHold(d, cx, cy) {
+    const S = this.app.settings;
+    if (d.a.hl || d.edge || (S.inkToShape ?? 'hold') !== 'hold') return;
+    // Zittern innerhalb der Toleranz gilt als „still halten“
+    if (d.holdAt && Math.hypot(cx - d.holdAt[0], cy - d.holdAt[1]) <= (S.shapeHoldTol ?? 4)) return;
+    d.holdAt = [cx, cy];
     clearTimeout(d.holdT);
-    if (d.a.hl || (this.app.settings.inkToShape ?? 'hold') !== 'hold') return;
     d.holdT = setTimeout(() => {
       if (this.drag !== d || d.straight) return;
       const sh = inkToShape(d.a);
       if (!sh) return;
-      d.shape = sh;
+      d.shape = d.shape0 = sh;
+      d.shapeAt = d.at;
       d.viewer.drawAnnots(d.v, sh);
-    }, 650);
+    }, S.shapeHoldMs ?? 650);
+  }
+
+  /** Erkannte Form bei weiter gedrücktem Stift in Länge/Größe ziehen: die Seite, an der der Stift ist, folgt ihm */
+  stretchShape(d, x, y) {
+    const a = structuredClone(d.shape0);
+    const dx = x - d.shapeAt[0], dy = y - d.shapeAt[1];
+    if (a.type === 'line') { a.x2 += dx; a.y2 += dy; }
+    else {
+      const b = bbox(a), to = { ...b };
+      if (d.shapeAt[0] >= b.x + b.w / 2) to.w = Math.max(4, b.w + dx);
+      else { to.w = Math.max(4, b.w - dx); to.x = b.x + b.w - to.w; }
+      if (d.shapeAt[1] >= b.y + b.h / 2) to.h = Math.max(4, b.h + dy);
+      else { to.h = Math.max(4, b.h - dy); to.y = b.y + b.h - to.h; }
+      transformAnnot(a, b, to);
+      a.width = d.shape0.width;
+    }
+    d.shape = a;
+    d.viewer.drawAnnots(d.v, a);
+  }
+
+  /** Kreis in Radierer-Größe am Zeiger (auch bei umgedrehtem Stift) */
+  showRing(viewer, e) {
+    const erasing = this.drag?.kind === 'erase' || (this.tool === 'eraser' && e.pointerType !== 'touch');
+    if (!erasing || (this.app.settings.cursors?.eraser || 'auto') !== 'auto') { this.ring?.remove(); return; }
+    const ring = (this.ring ||= Object.assign(document.createElement('div'), { className: 'eraser-ring' }));
+    if (!ring.isConnected) this.app.workspace.append(ring);
+    const r = this.app.workspace.getBoundingClientRect(), s = (this.opts('eraser').width || 8) * viewer.scale;
+    Object.assign(ring.style, { width: s + 'px', height: s + 'px', transform: `translate(${e.clientX - r.left - s / 2}px, ${e.clientY - r.top - s / 2}px)` });
   }
 
   async finishInk(d) {
@@ -551,14 +605,18 @@ export class Input {
       return;
     }
     // Durchstreich-Geste: Zickzack über Anmerkungen löscht diese
-    if (!a.hl && this.app.settings.gestureStrike !== false && isScribble(a.points)) {
-      const hits = page.annots.filter((q) => a.points.some(([x, y]) => hitTest(q, x, y, 1)));
+    if (!a.hl && this.app.settings.gestureStrike !== false && !d.straight && isScribble(a.points, this.app.settings.strikeTurns)) {
+      const hits = page.annots.filter((q) => q.type !== 'image' && a.points.filter(([x, y]) => hitTest(q, x, y, 1)).length > 1);
       if (hits.length) {
+        // zwei Schritte: 1× Rückgängig holt das Gelöschte zurück und lässt die Linie stehen, 2× entfernt auch sie
+        a.points = simplify(a.points, 0.12).map(([x, y, p]) => [+x.toFixed(2), +y.toFixed(2), +p.toFixed(2)]);
         doc.checkpoint();
-        const del = new Set(hits.map((q) => q.id));
+        page.annots.push(a);
+        doc.checkpoint();
+        const del = new Set([a, ...hits].map((q) => q.id));
         page.annots = page.annots.filter((q) => !del.has(q.id));
         viewer.redrawPage(d.v.id);
-        toast(`${hits.length} Anmerkung(en) durchgestrichen – Strg+Z macht es rückgängig`);
+        toast(`${hits.length} Anmerkung(en) durchgestrichen – Strg+Z holt sie zurück, deine Linie bleibt dann stehen`, false, 4000);
         return;
       }
     }
@@ -700,7 +758,7 @@ export class Input {
     let changed = false;
     const next = [];
     for (const a of page.annots) {
-      if (a.type === 'text' || a.type === 'note') { next.push(a); continue; }
+      if (a.type === 'text' || a.type === 'note' || a.type === 'image') { next.push(a); continue; }
       if ((d.mode || o.mode) === 'point' && a.type === 'ink') {
         const parts = eraseInkPart(a, x, y, r);
         if (parts) {
@@ -745,6 +803,7 @@ export class Input {
         { label: 'Kopieren', icon: 'Copy', kbd: 'Strg+C', onclick: () => app.cmd('copy') },
         { label: 'Duplizieren', icon: 'CopyPlus', kbd: 'Strg+D', onclick: () => app.cmd('duplicate') },
         { label: 'Löschen', icon: 'Trash2', kbd: 'Entf', onclick: () => app.cmd('delete') },
+        ...(hit.tex ? [{ label: 'Formel ändern…', icon: 'Sigma', onclick: () => import('./math.js').then((M) => M.formulaDialog(app, viewer, v.id, hit)) }] : []),
         '-',
         { label: 'In den Vordergrund', icon: 'BringToFront', onclick: () => app.cmd('front') },
         { label: 'In den Hintergrund', icon: 'SendToBack', onclick: () => app.cmd('back') },

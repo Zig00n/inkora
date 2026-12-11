@@ -73,17 +73,42 @@ export function snapStroke(items, pts, mode = 'underline') {
   return { pts: [[tx0, y, 0.5], [tx1, y, 0.5]], h: ref.h };
 }
 
-/** Durchstreich-Geste: Zickzack mit ≥ 4 Richtungswechseln */
-export function isScribble(pts) {
+/** Kehrtwenden entlang einer Achse; ein Zug zählt erst ab 35 % der Gesamtlänge → [Indizes der Umkehrpunkte] */
+function reversals(proj) {
+  const ext = Math.max(...proj) - Math.min(...proj), min = ext * 0.35;
+  const out = [];
+  let dir = 0, ei = 0;
+  proj.forEach((p, i) => {
+    const d = p - proj[ei];
+    if (!dir) { if (Math.abs(d) > min) { dir = Math.sign(d); ei = i; } }
+    else if (d * dir > 0) ei = i;
+    else if (Math.abs(d) > min) { out.push(ei); dir = -dir; ei = i; }
+  });
+  return { ext, idx: out };
+}
+
+/**
+ * Durchstreich-Geste: Zickzack mit mindestens `need` Kehrtwenden.
+ * Hin und her auf der Stelle zählt sofort; fortlaufendes Zickzack (/\/\/\) nur mit spitzen Ecken – Bögen sind Schreibschrift.
+ */
+export function isScribble(pts, need = 6) {
   if (pts.length < 8) return false;
-  let turns = 0, dir = 0, acc = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const dx = pts[i][0] - pts[i - 1][0];
-    acc += dx;
-    if (Math.abs(acc) < 3) continue;
-    const d = Math.sign(acc);
-    if (dir && d !== dir) turns++;
-    dir = d; acc = 0;
-  }
-  return turns >= 4;
+  const n = pts.length;
+  const mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[1], 0) / n;
+  let xx = 0, yy = 0, xy = 0;
+  for (const [x, y] of pts) { xx += (x - mx) ** 2; yy += (y - my) ** 2; xy += (x - mx) * (y - my); }
+  const t = Math.atan2(2 * xy, xx - yy) / 2, c = Math.cos(t), s = Math.sin(t);
+  const along = reversals(pts.map(([x, y]) => x * c + y * s));
+  if (along.ext < 10) return false;
+  if (along.idx.length >= need) return true;
+  const across = reversals(pts.map(([x, y]) => y * c - x * s));
+  if (across.ext < 8 || across.idx.length < need + 2) return false;
+  // Spitze Ecken: Winkel zwischen den Zügen kurz vor und nach der Kehrtwende
+  const at = (i, dir) => { // Punkt 25 % des Ausschlags entfernt
+    let j = i;
+    while (pts[j + dir] && Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]) < across.ext * 0.25) j += dir;
+    return Math.atan2(pts[j][1] - pts[i][1], pts[j][0] - pts[i][0]);
+  };
+  const sharp = across.idx.filter((i) => { const d = Math.abs(at(i, 1) - at(i, -1)); return Math.min(d, 2 * Math.PI - d) < 0.95; });
+  return sharp.length >= across.idx.length * 0.8;
 }

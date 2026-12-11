@@ -1,8 +1,22 @@
 // Rendert HTML-Textfelder (inkl. Tabellen/Listen) als Bild – für PDF-Export, Druck und Miniaturen.
 
-const TB_CSS = `
+/** Absatzformate der Textfelder – Bildschirm (main.js) und Export nutzen dieselben Regeln */
+export const BLOCK_CSS = `
+.tb h1{font-size:1.7em;margin:.1em 0;font-weight:600}.tb h2{font-size:1.35em;margin:.1em 0;font-weight:600}
+.tb h3{font-size:1.17em;margin:.1em 0;font-weight:600}.tb h4{font-size:1.05em;margin:.1em 0;font-weight:700}
+.tb h5{font-size:1em;margin:.1em 0;font-weight:600;font-style:italic}.tb h6{font-size:.85em;margin:.1em 0;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.tb h1.title{font-size:2.4em;font-weight:700;line-height:1.15}.tb h2.sub{font-size:1.3em;font-weight:400;color:#667085}
+.tb h2.line{border-bottom:2px solid currentColor;padding-bottom:.1em}.tb h2.bar{background:#7c5cff;color:#fff;padding:.15em .5em;border-radius:4px}
+.tb h2.side{border-left:5px solid #7c5cff;padding-left:.45em}
+.tb blockquote{margin:.2em 0;padding:.1em .8em;border-left:3px solid #9aa0ad;color:#555;font-style:italic}
+.tb blockquote.hint{font-style:normal;color:#1f2330;background:#eef6ff;border-left:4px solid #1971c2;padding:.4em .8em}
+.tb blockquote.warn{font-style:normal;color:#1f2330;background:#fff4e0;border-left:4px solid #f08c00;padding:.4em .8em}
+.tb pre{margin:.2em 0;padding:.3em .6em;background:#f1f3f5;border-radius:4px;font-family:Consolas,Menlo,monospace;font-size:.92em;white-space:pre-wrap}
+.tb math{font-family:"Cambria Math","STIX Two Math",math}`;
+
+const TB_CSS = BLOCK_CSS + `
 .tb{box-sizing:border-box;padding:4px 6px;font-family:Calibri,"Segoe UI",sans-serif;font-size:14px;line-height:1.35;color:#111;white-space:pre-wrap;tab-size:4;word-wrap:break-word;border:1px solid transparent;border-radius:3px}
-.tb p{margin:0}.tb h1{font-size:1.7em;margin:.1em 0;font-weight:600}.tb h2{font-size:1.35em;margin:.1em 0;font-weight:600}
+.tb p{margin:0}
 .tb ul,.tb ol{margin:0;padding-left:1.6em}.tb table{border-collapse:collapse;margin:4px 0}
 .tb td,.tb th{border:1px solid #9aa0ad;padding:3px 6px;min-width:48px;vertical-align:top}
 .tb ul.todo{list-style:none;padding-left:1.5em}.tb ul.todo>li{position:relative}

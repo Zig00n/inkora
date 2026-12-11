@@ -95,10 +95,11 @@ export function strokePath(ctx, pts) {
 
 /** Dichte, geglättete Mittellinie (gleiche Kurve wie strokePath), Druck geglättet. */
 function centerline(pts) {
-  const P = pts.map((q, i) => {
-    const a = pts[Math.max(0, i - 1)][2], c = pts[Math.min(pts.length - 1, i + 1)][2];
-    return [q[0], q[1], (a + 2 * q[2] + c) / 4];
-  });
+  let P = pts;
+  for (let k = 0; k < 4; k++) {
+    const S = P;
+    P = S.map((q, i) => [q[0], q[1], (S[Math.max(0, i - 1)][2] + 2 * q[2] + S[Math.min(S.length - 1, i + 1)][2]) / 4]);
+  }
   const out = [P[0]];
   const add = (x, y, p) => {
     const l = out[out.length - 1];
@@ -119,7 +120,11 @@ function centerline(pts) {
   return out;
 }
 
-export const pressureWidth = (w, p) => w * (0.35 + 1.1 * p);
+/** Dicke Stifte reagieren schwächer auf Druck, sonst springt die Breite sichtbar */
+export const pressureWidth = (w, p) => {
+  const k = Math.max(0, Math.min(1, (w - 4) / 16));
+  return w * ((0.35 + 1.1 * p) * (1 - k) + (0.75 + 0.3 * p) * k);
+};
 
 /** Umriss eines Strichs mit variabler Breite (Druck) als Polygon inkl. runder Enden. */
 export function inkOutline(pts, width) {
@@ -145,6 +150,33 @@ export function inkOutline(pts, width) {
   return poly;
 }
 
+/**
+ * Druck-Strich als Polygone (zusammen „nonzero“ füllen). Dünn: ein Umriss.
+ * Dick: Kreise + Verbindungsstücke mit gleichem Drehsinn – ein einzelner Umriss überschlägt sich in Kurven und löscht sich dort aus.
+ */
+export function inkPolys(pts, width) {
+  if (width < 4) return [inkOutline(pts, width)];
+  const c = centerline(pts), out = [];
+  const r = (q) => pressureWidth(width, q[2]) / 2;
+  let last = null;
+  c.forEach((q, i) => {
+    const rq = r(q);
+    const d = last ? Math.hypot(q[0] - last[0], q[1] - last[1]) : 0;
+    if (last && i < c.length - 1 && d < rq * 0.25) return;
+    const n = Math.max(20, Math.min(48, Math.round(rq * 2)));
+    out.push(Array.from({ length: n }, (_, k) => { const t = (k / n) * Math.PI * 2; return [q[0] + Math.cos(t) * rq, q[1] + Math.sin(t) * rq]; }));
+    if (d) {
+      const nx = -(q[1] - last[1]) / d, ny = (q[0] - last[0]) / d, rl = r(last);
+      out.push([[last[0] - nx * rl, last[1] - ny * rl], [q[0] - nx * rq, q[1] - ny * rq], [q[0] + nx * rq, q[1] + ny * rq], [last[0] + nx * rl, last[1] + ny * rl]]);
+    }
+    last = q;
+  });
+  return out;
+}
+
+/** Deckkraft der Füllung: Fülleimer speichert sie eigens, sonst zart */
+export const fillAlpha = (a) => a.fillOp ?? (a.opacity ?? 1) * 0.35;
+
 /** Freihand-Strich als SVG-Element (Vektor – scharf in jedem Zoom). Gleiche Kurve wie drawInk. */
 const n2 = (v) => Math.round(v * 100) / 100;
 const attr = (c) => String(c || '#000').replace(/["<>&]/g, '');
@@ -153,10 +185,10 @@ export function inkSvg(a) {
   if (!pts?.length) return '';
   const op = a.opacity ?? 1;
   const o = op < 1 ? ` opacity="${op}"` : '';
-  if (a.pressure && !a.hl && !a.straight) {
-    const d = inkOutline(pts, a.width).map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + 'Z';
-    return `<path d="${d}" fill="${attr(a.color)}"${o}/>`;
-  }
+  const poly = (q) => q.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + 'Z';
+  const fill = a.fill ? `<path d="${poly(pts)}" fill="${attr(a.fill)}" opacity="${fillAlpha(a)}"/>` : '';
+  if (!a.width) return fill; // reine Füllfläche
+  if (a.pressure && !a.hl && !a.straight) return fill + `<path d="${inkPolys(pts, a.width).map(poly).join('')}" fill="${attr(a.color)}"${o}/>`;
   let d;
   if (pts.length === 1) d = `M${n2(pts[0][0])} ${n2(pts[0][1])}h0.01`;
   else if (a.straight) d = pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + (a.closed ? 'Z' : '');
@@ -168,7 +200,6 @@ export function inkSvg(a) {
     const l = pts[pts.length - 1];
     d += `L${n2(l[0])} ${n2(l[1])}`;
   }
-  const fill = a.fill && a.closed ? `<path d="${d}" fill="${attr(a.fill)}" opacity="${op * 0.35}"/>` : '';
   return fill + `<path d="${d}" fill="none" stroke="${attr(a.color)}" stroke-width="${a.width}" stroke-linecap="${a.hl ? 'square' : 'round'}" stroke-linejoin="round"${o}/>`;
 }
 
@@ -201,7 +232,7 @@ export function annotSvg(a) {
   const shape = (extra) => (a.type === 'rect'
     ? `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(hh)}" ${extra}/>`
     : `<ellipse cx="${n2(x + w / 2)}" cy="${n2(y + hh / 2)}" rx="${n2(w / 2)}" ry="${n2(hh / 2)}" ${extra}/>`);
-  const fill = a.fill ? shape(`fill="${attr(a.fill)}" opacity="${op * 0.35}"`) : '';
+  const fill = a.fill ? shape(`fill="${attr(a.fill)}" opacity="${fillAlpha(a)}"`) : '';
   return fill + shape(`fill="none" ${st}${o}`);
 }
 
@@ -211,12 +242,21 @@ function drawInk(ctx, a) {
   ctx.lineJoin = 'round';
   ctx.globalAlpha = a.opacity ?? 1;
   const pts = a.points;
-  if (a.pressure && !a.hl && !a.straight) {
-    const poly = inkOutline(pts, a.width);
+  const trace = (poly) => { poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };
+  if (a.fill) {
+    ctx.fillStyle = a.fill;
+    ctx.globalAlpha = fillAlpha(a);
+    ctx.beginPath();
+    trace(pts);
+    ctx.fill();
+    ctx.globalAlpha = a.opacity ?? 1;
+  }
+  if (!a.width) {
+    // reine Füllfläche
+  } else if (a.pressure && !a.hl && !a.straight) {
     ctx.fillStyle = a.color;
     ctx.beginPath();
-    poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.closePath();
+    inkPolys(pts, a.width).forEach(trace);
     ctx.fill('nonzero');
   } else {
     ctx.lineWidth = a.width;
@@ -225,12 +265,6 @@ function drawInk(ctx, a) {
       ctx.beginPath();
       pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       if (a.closed) ctx.closePath();
-      if (a.fill) {
-        ctx.fillStyle = a.fill;
-        ctx.globalAlpha = (a.opacity ?? 1) * 0.35;
-        ctx.fill();
-        ctx.globalAlpha = a.opacity ?? 1;
-      }
     } else strokePath(ctx, pts);
     ctx.stroke();
   }
@@ -385,7 +419,7 @@ export function drawAnnot(ctx, a, doc, onAsync) {
       else ctx.ellipse(a.x + a.w / 2, a.y + a.h / 2, Math.abs(a.w / 2), Math.abs(a.h / 2), 0, 0, Math.PI * 2);
       if (a.fill) {
         ctx.fillStyle = a.fill;
-        ctx.globalAlpha = (a.opacity ?? 1) * 0.35;
+        ctx.globalAlpha = fillAlpha(a);
         ctx.fill();
         ctx.globalAlpha = a.opacity ?? 1;
       }
@@ -466,12 +500,22 @@ function segDist(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
+export function pointInPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 export function hitTest(a, x, y, tol = 4) {
   if (a.type === 'ink') {
     const r = a.width / 2 + tol;
     const b = bbox(a);
     if (x < b.x - tol || y < b.y - tol || x > b.x + b.w + tol || y > b.y + b.h + tol) return false;
     const p = a.points;
+    if (a.fill && pointInPoly(x, y, p)) return true;
     if (p.length === 1) return Math.hypot(x - p[0][0], y - p[0][1]) <= r;
     for (let i = 1; i < p.length; i++) if (segDist(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= r) return true;
     return false;
@@ -504,7 +548,7 @@ export function transformAnnot(a, from, to) {
   switch (a.type) {
     case 'ink':
       a.points = a.points.map(([x, y, p]) => [fx(x), fy(y), p]);
-      if (sx !== 1 || sy !== 1) a.width = Math.max(0.3, a.width * Math.sqrt(Math.abs(sx * sy)));
+      if (a.width && (sx !== 1 || sy !== 1)) a.width = Math.max(0.3, a.width * Math.sqrt(Math.abs(sx * sy)));
       break;
     case 'line':
       a.x1 = fx(a.x1); a.y1 = fy(a.y1); a.x2 = fx(a.x2); a.y2 = fy(a.y2);
