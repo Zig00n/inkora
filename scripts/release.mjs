@@ -17,12 +17,16 @@ const notes = process.argv[2] || `Inkora ${version}`;
 const nsis = path.join(os.homedir(), '.inkora-build', 'release', 'bundle', 'nsis');
 const exe = path.join(nsis, `Inkora_${version}_x64-setup.exe`);
 for (const f of [exe, exe + '.sig']) if (!fs.existsSync(f)) throw new Error('Fehlt: ' + f);
+// ARM-Installer (npm run tauri build -- --target aarch64-pc-windows-msvc). Fehlt er, bekommen ARM-Geräte das x64-Update, damit sie nie hängen bleiben.
+const armExe = path.join(os.homedir(), '.inkora-build', 'aarch64-pc-windows-msvc', 'release', 'bundle', 'nsis', `Inkora_${version}_arm64-setup.exe`);
+const arm = fs.existsSync(armExe) && fs.existsSync(armExe + '.sig') ? [armExe, armExe + '.sig'] : [];
+if (!arm.length) console.warn('Kein ARM-Build gefunden: ARM-Geräte bekommen die x64-Version.');
 if (run('git', 'status', '--porcelain')) throw new Error('Bitte zuerst alles committen.');
 
 const entry = (f) => ({ signature: fs.readFileSync(f + '.sig', 'utf8').trim(), url: `https://github.com/${repo}/releases/download/${tag}/${path.basename(f)}` });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkora-release-'));
 const latest = path.join(dir, 'latest.json');
-const info = { version, notes, pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe) } };
+const info = { version, notes, pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe), 'windows-aarch64': entry(arm.length ? armExe : exe) } };
 const writeLatest = () => fs.writeFileSync(latest, JSON.stringify(info, null, 2));
 
 // 1. Tag hochladen → GitHub baut die Mac-App. Windows gleich veröffentlichen.
@@ -31,7 +35,7 @@ const sha = run('git', 'rev-parse', 'HEAD');
 if (run('git', 'rev-parse', tag) !== sha) throw new Error(`${tag} zeigt auf einen anderen Stand`);
 show('git', 'push', 'origin', 'main', tag);
 writeLatest();
-show('gh', 'release', 'create', tag, exe, exe + '.sig', latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
+show('gh', 'release', 'create', tag, exe, exe + '.sig', ...arm, latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
 console.log('Windows ist online.');
 let id = '';
 for (let i = 0; i < 30 && !id; i++) {
