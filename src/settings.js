@@ -64,6 +64,7 @@ export const DEFAULTS = {
   recoveryMinutes: 3,
   guideSpacing: 10, // mm
   guideColor: '#4dabf7',
+  rulerLen: 640, // px, an den Enden des Lineals ziehbar
   layout: 'single', // single | two | cover
   favorites: [],
   // Werkzeugleiste & Oberfläche
