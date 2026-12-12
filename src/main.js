@@ -114,6 +114,10 @@ class App {
     document.getElementById('btn-prefs').onclick = () => openSettings(this, 'Allgemein');
     this.showGuides = !!this.settings.guidesOnStart;
     this.bindRibbonDrag();
+    // Stiftvibration: kurzer Klick beim Antippen von Knöpfen und Menüeinträgen mit dem Stift
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'pen' && this.settings.penHaptics && e.target.closest?.('button, .swatch, .mi, .ribbon-tab')) platform.penHaptic(e.pointerId, 'click').catch(() => {});
+    }, true);
     // Glas-Effekt: Höhe der Leisten über/unter der Ansicht messen, die Ansicht läuft dahinter weiter
     const glassRO = new ResizeObserver(() => {
       const app = document.getElementById('app'), body = document.getElementById('body');

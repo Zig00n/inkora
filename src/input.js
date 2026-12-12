@@ -1,5 +1,6 @@
 // Zeiger-Eingabe für alle Werkzeuge.
 import { uid, menu, toast } from './util.js';
+import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
 import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
@@ -9,6 +10,10 @@ import { fillAt } from './fill.js';
 /** Platzhalter in Stempeln: {datum}, {zeit} */
 export const stampText = (t) => t.replace(/\{datum\}/gi, new Date().toLocaleDateString('de-DE')).replace(/\{zeit\}/gi, new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
 import { handlePositions } from './viewer.js';
+
+// Strich-Vereinfachung beim Absetzen: höchstens ~0,2 Bildschirmpixel Abweichung, sonst springt
+// der Strich bei starkem Zoom sichtbar (feste 0,12 pt wären bei 800 % gut 2 px)
+const simplifyTol = (viewer) => Math.min(0.12, 0.2 / (viewer.scale || 1));
 
 export const DRAW_TOOLS = new Set(['pen', 'highlighter', 'eraser', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'note', 'polygon', 'measure', 'lasso', 'snapshot', 'zoom', 'fill']);
 /** Werkzeuge, mit denen sich eine bestehende (Lasso-)Auswahl direkt greifen lässt */
@@ -140,6 +145,7 @@ export class Input {
         if (o.opacity && o.opacity < 1) a.opacity = o.opacity;
         this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap && page.kind === 'pdf' ? viewer.doc.textItems(page) : null, edge, at: [x, y] };
         this.inkSegment(this.drag, ax, ay, e.pressure || 0.5, true);
+        if (e.pointerType === 'pen' && app.settings.penHaptics) { this.drag.haptic = true; platform.penHaptic(e.pointerId, hl ? 'pencil' : 'ink').catch(() => {}); }
         this.armShapeHold(this.drag, e.clientX, e.clientY);
         break;
       }
@@ -453,6 +459,7 @@ export class Input {
         this.app.laser.held = false;
         break;
       case 'ink': {
+        if (d.haptic) platform.penHaptic(e.pointerId, 'stop').catch(() => {}); // auch bei Abbruch
         if (cancel) { clearTimeout(d.holdT); viewer.drawAnnots(d.v); break; }
         this.finishInk(d);
         break;
@@ -634,7 +641,7 @@ export class Input {
       const hits = page.annots.filter((q) => q.type !== 'image' && a.points.filter(([x, y]) => hitTest(q, x, y, 1)).length > 1);
       if (hits.length) {
         // zwei Schritte: 1× Rückgängig holt das Gelöschte zurück und lässt die Linie stehen, 2× entfernt auch sie
-        a.points = simplify(a.points, 0.12).map(([x, y, p]) => [+x.toFixed(2), +y.toFixed(2), +p.toFixed(2)]);
+        a.points = simplify(a.points, simplifyTol(viewer)).map(([x, y, p]) => [+x.toFixed(2), +y.toFixed(2), +p.toFixed(2)]);
         doc.checkpoint();
         page.annots.push(a);
         doc.checkpoint();
@@ -647,7 +654,7 @@ export class Input {
     }
     const end = d.raw, lp = a.points[a.points.length - 1];
     if (end && !d.straight && Math.hypot(end[0] - lp[0], end[1] - lp[1]) > 0.2) a.points.push(end); // Stabilisator-Verzug am Ende ausgleichen
-    let pts = simplify(a.points, 0.12);
+    let pts = simplify(a.points, simplifyTol(viewer));
     if (d.snap) {
       const mode = a.hl ? 'highlight' : this.opts(a.hl ? 'highlighter' : 'pen').snap;
       const r = snapStroke(await d.snap, pts, mode);

@@ -2,7 +2,7 @@
 import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText, keyCombo, iconBtn, toast } from './util.js';
 import { CURSOR_GROUPS, CURSOR_KINDS } from './cursor.js';
 import { FONTS } from './textedit.js';
-import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs } from './platform.js';
+import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic } from './platform.js';
 import * as UP from './update.js';
 import { PAGE_SIZES } from './doc.js';
 import LICENSE from '../LICENSE.md?raw';
@@ -36,6 +36,7 @@ export const DEFAULTS = {
   uiFontFamily: 'Segoe UI Variable',
   penOnly: false,
   pressure: true,
+  penHaptics: true, // Stiftvibration beim Schreiben und Antippen (Stifte mit Vibration, Windows)
   spellcheck: true,
   spellLang: 'de',
   textFont: 'Calibri',
@@ -323,6 +324,11 @@ export function openSettings(app, start = 'Design') {
       select('exportScale', 'Qualität der Anmerkungen beim Speichern', { 2: 'Normal (kleine Datei)', 3: 'Hoch', 4: 'Sehr hoch' }),
     ],
     'Stift & Eingabe': () => [
+      check('penHaptics', 'Stiftvibration', 'Für Stifte mit Vibration (z. B. Surface Slim Pen 2): leichtes Rütteln beim Schreiben und beim Antippen von Knöpfen'),
+      row('Vibration testen', 'Mit dem Stift auf den Knopf tippen', h('button.btn', { type: 'button', onpointerdown: (e) => {
+        if (e.pointerType !== 'pen') return toast('Bitte mit dem Stift antippen – mit Maus oder Finger gibt es keine Stiftvibration.', true);
+        penHaptic(e.pointerId, 'click', true).then((r) => toast('✓ ' + r), (err) => toast('Vibration nicht möglich: ' + err, true, 6000));
+      } }, 'Mit Stift antippen')),
       check('pressure', 'Druckempfindlichkeit', 'Strichbreite folgt dem Stiftdruck'),
       check('penOnly', 'Nur mit Stift zeichnen', 'Finger scrollt und zoomt – ideal gegen versehentliche Striche mit der Hand'),
       check('gesturePinch', 'Zwei-Finger-Zoom', 'Mit zwei Fingern auf dem Touchscreen zoomen'),

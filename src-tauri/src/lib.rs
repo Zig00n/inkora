@@ -1,3 +1,5 @@
+mod haptics;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -135,7 +137,7 @@ pub fn run() {
             use tauri_plugin_window_state::{Builder, StateFlags};
             Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
         })
-        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, haptics::pen_haptic])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
         .run(|_app, _event| {

@@ -101,6 +101,22 @@ export async function onOpenFiles(cb) {
   });
 }
 
+/** Stiftvibration. kind: 'ink' (Schreiben, läuft bis 'stop'), 'click', 'stop'.
+ *  Klappt es einmal nicht, wird es bis zum nächsten Test nicht mehr versucht (spart Leerlauf bei jedem Strich). */
+let hapticFailed = false;
+export async function penHaptic(pointerId, kind, test = false) {
+  if (!isTauri) throw 'Stiftvibration gibt es nur in der installierten App';
+  if (hapticFailed && !test) return null;
+  try {
+    const r = await invoke('pen_haptic', { pointerId: pointerId >>> 0, kind });
+    hapticFailed = false;
+    return r;
+  } catch (e) {
+    hapticFailed = true;
+    throw e;
+  }
+}
+
 export async function setOpenMode(mode) {
   if (isTauri) await invoke('set_open_mode', { mode }).catch(() => {});
 }
