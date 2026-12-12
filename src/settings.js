@@ -236,8 +236,13 @@ export function openSettings(app, start = 'Design') {
         h('button.btn.danger', { onclick: () => { Object.assign(s, structuredClone(DEFAULTS)); idbSet('bgImage', null); save(); show('Design'); } }, 'Alles zurücksetzen')),
     ],
     'Hintergrundbild': () => {
-      const prev = h('div.bg-preview');
-      idbGet('bgImage').then((b) => { if (b && s.bgImage) prev.style.backgroundImage = `url("${URL.createObjectURL(b)}")`; });
+      // Vorschau wie das echte Hintergrundbild: Unschärfe im Verhältnis zur Fenstergröße verkleinert
+      const img = h('div.bg-img'), prev = h('div.bg-preview', { style: { background: s.workBg } }, img);
+      const paint = () => {
+        const k = (prev.clientWidth || 300) / innerWidth;
+        Object.assign(img.style, { opacity: s.bgOpacity, filter: `blur(${s.bgBlur * k}px)`, backgroundSize: s.bgFit === 'tile' ? `${Math.round(k * 100)}%` : s.bgFit, backgroundRepeat: s.bgFit === 'tile' ? 'repeat' : 'no-repeat' });
+      };
+      idbGet('bgImage').then((b) => { if (b && s.bgImage) { img.style.backgroundImage = `url("${URL.createObjectURL(b)}")`; requestAnimationFrame(paint); } });
       return [
         h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Eigenes Bild hinter den Seiten. Tipp: Leisten-Deckkraft senken und Glas-Effekt erhöhen.'),
         prev,
@@ -254,9 +259,10 @@ export function openSettings(app, start = 'Design') {
             show('Hintergrundbild');
           } }, 'Bild wählen…'),
           h('button.btn', { onclick: async () => { await idbSet('bgImage', null); s.bgImage = false; save(); show('Hintergrundbild'); } }, 'Entfernen')),
-        range('bgOpacity', 'Sichtbarkeit', 0.05, 1, 0.01),
-        range('bgBlur', 'Unschärfe', 0, 40, 1, 'px'),
-        select('bgFit', 'Anpassung', { cover: 'Füllen', contain: 'Einpassen', tile: 'Kacheln' }),
+        h('div', { oninput: paint, onchange: paint },
+          range('bgOpacity', 'Sichtbarkeit', 0.05, 1, 0.01),
+          range('bgBlur', 'Unschärfe', 0, 40, 1, 'px'),
+          select('bgFit', 'Anpassung', { cover: 'Füllen', contain: 'Einpassen', tile: 'Kacheln' })),
       ];
     },
     'Allgemein': () => [

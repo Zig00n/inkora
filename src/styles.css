@@ -322,7 +322,8 @@ input.mini[type="number"] { width: 58px; }
 .preset .pv i { position: absolute; left: 0; right: 0; top: 0; height: 16px; }
 .preset .pv b { position: absolute; left: 10px; top: 24px; width: 26px; height: 26px; border-radius: 50%; }
 .preset span { display: block; padding: 5px 8px; font-size: 12px; }
-.bg-preview { width: 100%; height: 110px; border-radius: var(--radius); background: #ddd center/cover no-repeat; border: 1px solid var(--bar-border); margin: 6px 0; }
+.bg-preview { position: relative; overflow: hidden; width: 100%; height: 110px; border-radius: var(--radius); border: 1px solid var(--bar-border); margin: 6px 0; }
+.bg-img { position: absolute; inset: 0; background-position: center; }
 .kbd-table td { padding: 3px 10px 3px 0; }
 .kbd-table td:first-child { font-family: ui-monospace, Consolas, monospace; color: var(--accent); white-space: nowrap; }
 
