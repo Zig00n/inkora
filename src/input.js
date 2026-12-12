@@ -3,7 +3,7 @@ import { uid, menu, toast } from './util.js';
 import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
-import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, trimCut, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
+import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, cleanCuts, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
 import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
@@ -467,11 +467,11 @@ export class Input {
       case 'erase':
         cancelAnimationFrame(d.raf);
         if (d.changed) {
-          // Masken von den gemeinsam genutzten Spur-Objekten lösen und auf die Umgebung des Strichs kürzen
-          for (const a of d.v && viewer.doc.pageById(d.v.id)?.annots || []) {
-            if (!d.cutIds?.has(a.id) || !a.cut) continue;
-            a.cut = a.cut.map((c) => ({ r: c.r, e: c.e, pts: c.pts.slice() }));
-            trimCut(a);
+          // Masken von den gemeinsam genutzten Spur-Objekten lösen; Unsichtbares weg, Masken auf die Umgebung kürzen
+          const page = d.v && viewer.doc.pageById(d.v.id);
+          if (page && d.cutIds) {
+            for (const a of page.annots) if (d.cutIds.has(a.id) && a.cut) a.cut = a.cut.map((c) => ({ r: c.r, e: c.e, pts: c.pts.slice() }));
+            page.annots = cleanCuts(page.annots, uid, d.cutIds);
           }
           viewer.redrawPage(d.v.id);
         }
@@ -811,7 +811,7 @@ export class Input {
           const add = (points, cut) => { const id = first ? a.id : uid(); first = false; next.push({ ...a, id, points, cut }); (d.cutIds ||= new Set()).add(id); };
           if (!smooth) { for (const pts of parts) add(pts, a.cut); continue; }
           // je Bild ein neues Spurstück statt ein wachsendes: sonst ändert sich bei jedem Bild die Maske aller schon
-          // berührten Striche (beim Loslassen fügt trimCut die Stücke wieder zusammen)
+          // berührten Striche (beim Loslassen fügt cleanCuts/trimCut die Stücke wieder zusammen)
           const cut = [...(a.cut || []), { r, e: (d.eid ||= uid()), pts: prev === cur ? [cur] : [prev, cur] }];
           // große Striche in Stücke teilen: neu gezeichnet wird immer die ganze Fläche des Strichs, bei 800 % über
           // eine halbe Seite ~0,5 s je Bild. Nicht bei durchscheinenden Strichen – überlappende Enden würden dunkler

@@ -744,6 +744,54 @@ export function trimCut(a) {
   if (out.length) a.cut = out; else delete a.cut;
 }
 
+/** Noch sichtbare Teile eines radierten Strichs. Ganz verdeckte Striche → [] (fallen samt Maske weg), verdeckte
+ *  Abschnitte werden herausgeschnitten. An jedem Schnitt bleiben verdeckte Abschnitte stehen (vorn 2, hinten 1),
+ *  damit die geglättete Kurve im sichtbaren Teil exakt gleich bleibt – die Maske schneidet die Kante wie bisher */
+export function bakeCut(a) {
+  const P = a.points;
+  if (!a.cut?.length || a.fill || !P?.length) return [P];
+  const hw = (a.pressure ? pressureWidth(a.width, 1) / 2 : a.width / 2) * (a.hl ? Math.SQRT2 : 1) + 0.05; // Textmarker: eckige Enden
+  const segs = [];
+  for (const c of a.cut) for (let i = 0; i < c.pts.length; i++) segs.push([c.pts[i], c.pts[i + 1] || c.pts[i], c.r]);
+  // ein Punkt der Tinte ist weg, wenn irgendein Radierzug ihn überdeckt; der Strichquerschnitt (Kreis mit Radius hw)
+  // wird an Mitte und zwei Ringen geprüft – meist verschwindet ein Strich erst durch mehrere überlappende Züge
+  const cov = (x, y) => segs.some(([p, q, R]) => segDist(x, y, p[0], p[1], q[0], q[1]) <= R);
+  const ring = [[0, 0]];
+  for (let k = 0; k < 16; k++) ring.push([Math.cos(k * Math.PI / 8) * hw, Math.sin(k * Math.PI / 8) * hw]);
+  for (let k = 0; k < 8; k++) ring.push([Math.cos(k * Math.PI / 4 + 0.39) * hw / 2, Math.sin(k * Math.PI / 4 + 0.39) * hw / 2]);
+  const gone = (x, y) => ring.every(([dx, dy]) => cov(x + dx, y + dy));
+  const step = Math.max(hw / 3, 0.05);
+  const dead = (p, q) => {
+    const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step);
+    for (let k = 0; k <= n; k++) { const t = n ? k / n : 0; if (!gone(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)) return false; }
+    return true;
+  };
+  if (P.length === 1) return dead(P[0], P[0]) ? [] : [P];
+  const D = P.slice(1).map((q, i) => dead(P[i], q));
+  if (D.every(Boolean)) return [];
+  if (a.pressure && !a.hl) return [P]; // Druckbreite hängt vom ganzen Strich ab: nur ganz oder gar nicht
+  const keep = D.map((d, i) => !d || D[i + 1] === false || D[i + 2] === false || D[i - 1] === false);
+  const parts = [];
+  let s = -1;
+  for (let i = 0; i <= keep.length; i++) {
+    if (keep[i] && s < 0) s = i;
+    else if (!keep[i] && s >= 0) { parts.push(P.slice(s, i + 1)); s = -1; }
+  }
+  return parts;
+}
+
+/** Radierte Striche aufräumen: Unsichtbares weg, Masken auf die Umgebung kürzen. only = nur diese IDs */
+export function cleanCuts(list, newId, only = null) {
+  const out = [];
+  for (const a of list) {
+    if (!a.cut || (only && !only.has(a.id))) { out.push(a); continue; }
+    trimCut(a);
+    if (!a.cut) { out.push(a); continue; }
+    bakeCut(a).forEach((pts, i) => { const b = { ...a, id: i ? newId() : a.id, points: pts }; trimCut(b); out.push(b); });
+  }
+  return out;
+}
+
 /** Teilt eine Punktliste in Stücke, die höchstens size breit/hoch sind; Nachbarstücke teilen sich den Randpunkt */
 export function chunkPoints(pts, size) {
   const out = [];
