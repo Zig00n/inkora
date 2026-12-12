@@ -833,7 +833,7 @@ export class Input {
       d.changed = true;
       page.annots = next;
       // einmal pro Bild neu zeichnen statt für jeden einzelnen Stiftpunkt
-      d.raf ||= requestAnimationFrame(() => { d.raf = 0; d.viewer.drawAnnots(d.v); d.viewer.renderObjects(d.v); });
+      d.raf ||= requestAnimationFrame(() => { d.raf = 0; d.viewer.drawAnnots(d.v, null, null, d.cutIds); d.viewer.renderObjects(d.v); });
     }
   }
 

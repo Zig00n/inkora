@@ -248,31 +248,44 @@ export class Viewer {
   }
 
   /** Zeichnet Strich-/Form-Ebenen neu. extra = Vorschau-Anmerkung, skip = ausgeblendete IDs */
-  drawAnnots(v, extra = null, skip = null) {
+  drawAnnots(v, extra = null, skip = null, live = null) {
     const p = this.doc.pageById(v.id);
     if (!p) return;
     const s = this.pxScale(v);
     const W = Math.max(1, Math.round(v.w * s)), H = Math.max(1, Math.round(v.h * s));
-    for (const c of [v.inkC, v.hlC]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    for (const c of [v.inkC, v.hlC]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; v.flatUsed = false; }
     v.annScale = s;
-    const ink = v.inkC.getContext('2d'), hl = v.hlC.getContext('2d');
-    for (const c of [ink, hl]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(s, 0, 0, s, 0, 0); }
     // Freihand → SVG-Vektoren, alles andere → Zeichenfläche
     const vec = p.annots.filter((a) => isVector(a) && !skip?.has(a.id));
     const skip2 = new Set(skip || []);
     for (const a of vec) skip2.add(a.id);
-    drawPageAnnots(ink, hl, p, this.doc, { skip: skip2, onAsync: () => this.drawAnnots(v) });
+    // Zeichenflächen nur anfassen, wenn etwas darauf ist oder war: jedes Leeren lädt sie neu zur Grafik hoch,
+    // bei 800 % zwei Flächen à 16 Mio. Pixel – in jedem Radier-Bild
+    const flat = (extra && !isVector(extra)) || p.annots.some((a) => !skip2.has(a.id) && a.type !== 'text' && a.type !== 'note');
+    if (flat || v.flatUsed) {
+      const ink = v.inkC.getContext('2d'), hl = v.hlC.getContext('2d');
+      for (const c of [ink, hl]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(s, 0, 0, s, 0, 0); }
+      drawPageAnnots(ink, hl, p, this.doc, { skip: skip2, onAsync: () => this.drawAnnots(v) });
+      if (extra && !isVector(extra)) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
+    }
+    v.flatUsed = flat;
     if (extra && isVector(extra)) vec.push(extra);
-    else if (extra) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
-    const hlA = [], inkA = [];
-    for (const a of vec) (isHl(a) ? hlA : inkA).push(a);
-    patchSvg(v.hlS, hlA.map((a) => [a.id, annotSvg(a)]));
-    patchSvg(v.inkS, inkA.map((a) => [a.id, annotSvg(a)]));
-    v.hlL.firstChild.innerHTML = v.inkL.firstChild.innerHTML = '';
+    // live = Striche, die gerade bearbeitet werden (Radierer): auf die eigene Ebene, damit die große Strichebene
+    // nicht in jedem Bild neu gerastert wird
+    const hlA = [], inkA = [], hlLive = [], inkLive = [];
+    for (const a of vec) (live?.has(a.id) ? (isHl(a) ? hlLive : inkLive) : (isHl(a) ? hlA : inkA)).push([a.id, annotSvg(a)]);
+    patchSvg(v.hlS, hlA);
+    patchSvg(v.inkS, inkA);
+    for (const [L, items] of [[v.hlL, hlLive], [v.inkL, inkLive]]) {
+      const g = L.firstChild;
+      if (items.length) patchSvg(g, items);
+      else if (g._keys || g.firstChild) { g.innerHTML = ''; g._keys = null; }
+    }
   }
 
   liveCtx(v, hl) {
     const c = (hl ? v.hlC : v.inkC).getContext('2d');
+    v.flatUsed = true; // wer hier zeichnet, wird beim nächsten drawAnnots wieder weggeräumt
     const s = v.annScale || this.pxScale(v);
     c.setTransform(s, 0, 0, s, 0, 0);
     return c;
