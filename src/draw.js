@@ -694,13 +694,14 @@ export function eraseInkPart(a, x0, y0, x, y, r, smooth = true) {
   });
   if (!touched && !(a.fill && pointInPoly(x, y, a.points))) return null;
   const parts = [];
-  let cur = [];
+  let cur = [], removed = false;
   for (const p of pts) {
     // glatt: nur ganz Überdecktes weg, den Rand schneidet die Maske; sonst alles Berührte weg
-    if (smooth ? near(p) + w / 2 <= r : near(p) <= R) { if (cur.length) parts.push(cur); cur = []; }
+    if (smooth ? near(p) + w / 2 <= r : near(p) <= R) { removed = true; if (cur.length) parts.push(cur); cur = []; }
     else cur.push(p);
   }
   if (cur.length) parts.push(cur);
+  if (!removed) return smooth ? [a.points] : null; // nur berührt: Punkte bleiben wie sie sind, die Maske schneidet
   if (!smooth) return parts.filter((q) => q.length > 1);
   return a.fill ? (parts.length ? [a.points] : []) : parts; // Füllflächen nicht zerteilen, nur maskieren
 }

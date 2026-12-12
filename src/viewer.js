@@ -22,7 +22,7 @@ export class Viewer {
     this.el = h('div.viewer', { tabIndex: -1 });
     // Maus über der Bildlaufleiste → Leiste hervorheben (CSS .sb-hover)
     this.el.addEventListener('pointermove', (e) => {
-      if (e.target !== this.el) { this.el.classList.remove('sb-hover'); return; } // über den Seiten: nichts messen
+      if (e.target !== this.el) { if (this.el.classList.contains('sb-hover')) this.el.classList.remove('sb-hover'); return; } // über den Seiten: nichts messen
       if (e.buttons) return;
       const r = this.el.getBoundingClientRect(), sv = this.el.offsetWidth - this.el.clientWidth, sh = this.el.offsetHeight - this.el.clientHeight;
       const left = getComputedStyle(this.el).direction === 'rtl'; // „Bildlaufleiste links“
@@ -108,8 +108,11 @@ export class Viewer {
     // Freihand-Striche als Vektor (SVG) über den Zeichenflächen
     const hlS = svgLayer('ann-svg hl-svg');
     const inkS = svgLayer('ann-svg ink-svg');
-    el.append(pdfC, hlC, hlS, objL, inkC, inkS, selL, num);
-    return { id, el, pdfC, hlC, hlS, objL, inkC, inkS, selL, num, pdfScale: 0, annScale: 0, task: null, rotKey: null };
+    // Strich, der gerade entsteht: eigene Ebene, damit die fertigen Striche darunter nicht bei jedem Stiftpunkt neu gemalt werden
+    const hlL = svgLayer('ann-svg hl-svg live-svg'), inkL = svgLayer('ann-svg ink-svg live-svg');
+    hlL.innerHTML = inkL.innerHTML = '<g class="live"></g>';
+    el.append(pdfC, hlC, hlS, hlL, objL, inkC, inkS, inkL, selL, num);
+    return { id, el, pdfC, hlC, hlS, hlL, objL, inkC, inkS, inkL, selL, num, pdfScale: 0, annScale: 0, task: null, rotKey: null };
   }
 
   /** Seiten-Layout, Hilfslinien, Anmerkungen ausblenden (aus den Einstellungen) */
@@ -136,7 +139,7 @@ export class Viewer {
     v.objL.style.width = w + 'px';
     v.objL.style.height = hh + 'px';
     v.objL.style.transform = `scale(${this.scale})`;
-    for (const s of [v.hlS, v.inkS]) s.setAttribute('viewBox', `0 0 ${w} ${hh}`);
+    for (const s of [v.hlS, v.inkS, v.hlL, v.inkL]) s.setAttribute('viewBox', `0 0 ${w} ${hh}`);
   }
 
   /* ---------- Rendering ---------- */
@@ -231,8 +234,9 @@ export class Viewer {
     else if (extra) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
     let hs = '', is = '';
     for (const a of vec) { if (isHl(a)) hs += annotSvg(a); else is += annotSvg(a); }
-    v.hlS.innerHTML = hs + '<g class="live"></g>';
-    v.inkS.innerHTML = is + '<g class="live"></g>';
+    v.hlS.innerHTML = hs;
+    v.inkS.innerHTML = is;
+    v.hlL.firstChild.innerHTML = v.inkL.firstChild.innerHTML = '';
   }
 
   liveCtx(v, hl) {

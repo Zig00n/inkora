@@ -425,6 +425,7 @@ body.scroll-left .viewer > * { direction: ltr; }
 .stamp-tile:hover { background: var(--hover); }
 .page svg.ann-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 .page svg.hl-svg { mix-blend-mode: multiply; }
+.page svg.live-svg { will-change: transform; } /* eigene Ebene: Zeichnen malt nur den neuen Strich */
 .viewer.hide-annots .ann-svg { visibility: hidden; }
 
 /* ---------- Optionsleiste unter der Werkzeugleiste + Symbole anordnen ---------- */

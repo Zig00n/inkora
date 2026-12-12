@@ -787,7 +787,7 @@ export class Input {
     d.raf = requestAnimationFrame(() => {
       d.raf = 0;
       if (this.drag !== d || d.shape) return;
-      const g = (a.hl ? d.v.hlS : d.v.inkS).querySelector('g.live');
+      const g = (a.hl ? d.v.hlL : d.v.inkL).firstChild;
       if (g) g.innerHTML = inkSvg(a);
     });
   }
