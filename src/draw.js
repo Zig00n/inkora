@@ -95,7 +95,11 @@ export function strokePath(ctx, pts) {
 
 /** Dichte, geglättete Mittellinie (gleiche Kurve wie strokePath), Druck geglättet. */
 function centerline(pts) {
-  let P = pts;
+  // Stift drückt beim Aufsetzen/Abheben kaum: dünne Enden auf fast den üblichen Druck anheben, sonst laufen Striche spitz aus
+  const ps = pts.map((q) => q[2]).sort((a, b) => a - b), m = ps[ps.length >> 1] * 0.85;
+  let P = pts.map((q) => [q[0], q[1], q[2]]);
+  for (let i = 0; i < P.length && P[i][2] < m; i++) P[i][2] = m;
+  for (let i = P.length - 1; i >= 0 && P[i][2] < m; i--) P[i][2] = m;
   for (let k = 0; k < 4; k++) {
     const S = P;
     P = S.map((q, i) => [q[0], q[1], (S[Math.max(0, i - 1)][2] + 2 * q[2] + S[Math.min(S.length - 1, i + 1)][2]) / 4]);
