@@ -43,11 +43,13 @@ export class Sidebar {
     // Breite per Ziehen
     const rz = document.getElementById('side-resizer');
     rz.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
       rz.setPointerCapture(e.pointerId);
+      rz.classList.add('dragging');
       const x0 = e.clientX, w0 = this.el.offsetWidth;
       const dir = document.body.classList.contains('side-right') ? -1 : 1;
       rz.onpointermove = (ev) => { this.el.style.width = Math.max(160, Math.min(520, w0 + (ev.clientX - x0) * dir)) + 'px'; };
-      rz.onpointerup = () => { rz.onpointermove = rz.onpointerup = null; this.app.settings.sideWidth = this.el.offsetWidth; this.app.saveSettings(); };
+      rz.onpointerup = rz.onpointercancel = () => { rz.classList.remove('dragging'); rz.onpointermove = rz.onpointerup = rz.onpointercancel = null; this.app.settings.sideWidth = this.el.offsetWidth; this.app.saveSettings(); };
     });
     if (app.settings.sideWidth) this.el.style.width = app.settings.sideWidth + 'px';
     if (app.settings.sideCollapsed) this.el.classList.add('collapsed');
