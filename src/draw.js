@@ -616,11 +616,27 @@ export function rotateAnnot90(a, oldH) {
 
 /** Teilradierer: entfernt Punkte im Radius, liefert neue Strich-Teile oder null (unverändert) */
 export function eraseInkPart(a, x, y, r) {
+  const R = r + a.width / 2;
+  // Abschnitte nahe am Radierer fein unterteilen: sonst zählen nur die (nach dem Vereinfachen wenigen)
+  // Eckpunkte – der Radierer träfe mitten auf einer Linie nichts oder löschte gleich den ganzen Abschnitt
+  const step = Math.max(R / 3, 0.02);
+  const pts = [];
+  a.points.forEach((p, i) => {
+    const q = a.points[i - 1];
+    if (q && segDist(x, y, q[0], q[1], p[0], p[1]) <= R) {
+      const n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / step);
+      for (let k = 1; k < n; k++) {
+        const t = k / n;
+        pts.push([+(q[0] + (p[0] - q[0]) * t).toFixed(2), +(q[1] + (p[1] - q[1]) * t).toFixed(2), +((q[2] ?? 0.5) + ((p[2] ?? 0.5) - (q[2] ?? 0.5)) * t).toFixed(2)]);
+      }
+    }
+    pts.push(p);
+  });
   let changed = false;
   const parts = [];
   let cur = [];
-  for (const p of a.points) {
-    if (Math.hypot(p[0] - x, p[1] - y) <= r + a.width / 2) {
+  for (const p of pts) {
+    if (Math.hypot(p[0] - x, p[1] - y) <= R) {
       changed = true;
       if (cur.length) parts.push(cur);
       cur = [];
