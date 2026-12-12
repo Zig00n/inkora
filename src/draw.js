@@ -668,8 +668,12 @@ export function rotateAnnot90(a, oldH) {
 /** Teilradierer entlang der Radierer-Strecke (x0,y0)→(x,y) mit Radius r.
  *  null = Strich nicht berührt. Sonst die übrigen Teile: Nur Punkte, deren Strichbreite ganz unter dem
  *  Radierer liegt, fallen weg; den Rest schneidet die Radier-Maske (a.cut) exakt und glatt ab. */
-export function eraseInkPart(a, x0, y0, x, y, r) {
+const boxCache = new WeakMap(); // Umriss je Punktliste (Listen werden beim Radieren ersetzt, nie verändert)
+export function eraseInkPart(a, x0, y0, x, y, r, smooth = true) {
   const w = a.width || 0, R = r + w / 2;
+  let bb = boxCache.get(a.points);
+  if (!bb) boxCache.set(a.points, (bb = bbox(a)));
+  if (Math.max(x0, x) < bb.x - R || Math.min(x0, x) > bb.x + bb.w + R || Math.max(y0, y) < bb.y - R || Math.min(y0, y) > bb.y + bb.h + R) return null;
   const near = (p) => segDist(p[0], p[1], x0, y0, x, y);
   // Abschnitte nahe am Radierer fein unterteilen, sonst zählen nur die wenigen Eckpunkte
   const step = Math.max(Math.min(r, w / 2 || r) / 2, 0.02);
@@ -692,10 +696,12 @@ export function eraseInkPart(a, x0, y0, x, y, r) {
   const parts = [];
   let cur = [];
   for (const p of pts) {
-    if (near(p) + w / 2 <= r) { if (cur.length) parts.push(cur); cur = []; } // ganz überdeckt
+    // glatt: nur ganz Überdecktes weg, den Rand schneidet die Maske; sonst alles Berührte weg
+    if (smooth ? near(p) + w / 2 <= r : near(p) <= R) { if (cur.length) parts.push(cur); cur = []; }
     else cur.push(p);
   }
   if (cur.length) parts.push(cur);
+  if (!smooth) return parts.filter((q) => q.length > 1);
   return a.fill ? (parts.length ? [a.points] : []) : parts; // Füllflächen nicht zerteilen, nur maskieren
 }
 

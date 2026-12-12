@@ -993,9 +993,15 @@ class App {
       g.append(num);
     }
     if (t === 'eraser') {
-      g.append(h('select.mini', { title: 'Radiermodus', onchange: (e) => { o.mode = e.target.value; this.saveToolOpts(); } },
+      g.append(h('select.mini', { title: 'Radiermodus', onchange: (e) => { o.mode = e.target.value; this.saveToolOpts(); this.renderToolOpts(); } },
         h('option', { value: 'stroke', selected: o.mode !== 'point' }, 'Ganze Striche'),
         h('option', { value: 'point', selected: o.mode === 'point' }, 'Punktgenau')));
+      if (o.mode === 'point') {
+        const on = this.settings.eraserSmooth !== false;
+        const b = iconBtn('Sparkles', 'Glatte Radierkanten (aus = schneller auf langsamen Geräten)', () => { this.settings.eraserSmooth = !on; this.saveSettings(); this.renderToolOpts(); }, { small: true });
+        b.classList.toggle('active', on);
+        g.append(b);
+      }
     }
     if (t === 'textmark') {
       g.append(h('select.mini', { title: 'Art der Markierung', onchange: (e) => {

@@ -127,8 +127,13 @@ input.mini[type="number"] { width: 58px; }
 #side-resizer:hover::after, #side-resizer.dragging::after { opacity: .7; }
 #sidebar.collapsed + #side-resizer { display: none; }
 #side-tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--bar-border); }
-#side-tabs .icon-btn { flex: 1; }
-#side-panels { flex: 1; overflow: auto; padding: 8px; min-height: 0; }
+#side-tabs .icon-btn { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; }
+#side-panels { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px; min-height: 0; }
+#side-panels::-webkit-scrollbar { width: 12px; }
+#side-panels::-webkit-scrollbar-track { background: transparent; border-radius: 6px; }
+#side-panels:hover::-webkit-scrollbar-track { background: rgba(255, 255, 255, .7); }
+#side-panels::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, .5); border: 3px solid transparent; border-radius: 6px; background-clip: padding-box; }
+#side-panels::-webkit-scrollbar-thumb:hover, #side-panels::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
 .side-panel { display: none; }
 .side-panel.active { display: block; }
 
@@ -222,13 +227,14 @@ input.mini[type="number"] { width: 58px; }
 
 /* ---------- Seitenleiste ---------- */
 .thumb {
-  position: relative; margin: 0 auto 12px; padding: 4px; border-radius: var(--radius); cursor: pointer;
+  position: relative; margin: 0 auto 12px; max-width: 100%; box-sizing: border-box; padding: 4px; border-radius: var(--radius); cursor: pointer;
   display: flex; flex-direction: column; align-items: center; gap: 4px; border: 2px solid transparent;
 }
 .thumb:hover { background: var(--hover); }
 .thumb.current { border-color: var(--accent); }
 .thumb.drag-over { border-top: 3px solid var(--accent); }
-.thumb canvas { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); display: block; }
+.thumb > div { max-width: 100%; }
+.thumb canvas { max-width: 100%; height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); display: block; }
 .thumb .num { font-size: 11px; color: var(--muted); }
 .panel-title { font-weight: 600; margin: 2px 2px 8px; display: flex; align-items: center; gap: 6px; }
 .list-item {

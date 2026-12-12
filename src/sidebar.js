@@ -49,7 +49,7 @@ export class Sidebar {
       const x0 = e.clientX, w0 = this.el.offsetWidth;
       const dir = document.body.classList.contains('side-right') ? -1 : 1;
       rz.onpointermove = (ev) => { this.el.style.width = Math.max(160, Math.min(520, w0 + (ev.clientX - x0) * dir)) + 'px'; };
-      rz.onpointerup = rz.onpointercancel = () => { rz.classList.remove('dragging'); rz.onpointermove = rz.onpointerup = rz.onpointercancel = null; this.app.settings.sideWidth = this.el.offsetWidth; this.app.saveSettings(); };
+      rz.onpointerup = rz.onpointercancel = () => { rz.classList.remove('dragging'); rz.onpointermove = rz.onpointerup = rz.onpointercancel = null; this.app.settings.sideWidth = this.el.offsetWidth; this.app.saveSettings(); if (this.active === 'pages') this.renderPages(); };
     });
     if (app.settings.sideWidth) this.el.style.width = app.settings.sideWidth + 'px';
     if (app.settings.sideCollapsed) this.el.classList.add('collapsed');
@@ -163,7 +163,7 @@ export class Sidebar {
     doc.pages.forEach((pg, i) => {
       const size = doc.pageSize(pg);
       const sc = W / size.w;
-      const holder = h('div', { style: { width: W + 'px', height: Math.round(size.h * sc) + 'px', background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.2)' } });
+      const holder = h('div', { style: { width: W + 'px', aspectRatio: size.w + ' / ' + size.h, background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.2)' } });
       const cached = this.thumbCache.get(pg.id);
       if (cached && !this.dirtyThumbs.has(pg.id) && cached.w === W) holder.append(cached.canvas);
       const t = h('div.thumb', {

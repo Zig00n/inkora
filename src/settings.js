@@ -36,6 +36,7 @@ export const DEFAULTS = {
   uiFontFamily: 'Segoe UI Variable',
   penOnly: false,
   pressure: true,
+  eraserSmooth: true, // punktgenauer Radierer mit glatten Kanten (Maske)
   penHaptics: true, // Stiftvibration beim Schreiben und Antippen (Stifte mit Vibration, Windows)
   spellcheck: true,
   spellLang: 'de',
@@ -324,6 +325,7 @@ export function openSettings(app, start = 'Design') {
       select('exportScale', 'Qualität der Anmerkungen beim Speichern', { 2: 'Normal (kleine Datei)', 3: 'Hoch', 4: 'Sehr hoch' }),
     ],
     'Stift & Eingabe': () => [
+      check('eraserSmooth', 'Glatte Radierkanten', 'Punktgenauer Radierer schneidet exakt rund statt in Stücken. Aus = etwas schneller auf langsamen Geräten'),
       check('penHaptics', 'Stiftvibration', 'Für Stifte mit Vibration (z. B. Surface Slim Pen 2): leichtes Rütteln beim Schreiben und beim Antippen von Knöpfen'),
       row('Vibration testen', 'Mit dem Stift auf den Knopf tippen', h('button.btn', { type: 'button', onpointerdown: (e) => {
         if (e.pointerType !== 'pen') return toast('Bitte mit dem Stift antippen – mit Maus oder Finger gibt es keine Stiftvibration.', true);

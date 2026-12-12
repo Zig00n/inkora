@@ -465,8 +465,9 @@ export class Input {
         break;
       }
       case 'erase':
+        cancelAnimationFrame(d.raf);
         if (d.changed) {
-          // Masken vom gemeinsamen Spur-Objekt lösen und auf die Umgebung des Strichs kürzen
+          // Masken von den gemeinsam genutzten Spur-Objekten lösen und auf die Umgebung des Strichs kürzen
           for (const a of d.v && viewer.doc.pageById(d.v.id)?.annots || []) {
             if (!d.cutIds?.has(a.id) || !a.cut) continue;
             a.cut = a.cut.map((c) => ({ r: c.r, pts: c.pts.slice() }));
@@ -795,19 +796,24 @@ export class Input {
     const o = this.opts('eraser');
     const r = (o.width || 8) / 2;
     const page = d.viewer.doc.pageById(d.v.id);
-    // Radierspur dieses Zugs: wird als Maske an jeden berührten Strich gehängt (glatter Rand)
-    const spur = (d.spur ||= { r, pts: [] });
-    const [x0, y0] = spur.pts.at(-1) || [x, y];
-    spur.pts.push([+x.toFixed(2), +y.toFixed(2)]);
+    const smooth = this.app.settings.eraserSmooth !== false;
+    const cur = [+x.toFixed(2), +y.toFixed(2)], prev = d.prev || cur;
+    d.prev = cur;
     let changed = false;
     const next = [];
     for (const a of page.annots) {
       if (a.type === 'text' || a.type === 'note' || a.type === 'image') { next.push(a); continue; }
       if ((d.mode || o.mode) === 'point' && a.type === 'ink') {
-        const parts = eraseInkPart(a, x0, y0, x, y, r);
+        const parts = eraseInkPart(a, prev[0], prev[1], x, y, r, smooth);
         if (parts) {
           changed = true;
-          const cut = a.cut?.includes(spur) ? a.cut : [...(a.cut || []), spur];
+          let cut = a.cut;
+          if (smooth) {
+            // Radierspur nur dort am Strich merken, wo sie ihn berührt: kleine Masken, schnelles Zeichnen
+            const e = cut?.find((c) => c.pts.at(-1) === prev || c.pts.at(-1) === cur);
+            if (e) { if (e.pts.at(-1) !== cur) e.pts.push(cur); }
+            else cut = [...(cut || []), { r, pts: prev === cur ? [cur] : [prev, cur] }];
+          }
           parts.forEach((pts, i) => next.push({ ...a, id: i === 0 ? a.id : uid(), points: pts, cut }));
           (d.cutIds ||= new Set());
           parts.forEach((_, i) => d.cutIds.add(next[next.length - parts.length + i].id));
@@ -823,8 +829,8 @@ export class Input {
       if (!d.changed) d.viewer.doc.checkpoint();
       d.changed = true;
       page.annots = next;
-      d.viewer.drawAnnots(d.v);
-      d.viewer.renderObjects(d.v);
+      // einmal pro Bild neu zeichnen statt für jeden einzelnen Stiftpunkt
+      d.raf ||= requestAnimationFrame(() => { d.raf = 0; d.viewer.drawAnnots(d.v); d.viewer.renderObjects(d.v); });
     }
   }
 

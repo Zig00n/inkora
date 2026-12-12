@@ -22,7 +22,8 @@ export class Viewer {
     this.el = h('div.viewer', { tabIndex: -1 });
     // Maus über der Bildlaufleiste → Leiste hervorheben (CSS .sb-hover)
     this.el.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+      if (e.target !== this.el) { this.el.classList.remove('sb-hover'); return; } // über den Seiten: nichts messen
+      if (e.buttons) return;
       const r = this.el.getBoundingClientRect(), sv = this.el.offsetWidth - this.el.clientWidth, sh = this.el.offsetHeight - this.el.clientHeight;
       const left = getComputedStyle(this.el).direction === 'rtl'; // „Bildlaufleiste links“
       const on = (sv > 0 && (left ? e.clientX < r.left + sv : e.clientX > r.right - sv)) || (sh > 0 && e.clientY > r.bottom - sh);
