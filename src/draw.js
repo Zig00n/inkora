@@ -192,10 +192,11 @@ export function inkSvg(a) {
   if (!a.cut?.length) return inkSvgPlain(a);
   const b = bbox(a), m = (a.width || 0) + 2;
   const box = `x="${n2(b.x - m)}" y="${n2(b.y - m)}" width="${n2(b.w + 2 * m)}" height="${n2(b.h + 2 * m)}"`;
-  const id = 'cut-' + a.id + '-' + (++cutSeq); // eindeutig, auch wenn die Seite in zwei Hälften angezeigt wird
+  // feste ID: gleicher Strich → gleiches Markup, sonst baut patchSvg jeden radierten Strich bei jedem Neuzeichnen neu auf.
+  // In geteilter Ansicht doppelt vorhanden, aber mit identischem Inhalt – harmlos
+  const id = 'cut-' + a.id;
   return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(a.cut)}</mask><g mask="url(#${id})">${inkSvgPlain(a)}</g>`;
 }
-let cutSeq = 0;
 
 function inkSvgPlain(a) {
   const pts = a.points;
@@ -231,42 +232,8 @@ export function arrowGeom(a) {
 /** Formen, die als Vektor dargestellt werden (Bildschirm-SVG & PDF) */
 export const isVector = (a) => a.type === 'ink' || ((a.type === 'line' && !a.measure) || a.type === 'rect' || a.type === 'ellipse');
 
-/** Anmerkung als SVG-Markup (nur für isVector) */
-/** SVG-Teile einer Ebene (ein Eintrag je Anmerkung). Radierte Striche, die dieselben Radierzüge getroffen haben
- *  und direkt aufeinander folgen, teilen sich EINE Maske: jede Maske kostet die Grafikkarte eine eigene
- *  Zwischenfläche, bei 800 % waren 89 Einzelmasken fast eine Sekunde Rasterzeit */
-export function annotSvgItems(list) {
-  const items = [];
-  let grp = null;
-  const flush = () => { if (grp) items.push(cutGroupSvg(grp)); grp = null; };
-  for (const a of list) {
-    if (a.type === 'ink' && a.cut?.length && a.points?.length) {
-      // ältere Radierspuren ohne Zug-Kennung bekommen weiter ihre eigene Maske
-      const key = [...new Set(a.cut.map((c) => c.e || 'L' + a.id))].sort().join(',');
-      if (grp?.key !== key) { flush(); grp = { key, list: [] }; }
-      grp.list.push(a);
-    } else { flush(); items.push(annotSvg(a)); }
-  }
-  flush();
-  return items;
-}
-
-function cutGroupSvg({ list }) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const seen = new Set(), cuts = [];
-  for (const a of list) {
-    const b = bbox(a), m = (a.width || 0) + 2;
-    x0 = Math.min(x0, b.x - m); y0 = Math.min(y0, b.y - m); x1 = Math.max(x1, b.x + b.w + m); y1 = Math.max(y1, b.y + b.h + m);
-    for (const c of a.cut) {
-      const k = c.r + ':' + c.pts.join(' '); // gleiche Spurstücke benachbarter Striche nur einmal zeichnen
-      if (!seen.has(k)) { seen.add(k); cuts.push(c); }
-    }
-  }
-  const box = `x="${n2(x0)}" y="${n2(y0)}" width="${n2(x1 - x0)}" height="${n2(y1 - y0)}"`;
-  const id = 'cut-' + list[0].id;
-  return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(cuts)}</mask><g mask="url(#${id})">${list.map(inkSvgPlain).join('')}</g>`;
-}
-
+/** Anmerkung als SVG-Markup (nur für isVector). Radierte Striche behalten je eine eigene, kleine Maske:
+ *  gemeinsame Masken je Radierzug machten jedes Radierbild so teuer wie die ganze Spur (gemessen bis 500 ms) */
 export function annotSvg(a) {
   if (a.type === 'ink') return inkSvg(a);
   const op = a.opacity ?? 1;
@@ -299,9 +266,16 @@ function drawInkCut(ctx, a) {
   const x0 = Math.floor(Math.max(0, Math.min(...cs.map((c) => c[0])))), y0 = Math.floor(Math.max(0, Math.min(...cs.map((c) => c[1]))));
   const x1 = Math.ceil(Math.min(ctx.canvas.width, Math.max(...cs.map((c) => c[0])))), y1 = Math.ceil(Math.min(ctx.canvas.height, Math.max(...cs.map((c) => c[1]))));
   if (x1 <= x0 || y1 <= y0) return;
-  const off = document.createElement('canvas');
-  off.width = x1 - x0; off.height = y1 - y0;
+  // EINE wiederverwendete Hilfsfläche: je Strich eine neue kostete die Grafik bei 480 radierten Strichen
+  // (Seitenvorschau nach jedem Strich) so viel, dass Schreiben danach sekundenlang ruckelte
+  const w = x1 - x0, h = y1 - y0;
+  const off = (cutCanvas ||= document.createElement('canvas'));
+  if (off.width < w || off.height < h) { off.width = Math.max(off.width, w); off.height = Math.max(off.height, h); }
   const o = off.getContext('2d');
+  o.setTransform(1, 0, 0, 1, 0, 0);
+  o.globalCompositeOperation = 'source-over';
+  o.globalAlpha = 1;
+  o.clearRect(0, 0, w, h);
   o.setTransform(T.a, T.b, T.c, T.d, T.e - x0, T.f - y0);
   drawInkPlain(o, a);
   o.globalCompositeOperation = 'destination-out';
@@ -318,9 +292,10 @@ function drawInkCut(ctx, a) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
-  ctx.drawImage(off, x0, y0);
+  ctx.drawImage(off, 0, 0, w, h, x0, y0, w, h);
   ctx.restore();
 }
+let cutCanvas = null;
 
 function drawInkPlain(ctx, a) {
   ctx.strokeStyle = a.color;
@@ -745,15 +720,42 @@ export function eraseInkPart(a, x0, y0, x, y, r, smooth = true) {
 /** Radier-Maske eines Strichs auf die Umgebung des Strichs kürzen (kleinere Dateien) */
 export function trimCut(a) {
   if (!a.cut) return;
-  const b = bbox(a);
-  a.cut = a.cut.map((c) => {
-    // Abschnitt der Spur behalten, wenn er durch die Umgebung des Strichs läuft (Kreis um den Kasten)
-    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = Math.hypot(b.w, b.h) / 2 + c.r + 1;
-    const segNear = (p, q) => q && segDist(cx, cy, p[0], p[1], q[0], q[1]) <= R;
-    const pts = c.pts.filter((p, i) => Math.hypot(p[0] - cx, p[1] - cy) <= R || segNear(p, c.pts[i - 1]) || segNear(p, c.pts[i + 1]));
-    return pts.length ? { r: c.r, e: c.e, pts } : null;
-  }).filter(Boolean);
-  if (!a.cut.length) delete a.cut;
+  const b = bbox(a), out = [], merged = [];
+  // Spurstücke desselben Zugs, die aneinander anschließen, wieder zu einer Linie verbinden
+  for (const c of a.cut) {
+    const l = merged.at(-1), p = l?.pts.at(-1), q = c.pts[0];
+    if (l && l.e === c.e && l.r === c.r && l.pts.length > 1 && c.pts.length > 1 && p[0] === q[0] && p[1] === q[1]) l.pts = [...l.pts, ...c.pts.slice(1)];
+    else merged.push({ r: c.r, e: c.e, pts: c.pts });
+  }
+  for (const c of merged) {
+    // nur Spurabschnitte behalten, die den Kasten des Strichs (plus Radius) berühren; getrennte Durchgänge
+    // als eigene Stücke, sonst verbände eine gerade Linie Austritt und Wiedereintritt
+    const m = c.r + 0.5, x0 = b.x - m, y0 = b.y - m, x1 = b.x + b.w + m, y1 = b.y + b.h + m;
+    const hit = (p, q) => Math.max(p[0], q[0]) >= x0 && Math.min(p[0], q[0]) <= x1 && Math.max(p[1], q[1]) >= y0 && Math.min(p[1], q[1]) <= y1;
+    const add = (pts) => out.push({ r: c.r, e: c.e, pts: simplify(pts, c.r * 0.02) }); // Kante weicht ≤ 2 % des Radius ab
+    if (c.pts.length === 1) { if (hit(c.pts[0], c.pts[0])) add(c.pts); continue; }
+    let run = [];
+    for (let i = 1; i < c.pts.length; i++) {
+      if (hit(c.pts[i - 1], c.pts[i])) { if (!run.length) run.push(c.pts[i - 1]); run.push(c.pts[i]); }
+      else if (run.length) { add(run); run = []; }
+    }
+    if (run.length) add(run);
+  }
+  if (out.length) a.cut = out; else delete a.cut;
+}
+
+/** Teilt eine Punktliste in Stücke, die höchstens size breit/hoch sind; Nachbarstücke teilen sich den Randpunkt */
+export function chunkPoints(pts, size) {
+  const out = [];
+  let cur = [pts[0]], x0 = pts[0][0], x1 = x0, y0 = pts[0][1], y1 = y0;
+  for (let i = 1; i < pts.length; i++) {
+    const [x, y] = pts[i];
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    cur.push(pts[i]);
+    if ((x1 - x0 > size || y1 - y0 > size) && i < pts.length - 1) { out.push(cur); cur = [pts[i]]; x0 = x1 = x; y0 = y1 = y; }
+  }
+  out.push(cur);
+  return out;
 }
 
 /** Vereinfacht Punktliste (Ramer-Douglas-Peucker) für kleine Dateien und glatte Linien. */

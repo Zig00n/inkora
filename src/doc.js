@@ -2,6 +2,7 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { uid } from './util.js';
+import { trimCut } from './draw.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -113,7 +114,9 @@ export class Doc {
     }
     if (data) {
       (data.pages || []).forEach((sp, i) => {
-        if (pages[i] && Array.isArray(sp.annots)) pages[i].annots = sp.annots;
+        if (!pages[i] || !Array.isArray(sp.annots)) return;
+        pages[i].annots = sp.annots;
+        for (const a of sp.annots) if (a.cut) trimCut(a); // ältere Dateien: übergroße Radierspuren verkleinern
       });
     }
     return { src, pages, data, attachments };

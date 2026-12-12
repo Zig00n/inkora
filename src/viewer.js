@@ -1,19 +1,38 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
 import { h, clamp, iconBtn } from './util.js';
 import { pdfjs } from './doc.js';
-import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvgItems, isVector } from './draw.js';
+import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
  *  Ebene neu aufzubauen – sonst rastert die Grafikkarte bei hohem Zoom jedes Mal alle Striche neu */
 function patchSvg(el, items) {
-  const old = el._items || [];
-  let p = 0, s = 0;
-  while (p < old.length && p < items.length && old[p] === items[p]) p++;
-  while (s < old.length - p && s < items.length - p && old[old.length - 1 - s] === items[items.length - 1 - s]) s++;
-  for (let i = old.length - s - 1; i >= p; i--) el.children[i].remove();
-  const html = items.slice(p, items.length - s).map((x) => '<g>' + x + '</g>').join('');
-  if (html) (p ? el.children[p - 1].insertAdjacentHTML('afterend', html) : el.insertAdjacentHTML('afterbegin', html));
-  el._items = items;
+  // je Anmerkung ein <g>, zugeordnet über die ID: auch mehrere verstreute Änderungen (Radierer trifft alte und
+  // neue Striche) bauen nur diese neu auf, nicht alles dazwischen (gemessen: 450 Striche je Bild)
+  const want = new Map();
+  for (let [k, x] of items) { while (want.has(k)) k += '~'; want.set(k, x); }
+  const old = el._keys;
+  if (!old) {
+    el.innerHTML = [...want.values()].map((x) => '<g>' + x + '</g>').join('');
+    let g = el.firstElementChild;
+    el._keys = new Map([...want].map(([k, x]) => { const o = { el: g, html: x }; g = g.nextElementSibling; return [k, o]; }));
+    return;
+  }
+  for (const [k, o] of old) if (want.get(k) !== o.html) o.el.remove();
+  const keys = new Map();
+  let prev = null;
+  for (const [k, x] of want) {
+    let o = old.get(k);
+    if (o?.html !== x) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.innerHTML = x;
+      o = { el: g, html: x };
+    }
+    const at = prev ? prev.nextSibling : el.firstChild;
+    if (at !== o.el) el.insertBefore(o.el, at);
+    keys.set(k, o);
+    prev = o.el;
+  }
+  el._keys = keys;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -247,8 +266,8 @@ export class Viewer {
     else if (extra) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
     const hlA = [], inkA = [];
     for (const a of vec) (isHl(a) ? hlA : inkA).push(a);
-    patchSvg(v.hlS, annotSvgItems(hlA));
-    patchSvg(v.inkS, annotSvgItems(inkA));
+    patchSvg(v.hlS, hlA.map((a) => [a.id, annotSvg(a)]));
+    patchSvg(v.inkS, inkA.map((a) => [a.id, annotSvg(a)]));
     v.hlL.firstChild.innerHTML = v.inkL.firstChild.innerHTML = '';
   }
 

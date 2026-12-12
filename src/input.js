@@ -3,7 +3,7 @@ import { uid, menu, toast } from './util.js';
 import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
-import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, trimCut, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
+import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, trimCut, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
 import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
@@ -807,16 +807,19 @@ export class Input {
         const parts = eraseInkPart(a, prev[0], prev[1], x, y, r, smooth);
         if (parts) {
           changed = true;
-          let cut = a.cut;
-          if (smooth) {
-            // Radierspur nur dort am Strich merken, wo sie ihn berührt: kleine Masken, schnelles Zeichnen
-            const e = cut?.find((c) => c.pts.at(-1) === prev || c.pts.at(-1) === cur);
-            if (e) { if (e.pts.at(-1) !== cur) e.pts.push(cur); }
-            else cut = [...(cut || []), { r, e: (d.eid ||= uid()), pts: prev === cur ? [cur] : [prev, cur] }];
+          let first = true;
+          const add = (points, cut) => { const id = first ? a.id : uid(); first = false; next.push({ ...a, id, points, cut }); (d.cutIds ||= new Set()).add(id); };
+          if (!smooth) { for (const pts of parts) add(pts, a.cut); continue; }
+          // je Bild ein neues Spurstück statt ein wachsendes: sonst ändert sich bei jedem Bild die Maske aller schon
+          // berührten Striche (beim Loslassen fügt trimCut die Stücke wieder zusammen)
+          const cut = [...(a.cut || []), { r, e: (d.eid ||= uid()), pts: prev === cur ? [cur] : [prev, cur] }];
+          // große Striche in Stücke teilen: neu gezeichnet wird immer die ganze Fläche des Strichs, bei 800 % über
+          // eine halbe Seite ~0,5 s je Bild. Nicht bei durchscheinenden Strichen – überlappende Enden würden dunkler
+          const size = 300 / (d.viewer.scale || 1), chunky = !a.fill && !a.hl && (a.opacity ?? 1) >= 1;
+          for (const pts of parts) {
+            const pieces = chunky ? chunkPoints(pts, size) : [pts];
+            for (const q of pieces) add(q, pieces.length === 1 || eraseInkPart({ ...a, points: q }, prev[0], prev[1], x, y, r, true) ? cut : a.cut);
           }
-          parts.forEach((pts, i) => next.push({ ...a, id: i === 0 ? a.id : uid(), points: pts, cut }));
-          (d.cutIds ||= new Set());
-          parts.forEach((_, i) => d.cutIds.add(next[next.length - parts.length + i].id));
           continue;
         }
       } else if (hitTest(a, x, y, r)) {

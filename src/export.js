@@ -26,8 +26,20 @@ async function renderOverlay(doc, page, size, scale, skip = new Set()) {
   const [inkC, inkCtx] = make();
   drawPageAnnots(inkCtx, hlCtx, page, doc, { skip });
   await drawObjects(inkCtx, page, scale);
-  const toPng = async (c) => new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
-  return { hl: hasHl ? await toPng(hlC) : null, ink: hasInk ? await toPng(inkC) : null };
+  return { hl: hasHl ? hlC : null, ink: hasInk ? inkC : null };
+}
+
+/** Zeichenfläche als Bild ins PDF – Pixel direkt statt PNG (kodieren, wieder dekodieren, neu packen hielt
+ *  das Autospeichern bei radierten Seiten ~2 s im Hauptfaden fest); gepackt wird nativ im Hintergrund */
+async function embedCanvas(pdfDoc, c) {
+  const { width: w, height: h } = c, px = c.getContext('2d').getImageData(0, 0, w, h).data, n = w * h;
+  const rgb = new Uint8Array(n * 3), alpha = new Uint8Array(n);
+  for (let i = 0, j = 0, k = 0; i < n; i++, j += 4, k += 3) { rgb[k] = px[j]; rgb[k + 1] = px[j + 1]; rgb[k + 2] = px[j + 2]; alpha[i] = px[j + 3]; }
+  const z = async (b) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const [zc, za] = await Promise.all([z(rgb), z(alpha)]);
+  const ctx = pdfDoc.context, base = { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, BitsPerComponent: 8, Filter: 'FlateDecode' };
+  const smask = ctx.register(ctx.stream(za, { ...base, ColorSpace: 'DeviceGray' }));
+  return ctx.register(ctx.stream(zc, { ...base, ColorSpace: 'DeviceRGB', SMask: smask }));
 }
 
 function waitImages(doc, page) {
@@ -215,15 +227,13 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       return o + 'Q\n';
     };
     if (ov?.hl) {
-      const img = await pdfDoc.embedPng(ov.hl);
-      xo.set(PDFName.of(`InkoraHL${i}`), img.ref);
+      xo.set(PDFName.of(`InkoraHL${i}`), await embedCanvas(pdfDoc, ov.hl));
       gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
       ops += `q /InkoraMul gs ${M.join(' ')} cm /InkoraHL${i} Do Q\n`;
     }
     ops += vecOps(true);
     if (ov?.ink) {
-      const img = await pdfDoc.embedPng(ov.ink);
-      xo.set(PDFName.of(`InkoraInk${i}`), img.ref);
+      xo.set(PDFName.of(`InkoraInk${i}`), await embedCanvas(pdfDoc, ov.ink));
       ops += `q ${M.join(' ')} cm /InkoraInk${i} Do Q\n`;
     }
     ops += vecOps(false);
