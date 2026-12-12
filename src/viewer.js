@@ -20,6 +20,15 @@ export class Viewer {
     this.selection = { pageId: null, ids: new Set() };
     this.editing = null; // {pageId, annotId}
     this.el = h('div.viewer', { tabIndex: -1 });
+    // Maus über der Bildlaufleiste → Leiste hervorheben (CSS .sb-hover)
+    this.el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+      const r = this.el.getBoundingClientRect(), sv = this.el.offsetWidth - this.el.clientWidth, sh = this.el.offsetHeight - this.el.clientHeight;
+      const left = getComputedStyle(this.el).direction === 'rtl'; // „Bildlaufleiste links“
+      const on = (sv > 0 && (left ? e.clientX < r.left + sv : e.clientX > r.right - sv)) || (sh > 0 && e.clientY > r.bottom - sh);
+      if (on !== this.el.classList.contains('sb-hover')) this.el.classList.toggle('sb-hover', on);
+    });
+    this.el.addEventListener('pointerleave', () => this.el.classList.remove('sb-hover'));
     this.pagesEl = h('div.pages');
     this.el.append(this.pagesEl);
     this.io = new IntersectionObserver((ents) => this.onIntersect(ents), { root: this.el, rootMargin: '120% 0px' });
