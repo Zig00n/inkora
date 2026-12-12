@@ -1034,7 +1034,7 @@ class App {
     }
     if (t === 'stamp') {
       g.append(numCombo(o.size, STAMP_SIZES, (s) => { o.size = s; this.saveToolOpts(); }, 'Größe des Stempels', { min: 6, max: 400 }).el);
-      const preview = h('button.btn', { title: 'Stempel wählen', onclick: (e) => this.stampMenu(e.currentTarget) }, h('span.stamp-preview' + (o.plain ? '.plain' : ''), { style: { color: o.color, borderColor: o.color } }, o.text), ' ▾');
+      const preview = h('button.btn', { title: 'Stempel wählen', onclick: (e) => this.stampMenu(e.currentTarget) }, h('span.stamp-preview' + (o.plain ? '.plain' : ''), { style: { color: o.color, borderColor: o.color } }, stampText(o.text)), ' ▾');
       g.append(preview);
     }
     if (target === 'sel' && sel.length === 1 && sel[0].type === 'image') {
@@ -1044,7 +1044,7 @@ class App {
     }
     if (target === 'sel' && sel.every((a) => a.type === 'stamp')) {
       g.append(numCombo(Math.round(sel[0].h), STAMP_SIZES, (s) => this.resizeStamps(sel, s), 'Größe der ausgewählten Stempel', { min: 6, max: 400 }).el);
-      g.append(h('button.btn', { title: 'Motiv der ausgewählten Stempel ändern', onclick: (e) => this.stampMenu(e.currentTarget, (s) => this.restamp(sel, s)) }, h('span.stamp-preview' + (sel[0].plain ? '.plain' : ''), { style: { color: sel[0].color, borderColor: sel[0].color } }, sel[0].text), ' ▾'));
+      g.append(h('button.btn', { title: 'Motiv der ausgewählten Stempel ändern', onclick: (e) => this.stampMenu(e.currentTarget, (s) => this.restamp(sel, s)) }, h('span.stamp-preview' + (sel[0].plain ? '.plain' : ''), { style: { color: sel[0].color, borderColor: sel[0].color } }, stampText(sel[0].text)), ' ▾'));
     }
     if (target === 'sel') {
       g.append(
@@ -1139,7 +1139,7 @@ class App {
     const r = anchor.getBoundingClientRect();
     const o = this.toolOpts.stamp;
     apply ||= (s) => { Object.assign(o, s); this.saveToolOpts(); this.renderToolOpts(); };
-    const tile = (s) => h('button.stamp-tile', { title: stampText(s.text), onclick: () => { m.close(); apply({ plain: false, ...s }); } }, h('span.stamp-preview', { style: { color: s.color, borderColor: s.color } }, stampText(s.text)));
+    const tile = (s) => h('button.stamp-tile' + (stampText(s.text).length > 11 ? '.wide' : ''), { title: stampText(s.text), onclick: () => { m.close(); apply({ plain: false, ...s }); } }, h('span.stamp-preview', { style: { color: s.color, borderColor: s.color } }, stampText(s.text)));
     const emojis = () => import('./emoji.js').then(({ emojiPicker }) => {
       const m2 = menu(r.left, r.bottom + 4, [emojiPicker((e) => { m2.close(); apply({ text: e, color: o.color, plain: true }); })]);
     });
@@ -1199,7 +1199,7 @@ class App {
     const a = viewer.doc.pageById(pageId).annots.find((q) => q.id === id);
     const txt = h('input.mini', { value: a.text, style: { width: '240px' } });
     const col = h('input', { type: 'color', value: a.color });
-    const grid = h('div.stamp-grid', {}, [...this.settings.stamps, ...STAMP_MOTIFS].map((s) => h('button.stamp-tile', {
+    const grid = h('div.stamp-grid', {}, [...this.settings.stamps, ...STAMP_MOTIFS].map((s) => h('button.stamp-tile' + (stampText(s.text).length > 11 ? '.wide' : ''), {
       type: 'button', onclick: () => { txt.value = stampText(s.text); col.value = s.color; },
     }, h('span.stamp-preview', { style: { color: s.color, borderColor: s.color } }, stampText(s.text)))));
     setTimeout(() => txt.select(), 50);

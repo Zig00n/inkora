@@ -412,6 +412,7 @@ body.scroll-left .viewer > * { direction: ltr; }
 .tool-check { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
 .stamp-grid { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; padding: 4px; max-width: 420px; }
 .stamp-tile { border: none; background: transparent; padding: 4px 6px; border-radius: var(--radius); cursor: pointer; text-align: center; }
+.stamp-tile.wide { grid-column: span 2; } /* Datum/Zeit: zwei Spalten statt alle Spalten zu verbreitern */
 .stamp-tile:hover { background: var(--hover); }
 .page svg.ann-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 .page svg.hl-svg { mix-blend-mode: multiply; }
@@ -436,7 +437,8 @@ body.ribbon-edit .fav-group:empty::before { content: 'Favoriten'; color: var(--m
 .rk-dragging { opacity: .3; }
 .rk-ghost { position: fixed; z-index: 1000; pointer-events: none; opacity: .85; display: flex; align-items: center; background: var(--panel-bg); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .rk-mark { width: 3px; align-self: stretch; background: var(--accent); border-radius: 2px; margin: 0 1px; flex: none; }
-.ribbon-edit-bar { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+/* eigene Zeile, damit die Symbole davor ihre Ausrichtung (links/Mitte/rechts) behalten */
+.ribbon-edit-bar { flex: 1 0 100%; justify-content: flex-end; order: 99; padding: 2px 4px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 
 /* Optionsleiste: feste Höhe, kein Umbruch → beim Werkzeugwechsel verschiebt sich nichts */
 #subbar { flex-wrap: nowrap; height: calc(var(--icon-size) + 22px); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
@@ -542,6 +544,7 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .emoji { border: none; background: transparent; font-size: 22px; line-height: 1; padding: 5px 0; border-radius: calc(var(--radius) * .7); cursor: pointer;
   font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
 .emoji:hover { background: var(--hover); }
+.stamp-preview { display: inline-block; white-space: nowrap; line-height: 1.3; }
 .stamp-preview.plain { border: none !important; font-weight: 400; font-size: 18px; padding: 0 2px; }
 
 /* ---------- Reiter der Werkzeugleiste ---------- */
@@ -591,6 +594,12 @@ body.doc-tabs-below #tabbar > .icon-btn { margin: 4px 0 0; }
 /* ---------- Glas-Effekt: Dokument läuft hinter den Leisten durch, die es verwischen ---------- */
 body.glass #tabbar, body.glass #ribbon-tabs, body.glass #ribbon, body.glass #subbar, body.glass #statusbar { position: relative; z-index: 3; }
 body.glass #body { margin: calc(-1 * var(--glass-top, 0px)) 0 calc(-1 * var(--glass-bottom, 0px)); }
+/* Bildlaufleiste beginnt unter den Leisten, obwohl das Dokument dahinter durchläuft */
+body.glass .viewer::-webkit-scrollbar { width: 12px; height: 12px; }
+body.glass .viewer::-webkit-scrollbar-track { margin-top: var(--glass-top, 0px); margin-bottom: var(--glass-bottom, 0px); }
+body.glass .viewer::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, .5); border: 3px solid transparent; border-radius: 6px; background-clip: padding-box; }
+body.glass .viewer::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, .8); }
+body.glass .viewer::-webkit-scrollbar-corner { background: transparent; }
 body.glass .viewer:not(.solo) { padding-top: calc(var(--page-gap) + var(--glass-top, 0px)); padding-bottom: calc(var(--page-gap) + var(--glass-bottom, 0px)); }
 body.glass .viewer.solo { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
 body.glass #sidebar { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }

@@ -306,7 +306,7 @@ export class Input {
           viewer.drawAnnots(d.v, d.a);
           d.straight = true;
         } else if (d.shape) {
-          this.stretchShape(d, x, y);
+          this.stretchShape(d, x, y, e.shiftKey);
         } else if (e.shiftKey) {
           // gerade Linie
           const p0 = d.a.points[0];
@@ -384,10 +384,13 @@ export class Input {
         const lock = sel.length === 1 && sel[0].type === 'image' && app.settings.lockImageRatio;
         const keepRatio = lock !== e.shiftKey; // Umschalt kehrt die Einstellung um
         if (keepRatio && [0, 2, 5, 7].includes(hi) && d.u.w && d.u.h) {
-          const r = d.u.w / d.u.h;
-          const nw = x1 - x0, nh = y1 - y0;
-          if (nw / nh > r) { const cw = nh * r; if ([0, 5].includes(hi)) x0 = x1 - cw; else x1 = x0 + cw; }
-          else { const ch = nw / r; if ([0, 2].includes(hi)) y0 = y1 - ch; else y1 = y0 + ch; }
+          // Ecke = Punkt auf der Diagonalen, der dem Zeiger am nächsten ist: bleibt beim Vergrößern und Verkleinern am Zeiger
+          const { w: W, h: H } = d.u;
+          const left = [0, 5].includes(hi), top = [0, 2].includes(hi);
+          const ax = left ? d.u.x + W : d.u.x, ay = top ? d.u.y + H : d.u.y; // feste Gegenecke
+          const t = Math.max(4 / Math.min(W, H), ((x - ax) * (left ? -W : W) + (y - ay) * (top ? -H : H)) / (W * W + H * H));
+          x0 = left ? ax - W * t : ax; x1 = x0 + W * t;
+          y0 = top ? ay - H * t : ay; y1 = y0 + H * t;
         }
         this.applyTransform(d, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         break;
@@ -488,7 +491,18 @@ export class Input {
       case 'lasso': {
         d.el?.remove();
         if (d.pts.length < 3 || cancel) break;
-        const ids = d.page.annots.filter((a) => { const b = bbox(a); return pointInPoly(b.x + b.w / 2, b.y + b.h / 2, d.pts); }).map((a) => a.id);
+        const ids = d.page.annots.filter((a) => {
+          const b = bbox(a);
+          if (pointInPoly(b.x + b.w / 2, b.y + b.h / 2, d.pts)) return true;
+          // Textfeld: es reicht, den geschriebenen Text einzukreisen (Box kann viel breiter sein)
+          const el = a.type === 'text' && viewer.objElement(d.v.id, a.id);
+          if (!el?.textContent.trim()) return false;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const r = range.getBoundingClientRect();
+          const [tx, ty] = viewer.toPage(d.v, r.left + r.width / 2, r.top + r.height / 2);
+          return pointInPoly(tx, ty, d.pts);
+        }).map((a) => a.id);
         viewer.setSelection(d.v.id, ids);
         break;
       }
@@ -567,16 +581,25 @@ export class Input {
   }
 
   /** Erkannte Form bei weiter gedrücktem Stift in Länge/Größe ziehen: die Seite, an der der Stift ist, folgt ihm */
-  stretchShape(d, x, y) {
+  /** perfect (Umschalt): Kreis/Quadrat mit gleicher Breite und Höhe, Linie in 15°-Schritten */
+  stretchShape(d, x, y, perfect) {
     const a = structuredClone(d.shape0);
     const dx = x - d.shapeAt[0], dy = y - d.shapeAt[1];
-    if (a.type === 'line') { a.x2 += dx; a.y2 += dy; }
-    else {
+    if (a.type === 'line') {
+      a.x2 += dx; a.y2 += dy;
+      if (perfect) {
+        const len = Math.hypot(a.x2 - a.x1, a.y2 - a.y1), step = Math.PI / 12;
+        const ang = Math.round(Math.atan2(a.y2 - a.y1, a.x2 - a.x1) / step) * step;
+        a.x2 = a.x1 + len * Math.cos(ang); a.y2 = a.y1 + len * Math.sin(ang);
+      }
+    } else {
       const b = bbox(a), to = { ...b };
-      if (d.shapeAt[0] >= b.x + b.w / 2) to.w = Math.max(4, b.w + dx);
-      else { to.w = Math.max(4, b.w - dx); to.x = b.x + b.w - to.w; }
-      if (d.shapeAt[1] >= b.y + b.h / 2) to.h = Math.max(4, b.h + dy);
-      else { to.h = Math.max(4, b.h - dy); to.y = b.y + b.h - to.h; }
+      const right = d.shapeAt[0] >= b.x + b.w / 2, down = d.shapeAt[1] >= b.y + b.h / 2;
+      to.w = Math.max(4, b.w + (right ? dx : -dx));
+      to.h = Math.max(4, b.h + (down ? dy : -dy));
+      if (perfect) to.w = to.h = Math.max(to.w, to.h);
+      if (!right) to.x = b.x + b.w - to.w;
+      if (!down) to.y = b.y + b.h - to.h;
       transformAnnot(a, b, to);
       a.width = d.shape0.width;
     }
