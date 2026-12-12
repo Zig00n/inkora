@@ -470,7 +470,7 @@ export class Input {
           // Masken von den gemeinsam genutzten Spur-Objekten lösen und auf die Umgebung des Strichs kürzen
           for (const a of d.v && viewer.doc.pageById(d.v.id)?.annots || []) {
             if (!d.cutIds?.has(a.id) || !a.cut) continue;
-            a.cut = a.cut.map((c) => ({ r: c.r, pts: c.pts.slice() }));
+            a.cut = a.cut.map((c) => ({ r: c.r, e: c.e, pts: c.pts.slice() }));
             trimCut(a);
           }
           viewer.redrawPage(d.v.id);
@@ -812,7 +812,7 @@ export class Input {
             // Radierspur nur dort am Strich merken, wo sie ihn berührt: kleine Masken, schnelles Zeichnen
             const e = cut?.find((c) => c.pts.at(-1) === prev || c.pts.at(-1) === cur);
             if (e) { if (e.pts.at(-1) !== cur) e.pts.push(cur); }
-            else cut = [...(cut || []), { r, pts: prev === cur ? [cur] : [prev, cur] }];
+            else cut = [...(cut || []), { r, e: (d.eid ||= uid()), pts: prev === cur ? [cur] : [prev, cur] }];
           }
           parts.forEach((pts, i) => next.push({ ...a, id: i === 0 ? a.id : uid(), points: pts, cut }));
           (d.cutIds ||= new Set());

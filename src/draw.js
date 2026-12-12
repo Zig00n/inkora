@@ -185,7 +185,7 @@ export const fillAlpha = (a) => a.fillOp ?? (a.opacity ?? 1) * 0.35;
 const n2 = (v) => Math.round(v * 100) / 100;
 const attr = (c) => String(c || '#000').replace(/["<>&]/g, '');
 /** Radier-Maske als SVG-Pfade (schwarz = weg) */
-const cutPaths = (a) => a.cut.map((c) => `<path d="${c.pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('')}${c.pts.length === 1 ? 'h0.01' : ''}" fill="none" stroke="#000" stroke-width="${2 * c.r}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+const cutPaths = (cuts) => cuts.map((c) => `<path d="${c.pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('')}${c.pts.length === 1 ? 'h0.01' : ''}" fill="none" stroke="#000" stroke-width="${2 * c.r}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
 
 export function inkSvg(a) {
   if (!a.points?.length) return '';
@@ -193,7 +193,7 @@ export function inkSvg(a) {
   const b = bbox(a), m = (a.width || 0) + 2;
   const box = `x="${n2(b.x - m)}" y="${n2(b.y - m)}" width="${n2(b.w + 2 * m)}" height="${n2(b.h + 2 * m)}"`;
   const id = 'cut-' + a.id + '-' + (++cutSeq); // eindeutig, auch wenn die Seite in zwei Hälften angezeigt wird
-  return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(a)}</mask><g mask="url(#${id})">${inkSvgPlain(a)}</g>`;
+  return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(a.cut)}</mask><g mask="url(#${id})">${inkSvgPlain(a)}</g>`;
 }
 let cutSeq = 0;
 
@@ -232,6 +232,41 @@ export function arrowGeom(a) {
 export const isVector = (a) => a.type === 'ink' || ((a.type === 'line' && !a.measure) || a.type === 'rect' || a.type === 'ellipse');
 
 /** Anmerkung als SVG-Markup (nur für isVector) */
+/** SVG-Teile einer Ebene (ein Eintrag je Anmerkung). Radierte Striche, die dieselben Radierzüge getroffen haben
+ *  und direkt aufeinander folgen, teilen sich EINE Maske: jede Maske kostet die Grafikkarte eine eigene
+ *  Zwischenfläche, bei 800 % waren 89 Einzelmasken fast eine Sekunde Rasterzeit */
+export function annotSvgItems(list) {
+  const items = [];
+  let grp = null;
+  const flush = () => { if (grp) items.push(cutGroupSvg(grp)); grp = null; };
+  for (const a of list) {
+    if (a.type === 'ink' && a.cut?.length && a.points?.length) {
+      // ältere Radierspuren ohne Zug-Kennung bekommen weiter ihre eigene Maske
+      const key = [...new Set(a.cut.map((c) => c.e || 'L' + a.id))].sort().join(',');
+      if (grp?.key !== key) { flush(); grp = { key, list: [] }; }
+      grp.list.push(a);
+    } else { flush(); items.push(annotSvg(a)); }
+  }
+  flush();
+  return items;
+}
+
+function cutGroupSvg({ list }) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const seen = new Set(), cuts = [];
+  for (const a of list) {
+    const b = bbox(a), m = (a.width || 0) + 2;
+    x0 = Math.min(x0, b.x - m); y0 = Math.min(y0, b.y - m); x1 = Math.max(x1, b.x + b.w + m); y1 = Math.max(y1, b.y + b.h + m);
+    for (const c of a.cut) {
+      const k = c.r + ':' + c.pts.join(' '); // gleiche Spurstücke benachbarter Striche nur einmal zeichnen
+      if (!seen.has(k)) { seen.add(k); cuts.push(c); }
+    }
+  }
+  const box = `x="${n2(x0)}" y="${n2(y0)}" width="${n2(x1 - x0)}" height="${n2(y1 - y0)}"`;
+  const id = 'cut-' + list[0].id;
+  return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(cuts)}</mask><g mask="url(#${id})">${list.map(inkSvgPlain).join('')}</g>`;
+}
+
 export function annotSvg(a) {
   if (a.type === 'ink') return inkSvg(a);
   const op = a.opacity ?? 1;
@@ -613,7 +648,8 @@ export function transformAnnot(a, from, to) {
     case 'ink':
       a.points = a.points.map(([x, y, p]) => [fx(x), fy(y), p]);
       if (a.width && (sx !== 1 || sy !== 1)) a.width = Math.max(0.3, a.width * Math.sqrt(Math.abs(sx * sy)));
-      if (a.cut) a.cut = a.cut.map((c) => ({ r: c.r * Math.sqrt(Math.abs(sx * sy)), pts: c.pts.map(([x, y]) => [fx(x), fy(y)]) }));
+      // verschobene Striche bilden eine eigene Maskengruppe (ihre Spur passt nicht mehr zu den Nachbarn)
+      if (a.cut) a.cut = a.cut.map((c) => ({ r: c.r * Math.sqrt(Math.abs(sx * sy)), e: c.e && c.e.split('*')[0] + '*' + a.id, pts: c.pts.map(([x, y]) => [fx(x), fy(y)]) }));
       break;
     case 'line':
       a.x1 = fx(a.x1); a.y1 = fy(a.y1); a.x2 = fx(a.x2); a.y2 = fy(a.y2);
@@ -645,7 +681,7 @@ export function rotateAnnot90(a, oldH) {
   switch (a.type) {
     case 'ink':
       a.points = a.points.map(([x, y, p]) => [...rp(x, y), p]);
-      if (a.cut) a.cut = a.cut.map((c) => ({ r: c.r, pts: c.pts.map(([x, y]) => rp(x, y)) }));
+      if (a.cut) a.cut = a.cut.map((c) => ({ r: c.r, e: c.e, pts: c.pts.map(([x, y]) => rp(x, y)) }));
       break;
     case 'line': [a.x1, a.y1] = rp(a.x1, a.y1); [a.x2, a.y2] = rp(a.x2, a.y2); break;
     case 'markup':
@@ -715,7 +751,7 @@ export function trimCut(a) {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = Math.hypot(b.w, b.h) / 2 + c.r + 1;
     const segNear = (p, q) => q && segDist(cx, cy, p[0], p[1], q[0], q[1]) <= R;
     const pts = c.pts.filter((p, i) => Math.hypot(p[0] - cx, p[1] - cy) <= R || segNear(p, c.pts[i - 1]) || segNear(p, c.pts[i + 1]));
-    return pts.length ? { r: c.r, pts } : null;
+    return pts.length ? { r: c.r, e: c.e, pts } : null;
   }).filter(Boolean);
   if (!a.cut.length) delete a.cut;
 }

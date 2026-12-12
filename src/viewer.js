@@ -1,7 +1,20 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
 import { h, clamp, iconBtn } from './util.js';
 import { pdfjs } from './doc.js';
-import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector } from './draw.js';
+import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvgItems, isVector } from './draw.js';
+
+/** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
+ *  Ebene neu aufzubauen – sonst rastert die Grafikkarte bei hohem Zoom jedes Mal alle Striche neu */
+function patchSvg(el, items) {
+  const old = el._items || [];
+  let p = 0, s = 0;
+  while (p < old.length && p < items.length && old[p] === items[p]) p++;
+  while (s < old.length - p && s < items.length - p && old[old.length - 1 - s] === items[items.length - 1 - s]) s++;
+  for (let i = old.length - s - 1; i >= p; i--) el.children[i].remove();
+  const html = items.slice(p, items.length - s).map((x) => '<g>' + x + '</g>').join('');
+  if (html) (p ? el.children[p - 1].insertAdjacentHTML('afterend', html) : el.insertAdjacentHTML('afterbegin', html));
+  el._items = items;
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgLayer = (cls) => { const s = document.createElementNS(SVG_NS, 'svg'); s.setAttribute('class', cls); s.setAttribute('preserveAspectRatio', 'none'); return s; };
@@ -232,10 +245,10 @@ export class Viewer {
     drawPageAnnots(ink, hl, p, this.doc, { skip: skip2, onAsync: () => this.drawAnnots(v) });
     if (extra && isVector(extra)) vec.push(extra);
     else if (extra) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
-    let hs = '', is = '';
-    for (const a of vec) { if (isHl(a)) hs += annotSvg(a); else is += annotSvg(a); }
-    v.hlS.innerHTML = hs;
-    v.inkS.innerHTML = is;
+    const hlA = [], inkA = [];
+    for (const a of vec) (isHl(a) ? hlA : inkA).push(a);
+    patchSvg(v.hlS, annotSvgItems(hlA));
+    patchSvg(v.inkS, annotSvgItems(inkA));
     v.hlL.firstChild.innerHTML = v.inkL.firstChild.innerHTML = '';
   }
 
