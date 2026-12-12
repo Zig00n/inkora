@@ -184,9 +184,21 @@ export const fillAlpha = (a) => a.fillOp ?? (a.opacity ?? 1) * 0.35;
 /** Freihand-Strich als SVG-Element (Vektor – scharf in jedem Zoom). Gleiche Kurve wie drawInk. */
 const n2 = (v) => Math.round(v * 100) / 100;
 const attr = (c) => String(c || '#000').replace(/["<>&]/g, '');
+/** Radier-Maske als SVG-Pfade (schwarz = weg) */
+const cutPaths = (a) => a.cut.map((c) => `<path d="${c.pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('')}${c.pts.length === 1 ? 'h0.01' : ''}" fill="none" stroke="#000" stroke-width="${2 * c.r}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+
 export function inkSvg(a) {
+  if (!a.points?.length) return '';
+  if (!a.cut?.length) return inkSvgPlain(a);
+  const b = bbox(a), m = (a.width || 0) + 2;
+  const box = `x="${n2(b.x - m)}" y="${n2(b.y - m)}" width="${n2(b.w + 2 * m)}" height="${n2(b.h + 2 * m)}"`;
+  const id = 'cut-' + a.id + '-' + (++cutSeq); // eindeutig, auch wenn die Seite in zwei Hälften angezeigt wird
+  return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(a)}</mask><g mask="url(#${id})">${inkSvgPlain(a)}</g>`;
+}
+let cutSeq = 0;
+
+function inkSvgPlain(a) {
   const pts = a.points;
-  if (!pts?.length) return '';
   const op = a.opacity ?? 1;
   const o = op < 1 ? ` opacity="${op}"` : '';
   const poly = (q) => q.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + 'Z';
@@ -241,6 +253,41 @@ export function annotSvg(a) {
 }
 
 function drawInk(ctx, a) {
+  if (a.cut?.length) return drawInkCut(ctx, a);
+  drawInkPlain(ctx, a);
+}
+
+/** Strich mit Radier-Maske: auf eine kleine Hilfsfläche (nur um den Strich) zeichnen, Spur ausstanzen, übernehmen */
+function drawInkCut(ctx, a) {
+  const T = ctx.getTransform(), b = bbox(a), m = (a.width || 0) + 2;
+  const cs = [[b.x - m, b.y - m], [b.x + b.w + m, b.y - m], [b.x - m, b.y + b.h + m], [b.x + b.w + m, b.y + b.h + m]].map(([x, y]) => [T.a * x + T.c * y + T.e, T.b * x + T.d * y + T.f]);
+  const x0 = Math.floor(Math.max(0, Math.min(...cs.map((c) => c[0])))), y0 = Math.floor(Math.max(0, Math.min(...cs.map((c) => c[1]))));
+  const x1 = Math.ceil(Math.min(ctx.canvas.width, Math.max(...cs.map((c) => c[0])))), y1 = Math.ceil(Math.min(ctx.canvas.height, Math.max(...cs.map((c) => c[1]))));
+  if (x1 <= x0 || y1 <= y0) return;
+  const off = document.createElement('canvas');
+  off.width = x1 - x0; off.height = y1 - y0;
+  const o = off.getContext('2d');
+  o.setTransform(T.a, T.b, T.c, T.d, T.e - x0, T.f - y0);
+  drawInkPlain(o, a);
+  o.globalCompositeOperation = 'destination-out';
+  o.globalAlpha = 1;
+  o.strokeStyle = '#000';
+  o.lineCap = o.lineJoin = 'round';
+  for (const c of a.cut) {
+    o.lineWidth = 2 * c.r;
+    o.beginPath();
+    c.pts.forEach(([x, y], i) => (i ? o.lineTo(x, y) : o.moveTo(x, y)));
+    if (c.pts.length === 1) o.lineTo(c.pts[0][0] + 0.01, c.pts[0][1]);
+    o.stroke();
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(off, x0, y0);
+  ctx.restore();
+}
+
+function drawInkPlain(ctx, a) {
   ctx.strokeStyle = a.color;
   ctx.lineCap = a.hl ? 'butt' : 'round';
   ctx.lineJoin = 'round';
@@ -566,6 +613,7 @@ export function transformAnnot(a, from, to) {
     case 'ink':
       a.points = a.points.map(([x, y, p]) => [fx(x), fy(y), p]);
       if (a.width && (sx !== 1 || sy !== 1)) a.width = Math.max(0.3, a.width * Math.sqrt(Math.abs(sx * sy)));
+      if (a.cut) a.cut = a.cut.map((c) => ({ r: c.r * Math.sqrt(Math.abs(sx * sy)), pts: c.pts.map(([x, y]) => [fx(x), fy(y)]) }));
       break;
     case 'line':
       a.x1 = fx(a.x1); a.y1 = fy(a.y1); a.x2 = fx(a.x2); a.y2 = fy(a.y2);
@@ -595,7 +643,10 @@ export function transformAnnot(a, from, to) {
 export function rotateAnnot90(a, oldH) {
   const rp = (x, y) => [oldH - y, x];
   switch (a.type) {
-    case 'ink': a.points = a.points.map(([x, y, p]) => [...rp(x, y), p]); break;
+    case 'ink':
+      a.points = a.points.map(([x, y, p]) => [...rp(x, y), p]);
+      if (a.cut) a.cut = a.cut.map((c) => ({ r: c.r, pts: c.pts.map(([x, y]) => rp(x, y)) }));
+      break;
     case 'line': [a.x1, a.y1] = rp(a.x1, a.y1); [a.x2, a.y2] = rp(a.x2, a.y2); break;
     case 'markup':
       a.rects = a.rects.map((r) => { const [cx, cy] = rp(r.x + r.w / 2, r.y + r.h / 2); return { x: cx - r.h / 2, y: cy - r.w / 2, w: r.h, h: r.w }; });
@@ -614,37 +665,52 @@ export function rotateAnnot90(a, oldH) {
   }
 }
 
-/** Teilradierer: entfernt Punkte im Radius, liefert neue Strich-Teile oder null (unverändert) */
-export function eraseInkPart(a, x, y, r) {
-  const R = r + a.width / 2;
-  // Abschnitte nahe am Radierer fein unterteilen: sonst zählen nur die (nach dem Vereinfachen wenigen)
-  // Eckpunkte – der Radierer träfe mitten auf einer Linie nichts oder löschte gleich den ganzen Abschnitt
-  const step = Math.max(R / 3, 0.02);
+/** Teilradierer entlang der Radierer-Strecke (x0,y0)→(x,y) mit Radius r.
+ *  null = Strich nicht berührt. Sonst die übrigen Teile: Nur Punkte, deren Strichbreite ganz unter dem
+ *  Radierer liegt, fallen weg; den Rest schneidet die Radier-Maske (a.cut) exakt und glatt ab. */
+export function eraseInkPart(a, x0, y0, x, y, r) {
+  const w = a.width || 0, R = r + w / 2;
+  const near = (p) => segDist(p[0], p[1], x0, y0, x, y);
+  // Abschnitte nahe am Radierer fein unterteilen, sonst zählen nur die wenigen Eckpunkte
+  const step = Math.max(Math.min(r, w / 2 || r) / 2, 0.02);
   const pts = [];
+  let touched = false;
   a.points.forEach((p, i) => {
     const q = a.points[i - 1];
-    if (q && segDist(x, y, q[0], q[1], p[0], p[1]) <= R) {
+    if (q && Math.min(segDist(x0, y0, q[0], q[1], p[0], p[1]), segDist(x, y, q[0], q[1], p[0], p[1])) <= R + Math.hypot(x - x0, y - y0)) {
       const n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / step);
       for (let k = 1; k < n; k++) {
-        const t = k / n;
-        pts.push([+(q[0] + (p[0] - q[0]) * t).toFixed(2), +(q[1] + (p[1] - q[1]) * t).toFixed(2), +((q[2] ?? 0.5) + ((p[2] ?? 0.5) - (q[2] ?? 0.5)) * t).toFixed(2)]);
+        const t = k / n, m = [+(q[0] + (p[0] - q[0]) * t).toFixed(2), +(q[1] + (p[1] - q[1]) * t).toFixed(2), +((q[2] ?? 0.5) + ((p[2] ?? 0.5) - (q[2] ?? 0.5)) * t).toFixed(2)];
+        if (near(m) <= R) touched = true;
+        pts.push(m);
       }
     }
+    if (near(p) <= R) touched = true;
     pts.push(p);
   });
-  let changed = false;
+  if (!touched && !(a.fill && pointInPoly(x, y, a.points))) return null;
   const parts = [];
   let cur = [];
   for (const p of pts) {
-    if (Math.hypot(p[0] - x, p[1] - y) <= R) {
-      changed = true;
-      if (cur.length) parts.push(cur);
-      cur = [];
-    } else cur.push(p);
+    if (near(p) + w / 2 <= r) { if (cur.length) parts.push(cur); cur = []; } // ganz überdeckt
+    else cur.push(p);
   }
   if (cur.length) parts.push(cur);
-  if (!changed) return null;
-  return parts.filter((pp) => pp.length > 1);
+  return a.fill ? (parts.length ? [a.points] : []) : parts; // Füllflächen nicht zerteilen, nur maskieren
+}
+
+/** Radier-Maske eines Strichs auf die Umgebung des Strichs kürzen (kleinere Dateien) */
+export function trimCut(a) {
+  if (!a.cut) return;
+  const b = bbox(a);
+  a.cut = a.cut.map((c) => {
+    // Abschnitt der Spur behalten, wenn er durch die Umgebung des Strichs läuft (Kreis um den Kasten)
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = Math.hypot(b.w, b.h) / 2 + c.r + 1;
+    const segNear = (p, q) => q && segDist(cx, cy, p[0], p[1], q[0], q[1]) <= R;
+    const pts = c.pts.filter((p, i) => Math.hypot(p[0] - cx, p[1] - cy) <= R || segNear(p, c.pts[i - 1]) || segNear(p, c.pts[i + 1]));
+    return pts.length ? { r: c.r, pts } : null;
+  }).filter(Boolean);
+  if (!a.cut.length) delete a.cut;
 }
 
 /** Vereinfacht Punktliste (Ramer-Douglas-Peucker) für kleine Dateien und glatte Linien. */

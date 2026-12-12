@@ -3,7 +3,7 @@ import { uid, menu, toast } from './util.js';
 import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
-import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
+import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, trimCut, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
 import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
@@ -465,7 +465,15 @@ export class Input {
         break;
       }
       case 'erase':
-        if (d.changed) viewer.redrawPage(d.v.id);
+        if (d.changed) {
+          // Masken vom gemeinsamen Spur-Objekt lösen und auf die Umgebung des Strichs kürzen
+          for (const a of d.v && viewer.doc.pageById(d.v.id)?.annots || []) {
+            if (!d.cutIds?.has(a.id) || !a.cut) continue;
+            a.cut = a.cut.map((c) => ({ r: c.r, pts: c.pts.slice() }));
+            trimCut(a);
+          }
+          viewer.redrawPage(d.v.id);
+        }
         break;
       case 'shape': {
         const b = bbox(d.a);
@@ -787,15 +795,22 @@ export class Input {
     const o = this.opts('eraser');
     const r = (o.width || 8) / 2;
     const page = d.viewer.doc.pageById(d.v.id);
+    // Radierspur dieses Zugs: wird als Maske an jeden berührten Strich gehängt (glatter Rand)
+    const spur = (d.spur ||= { r, pts: [] });
+    const [x0, y0] = spur.pts.at(-1) || [x, y];
+    spur.pts.push([+x.toFixed(2), +y.toFixed(2)]);
     let changed = false;
     const next = [];
     for (const a of page.annots) {
       if (a.type === 'text' || a.type === 'note' || a.type === 'image') { next.push(a); continue; }
       if ((d.mode || o.mode) === 'point' && a.type === 'ink') {
-        const parts = eraseInkPart(a, x, y, r);
+        const parts = eraseInkPart(a, x0, y0, x, y, r);
         if (parts) {
           changed = true;
-          parts.forEach((pts, i) => next.push({ ...a, id: i === 0 ? a.id : uid(), points: pts }));
+          const cut = a.cut?.includes(spur) ? a.cut : [...(a.cut || []), spur];
+          parts.forEach((pts, i) => next.push({ ...a, id: i === 0 ? a.id : uid(), points: pts, cut }));
+          (d.cutIds ||= new Set());
+          parts.forEach((_, i) => d.cutIds.add(next[next.length - parts.length + i].id));
           continue;
         }
       } else if (hitTest(a, x, y, r)) {

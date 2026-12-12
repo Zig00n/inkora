@@ -181,7 +181,8 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     if (!p.annots.length || !overlay) continue;
     const size = doc.pageSize(p);
     // Freihand-Striche als Vektoren (gestochen scharf in jedem Zoom), Rest als Bild
-    const vec = p.annots.filter((a) => isVector(a) && (a.type !== 'ink' || a.points?.length));
+    // radierte Striche (Maske) als Bild – PDF-Vektoren können die Radierspur nicht einfach ausstanzen
+    const vec = p.annots.filter((a) => isVector(a) && !a.cut && (a.type !== 'ink' || a.points?.length));
     const ov = await renderOverlay(doc, p, size, scale, new Set(vec.map((a) => a.id)));
     if (!ov && !vec.length) continue;
 
