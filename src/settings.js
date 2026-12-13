@@ -435,6 +435,7 @@ export function openSettings(app, start = 'Design') {
     ],
     'Hilfslinien': () => [
       h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Raster über den Seiten zum genauen Ausrichten (nur Anzeige, wird nicht gespeichert). Ein-/ausschalten: Strg+H'),
+      row('Hilfslinien einblenden', 'gilt sofort, für alle offenen Dokumente', h('input', { type: 'checkbox', checked: !!app.showGuides, onchange: (e) => app.toggleView('showGuides', e.target.checked) })),
       range('guideSpacing', 'Abstand', 1, 100, 0.5, ' mm'),
       color('guideColor', 'Farbe'),
     ],

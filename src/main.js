@@ -47,7 +47,7 @@ const RIBBON_TABS = [['file', 'Datei'], ['start', 'Start'], ['draw', 'Zeichnen']
 const BARS = { 'rt-right': 'head', ribbon: null, subbar: 'sub', 'st-tools': 'bottom' }; // Leiste → Liste (ribbon: Liste des aktiven Reiters; rt-right: rechts neben den Reitern)
 // Ein-/ausblendbare Gruppen der Werkzeugleiste (Einstellungen → Werkzeugleiste)
 const RIBBON_GROUPS = [
-  ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme, Graphen'], ['ruler', 'Lineal'],
+  ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme, Graphen'], ['ruler', 'Lineal'], ['guides', 'Hilfslinien'],
   ['g:fav', 'Favoriten'], ['g:opts', 'Werkzeug-Optionen (Farben, Breiten)'], ['g:pages', 'Seiten (einfügen, drehen, löschen, Dokument)'],
   ['g:zoom', 'Zoom'], ['g:view', 'Ansicht (Seitenleiste, Ansicht, Präsentation)'],
 ];
@@ -501,7 +501,7 @@ class App {
       tabs: {
         file: ['file:open', 'file:save', 'file:export', 'file:print'],
         start: ['select', 'hand', 'pen', 'highlighter', 'eraser', 'text', '|', 'lasso', 'textmark', 'textselect', '|', 'laser'],
-        draw: ['line', 'arrow', 'rect', 'ellipse', 'polygon', '|', 'fill', 'measure', 'ruler'],
+        draw: ['line', 'arrow', 'rect', 'ellipse', 'polygon', '|', 'fill', 'measure', 'ruler', 'guides'],
         insert: ['note', 'stamp', 'image', 'math', '|', 'snapshot'],
         pages: ['page:nav', 'page:add', 'page:pick', 'page:rotate', 'page:del', 'page:doc'],
         view: ['zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'zoom', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
@@ -552,6 +552,9 @@ class App {
     this.rulerBtn = B('PencilRuler', 'Lineal (U) – Striche entlang der Kante werden gerade', () => this.toggleRuler(), 'Lineal');
     this.rulerBtn.classList.toggle('active', !!this.ruler?.on);
     add('ruler', 'ruler', this.rulerBtn);
+    this.guidesBtn = B('Grid3x3', 'Hilfslinien ein/aus (Strg+H) – Abstand und Farbe dann in der unteren Leiste', () => this.toggleView('showGuides'), 'Hilfslinien');
+    this.guidesBtn.classList.toggle('active', !!this.showGuides);
+    add('guides', 'guides', this.guidesBtn);
     if (this.settings.pageNav === 'top') add('page:nav', 'page:nav', this.pageNav);
     add('page:add', 'g:pages', B('FilePlus', 'Seite einfügen', menuAt((x, y) => this.doc && this.pages.newPageMenu(x, y, this.viewer.current + 1)), 'Seite +'));
     add('page:pick', 'g:pages', B('FileSearch', 'Einzelne Seiten aus einer anderen PDF auswählen und nach der aktuellen Seite einfügen', () => this.doc ? this.pages.insertPdfPages(this.viewer.current + 1) : toast('Bitte zuerst ein Dokument öffnen.', true), 'Aus PDF'));
@@ -874,9 +877,11 @@ class App {
     this.viewer?.fitWidth();
   }
 
-  toggleView(key) {
-    this[key] = !this[key];
+  toggleView(key, on = !this[key]) {
+    this[key] = on;
     for (const v of this.allViewers()) v.applyView();
+    this.guidesBtn?.classList.toggle('active', !!this.showGuides);
+    this.renderToolOpts(); // Abstand/Farbe der Hilfslinien in der unteren Leiste
     toast(key === 'showGuides' ? (this.showGuides ? 'Hilfslinien an' : 'Hilfslinien aus') : (this.hideAnnots ? 'Anmerkungen versteckt' : 'Anmerkungen sichtbar'));
   }
 
@@ -947,6 +952,23 @@ class App {
 
   /** Optionen (Farben, Breiten) des aktiven Werkzeugs bzw. der Auswahl */
   renderToolOpts() {
+    this.renderToolOptsFor();
+    if (this.showGuides && this.optsGroup) this.optsGroup.append(...this.guideOpts());
+  }
+
+  /** Abstand und Farbe der Hilfslinien, solange sie eingeblendet sind (hinter den Werkzeug-Optionen) */
+  guideOpts() {
+    const s = this.settings;
+    const apply = () => { this.saveSettings(); for (const v of this.allViewers()) v.applyView(); };
+    const sw = h('button.swatch.active', { style: { background: s.guideColor }, title: 'Farbe der Hilfslinien', onclick: () => {
+      const r = sw.getBoundingClientRect();
+      const m = menu(r.left, r.bottom + 4, [colorPicker(s.guideColor, (c) => { m.close(); s.guideColor = c; sw.style.background = c; apply(); }, 'Übernehmen')]);
+    } });
+    return [h('div.sep'), icon('Grid3x3'), numCombo(s.guideSpacing, [2, 5, 10, 15, 20, 25], (v) => { s.guideSpacing = v; apply(); }, 'Abstand der Hilfslinien in mm', { min: 1, max: 100 }).el,
+      h('span', { style: { color: 'var(--muted)', fontSize: '12px' } }, 'mm'), sw];
+  }
+
+  renderToolOptsFor() {
     const g = this.optsGroup;
     if (!g) return;
     g.innerHTML = '';
