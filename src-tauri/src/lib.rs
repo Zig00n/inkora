@@ -66,7 +66,8 @@ fn init_sentry() -> sentry::ClientInitGuard {
             return None;
         }
         e.server_name = None; // Rechnername
-        e.user = None;
+        // Ohne Angabe nimmt Sentry die IP der Verbindung und leitet daraus Stadt/Land ab: leere Adresse vorgeben
+        e.user = Some(sentry::User { ip_address: Some(sentry::protocol::IpAddress::Exact([0, 0, 0, 0].into())), ..Default::default() });
         Some(e)
     }));
     sentry::init(("https://003d342f5d64f25059e18c5421a3a43d@o4512594584731648.ingest.de.sentry.io/4512594611077200", o))

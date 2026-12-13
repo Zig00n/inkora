@@ -29,6 +29,17 @@ const latest = path.join(dir, 'latest.json');
 const info = { version, notes, pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe), 'windows-aarch64': entry(arm.length ? armExe : exe) } };
 const writeLatest = () => fs.writeFileSync(latest, JSON.stringify(info, null, 2));
 
+// 0. Symbole des Rust-Kerns (.pdb) an Sentry, damit Absturzberichte Funktionsnamen und Zeilen zeigen.
+//    Die Source Maps der Oberfläche hat schon der Build hochgeladen (scripts/build-release.ps1 → vite.config.js).
+const tokenFile = path.join(os.homedir(), '.inkora-keys', 'sentry.token');
+if (fs.existsSync(tokenFile)) {
+  const pdbs = [path.join(nsis, '..', '..', 'inkora.pdb'), path.join(armExe, '..', '..', '..', 'inkora.pdb')].filter((f) => fs.existsSync(f));
+  execFileSync(process.execPath, ['node_modules/sentry/dist/bin.cjs', 'debug-files', 'upload', '--type', 'pdb', ...pdbs], {
+    stdio: 'inherit',
+    env: { ...process.env, SENTRY_AUTH_TOKEN: fs.readFileSync(tokenFile, 'utf8').trim(), SENTRY_ORG: 'inkora-0r', SENTRY_PROJECT: 'inkora', SENTRY_URL: 'https://de.sentry.io' },
+  });
+} else console.warn('Kein Sentry-Token (~/.inkora-keys/sentry.token): Symbole werden nicht hochgeladen.');
+
 // 1. Tag hochladen → GitHub baut die Mac-App. Windows gleich veröffentlichen.
 if (!run('git', 'tag', '--list', tag)) run('git', 'tag', tag);
 const sha = run('git', 'rev-parse', 'HEAD');

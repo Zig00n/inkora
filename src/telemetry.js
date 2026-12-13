@@ -18,7 +18,8 @@ export const scrub = (t) => (typeof t === 'string' ? t.replace(WIN, '<Pfad>').re
 
 function clean(e) {
   if (!settings?.crashReports) return null;
-  delete e.user; delete e.server_name;
+  // Ohne Angabe nimmt Sentry die IP der Verbindung und leitet daraus Stadt/Land ab: leere Adresse vorgeben
+  e.user = { ip_address: '0.0.0.0' }; delete e.server_name;
   if (e.message) e.message = scrub(e.message);
   for (const x of e.exception?.values || []) x.value = scrub(x.value);
   e.breadcrumbs = (e.breadcrumbs || []).filter((b) => b.category === 'ui.click' || b.category === 'navigation');
