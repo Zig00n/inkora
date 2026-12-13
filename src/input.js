@@ -390,11 +390,13 @@ export class Input {
         const lock = sel.length === 1 && sel[0].type === 'image' && app.settings.lockImageRatio;
         const keepRatio = lock !== e.shiftKey; // Umschalt kehrt die Einstellung um
         if (keepRatio && [0, 2, 5, 7].includes(hi) && d.u.w && d.u.h) {
-          // Ecke = Punkt auf der Diagonalen, der dem Zeiger am nächsten ist: bleibt beim Vergrößern und Verkleinern am Zeiger
+          // Größe ändert sich nur, wenn der Zeiger in beide Richtungen zugleich nach außen (bzw. innen) geht – also diagonal;
+          // reines Hoch/Runter oder Links/Rechts an der Ecke lässt die Größe stehen
           const { w: W, h: H } = d.u;
           const left = [0, 5].includes(hi), top = [0, 2].includes(hi);
           const ax = left ? d.u.x + W : d.u.x, ay = top ? d.u.y + H : d.u.y; // feste Gegenecke
-          const t = Math.max(4 / Math.min(W, H), ((x - ax) * (left ? -W : W) + (y - ay) * (top ? -H : H)) / (W * W + H * H));
+          const tx = (x - ax) / (left ? -W : W), ty = (y - ay) / (top ? -H : H);
+          const t = Math.max(4 / Math.min(W, H), tx > 1 && ty > 1 ? Math.min(tx, ty) : tx < 1 && ty < 1 ? Math.max(tx, ty) : 1);
           x0 = left ? ax - W * t : ax; x1 = x0 + W * t;
           y0 = top ? ay - H * t : ay; y1 = y0 + H * t;
         }
