@@ -46,7 +46,16 @@
         "role": "Editor"
       }
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "licenseFile": "license.txt",
+    "windows": {
+      "nsis": {
+        "languages": [
+          "German",
+          "English"
+        ]
+      }
+    }
   },
   "plugins": {
     "updater": {

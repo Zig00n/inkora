@@ -8,3 +8,4 @@ src-tauri/.cargo/
 *.key.pub
 *.log
 .claude/
+src-tauri/license.txt
