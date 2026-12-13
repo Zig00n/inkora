@@ -439,7 +439,6 @@ body.scroll-left .viewer > * { direction: ltr; }
 #ribbon > .sep, #subbar > .sep { width: 1px; align-self: stretch; margin: 3px 6px; background: var(--bar-border); flex: none; }
 body.ribbon-edit #ribbon, body.ribbon-edit #subbar { outline: 2px dashed var(--accent); outline-offset: -3px; }
 body.ribbon-edit [data-rk] { cursor: grab; touch-action: none; }
-body.ribbon-edit #rt-right { min-width: 64px; min-height: 26px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 6px; }
 body.ribbon-edit .ribbon-tab { cursor: grab; touch-action: none; }
 body.ribbon-edit [data-rk]:hover { background: var(--hover); border-radius: 6px; }
 body.ribbon-edit #ribbon > .sep, body.ribbon-edit #subbar > .sep { width: 6px; margin: 3px 3px; background: repeating-linear-gradient(var(--muted) 0 3px, transparent 3px 6px); background-size: 2px 100%; background-repeat: no-repeat; background-position: center; }
@@ -571,13 +570,13 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .show-labels #ribbon { min-height: calc(var(--icon-size) + 32px); }
 
 /* Symbole in der unteren Leiste */
-#st-tools { display: flex; align-items: center; gap: 2px; }
-#st-tools:empty { display: none; }
-#st-tools > .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--bar-border); }
-#st-tools .icon-btn .lbl { display: none; }
-body.ribbon-edit #st-tools { display: flex; min-width: 120px; min-height: 26px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 4px; }
-body.ribbon-edit #st-tools:empty::before { content: 'Hierher ziehen'; color: var(--muted); padding: 0 6px; }
-body.ribbon-edit #st-tools [data-rk] { cursor: grab; touch-action: none; }
+#st-tools, #st-tools-l { display: flex; align-items: center; gap: 2px; }
+#st-tools:empty, #st-tools-l:empty { display: none; }
+#st-tools > .sep, #st-tools-l > .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--bar-border); }
+#st-tools .icon-btn .lbl, #st-tools-l .icon-btn .lbl { display: none; }
+body.ribbon-edit #st-tools, body.ribbon-edit #st-tools-l { display: flex; min-width: 120px; min-height: 26px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 4px; }
+body.ribbon-edit #st-tools:empty::before, body.ribbon-edit #st-tools-l:empty::before { content: 'Hierher ziehen'; color: var(--muted); padding: 0 6px; }
+body.ribbon-edit #st-tools [data-rk], body.ribbon-edit #st-tools-l [data-rk] { cursor: grab; touch-action: none; }
 
 /* ---------- Seiten aus PDF auswählen ---------- */
 .pick { width: min(720px, 80vw); }
@@ -591,11 +590,13 @@ body.ribbon-edit #st-tools [data-rk] { cursor: grab; touch-action: none; }
 .pick-page.on .pick-thumb { outline: 3px solid var(--accent); }
 #ribbon-tabs { display: grid; grid-template-columns: var(--rt-cols, max-content max-content 1fr); align-items: end; }
 #ribbon-tabs[hidden] { display: none; }
-.rt-side, .rt-mid, #rt-right { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
+.rt-side, .rt-mid, #rt-left, #rt-right { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
 .rt-r { justify-content: flex-end; }
-.rt-side > .icon-btn, #rt-right > .icon-btn { margin-bottom: 2px; }
-#rt-right > .icon-btn .lbl { display: none; }
-body.ribbon-edit #rt-right { min-width: 60px; min-height: 30px; outline: 1px dashed var(--bar-border); border-radius: var(--radius); }
+.rt-side > .icon-btn, #rt-left > .icon-btn, #rt-right > .icon-btn { margin-bottom: 2px; }
+#rt-left > .icon-btn .lbl, #rt-right > .icon-btn .lbl { display: none; }
+/* Anordnen-Modus: Ablageplätze links/rechts neben den Reitern sichtbar machen */
+body.ribbon-edit #rt-left, body.ribbon-edit #rt-right { min-width: 64px; min-height: 30px; margin: 0 6px 2px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: var(--radius); }
+body.ribbon-edit #rt-left:empty::before, body.ribbon-edit #rt-right:empty::before { content: 'Hierher ziehen'; color: var(--muted); font-size: 11px; margin: auto; padding: 0 6px; }
 /* Dateileiste unter den Werkzeugen: Reiter hängen nach unten */
 body.doc-tabs-below #tabbar { align-items: flex-start; padding: 0 8px 6px; border-bottom: 1px solid var(--bar-border); border-top: 1px solid var(--bar-border); }
 body.doc-tabs-below .tab { border-radius: 0 0 var(--radius) var(--radius); border: 1px solid transparent; border-top: none; }

@@ -44,7 +44,7 @@ const TOOLS2 = [
 ];
 // Reiter der Werkzeugleiste (wie ein Menüband): [id, Name]
 const RIBBON_TABS = [['file', 'Datei'], ['start', 'Start'], ['draw', 'Zeichnen'], ['insert', 'Einfügen'], ['pages', 'Seiten'], ['view', 'Ansicht']];
-const BARS = { 'rt-right': 'head', ribbon: null, subbar: 'sub', 'st-tools': 'bottom' }; // Leiste → Liste (ribbon: Liste des aktiven Reiters; rt-right: rechts neben den Reitern)
+const BARS = { 'rt-left': 'headL', 'rt-right': 'head', ribbon: null, subbar: 'sub', 'st-tools-l': 'bottomL', 'st-tools': 'bottom' }; // Leiste → Liste (ribbon: Liste des aktiven Reiters; rt-left/rt-right: links/rechts neben den Reitern; st-tools-l/st-tools: Statusleiste links/rechts)
 // Ein-/ausblendbare Gruppen der Werkzeugleiste (Einstellungen → Werkzeugleiste)
 const RIBBON_GROUPS = [
   ['g:file', 'Datei (Öffnen, Speichern, Export, Drucken)'], ['g:undo', 'Rückgängig / Wiederholen'], ['image', 'Bild einfügen'], ['math', 'Formeln, Tabellen, KV-Diagramme, Graphen'], ['ruler', 'Lineal'], ['guides', 'Hilfslinien'],
@@ -514,8 +514,10 @@ class App {
         pages: ['page:nav', 'page:add', 'page:pick', 'page:rotate', 'page:del', 'page:doc'],
         view: ['zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'zoom', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
       },
+      headL: [],
       head: ['undo', 'redo'],
       sub: ['opts', '|', 'fav'],
+      bottomL: [],
       bottom: [],
     };
   }
@@ -533,7 +535,7 @@ class App {
     if (!L?.tabs || !L?.sub) return def; // auch: Anordnung aus der Zeit vor den Reitern
     const seen = new Set();
     const ok = (k) => k === '|' || (items[k] && !seen.has(k) && seen.add(k));
-    const out = { tabs: {}, head: (L.head || []).filter(ok), sub: L.sub.filter(ok), bottom: (L.bottom || []).filter(ok) };
+    const out = { tabs: {}, headL: (L.headL || []).filter(ok), head: (L.head || []).filter(ok), sub: L.sub.filter(ok), bottomL: (L.bottomL || []).filter(ok), bottom: (L.bottom || []).filter(ok) };
     for (const [id] of RIBBON_TABS) out.tabs[id] = (L.tabs[id] || []).filter(ok);
     // neue Symbole (z. B. nach einem Update) an ihren Standardplatz
     for (const [id] of RIBBON_TABS) for (const k of def.tabs[id]) if (k !== '|' && items[k] && !seen.has(k)) { seen.add(k); out.tabs[id].push(k); }
@@ -606,7 +608,7 @@ class App {
     const flat = this.settings.ribbonTabs === false;
     for (const id of Object.keys(BARS)) {
       const bar = document.getElementById(id);
-      if (!bar) continue; // rt-right fehlt ohne Reiter
+      if (!bar) continue; // rt-left/rt-right fehlen ohne Reiter
       bar.innerHTML = '';
       const names = BARS[id] ? [BARS[id]] : flat ? ['head', ...this.ribbonTabs.map(([t]) => 'tab:' + t)] : ['tab:' + this.ribbonTab];
       for (const name of names) {
@@ -674,7 +676,7 @@ class App {
     row.hidden = this.settings.ribbonTabs === false;
     if (row.hidden) return row.replaceChildren();
     row.replaceChildren(
-      h('div.rt-side.rt-l'),
+      h('div.rt-side.rt-l', {}, h('div#rt-left')),
       h('div.rt-mid', {}, ...this.ribbonTabs.map(([id, label]) => {
         const b = h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
           onclick: () => { if (b.dragged || this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label);
@@ -778,6 +780,7 @@ class App {
   /** Im Anordnen-Modus: Symbol greifen und an neue Stelle (auch andere Leiste) ziehen */
   bindRibbonDrag() {
     for (const id of Object.keys(BARS)) {
+      if (id === 'rt-left') continue; // liegt wie rt-right in der Reiterzeile: deren Zuhörer reicht
       const bar = document.getElementById(id === 'rt-right' ? 'ribbon-tabs' : id); // rt-right wird bei jedem Aufbau neu erzeugt
       // Leisten-Menü nur auf freier Fläche; auf Symbolen gilt deren eigener Rechtsklick (z. B. Favorit entfernen)
       bar.oncontextmenu = (e) => { e.preventDefault(); if (!e.target.closest('button, input, select, .width-dot, .zoom-label, .swatch')) this.ribbonMenu(e.clientX, e.clientY); };
@@ -1007,7 +1010,7 @@ class App {
       const m = menu(r.left, r.bottom + 4, [colorPicker(s.guideColor, (c) => { m.close(); s.guideColor = c; sw.style.background = c; apply(); }, 'Übernehmen')]);
     } });
     return [h('div.sep'), icon('Grid3x3'), numCombo(s.guideSpacing, [2, 5, 10, 15, 20, 25], (v) => { s.guideSpacing = v; apply(); }, 'Abstand der Hilfslinien in mm', { min: 1, max: 100 }).el,
-      h('span', { style: { color: 'var(--muted)', fontSize: '12px' } }, 'mm'), sw];
+      h('span', { style: { color: 'var(--muted)', fontSize: '12px', margin: '0 8px 0 4px' } }, 'mm'), sw];
   }
 
   renderToolOptsFor() {
