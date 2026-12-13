@@ -514,6 +514,8 @@ class App {
 
   /** Liste zu einem Namen: 'tab:start', 'sub', 'bottom' */
   layoutList(name, L = this.layout) { return name.startsWith('tab:') ? L.tabs[name.slice(4)] : L[name]; }
+  /** Reiter in der vom Nutzer gewählten Reihenfolge (neue Reiter hinten) */
+  get ribbonTabs() { const o = this.settings.ribbonTabOrder || []; const at = (id) => { const i = o.indexOf(id); return i < 0 ? 100 + RIBBON_TABS.findIndex(([t]) => t === id) : i; }; return [...RIBBON_TABS].sort((a, b) => at(a[0]) - at(b[0])); }
   get ribbonTab() { const t = this.settings.ribbonTab; return RIBBON_TABS.some(([id]) => id === t) ? t : 'start'; }
 
   /** Gespeicherte Anordnung, ergänzt um neue / bereinigt um unbekannte Einträge */
@@ -598,7 +600,7 @@ class App {
       const bar = document.getElementById(id);
       if (!bar) continue; // rt-right fehlt ohne Reiter
       bar.innerHTML = '';
-      const names = BARS[id] ? [BARS[id]] : flat ? ['head', ...RIBBON_TABS.map(([t]) => 'tab:' + t)] : ['tab:' + this.ribbonTab];
+      const names = BARS[id] ? [BARS[id]] : flat ? ['head', ...this.ribbonTabs.map(([t]) => 'tab:' + t)] : ['tab:' + this.ribbonTab];
       for (const name of names) {
       if (bar.lastElementChild) bar.append(h('div.sep'));
       this.layoutList(name, L).forEach((k, i) => {
@@ -619,9 +621,9 @@ class App {
     const sub = document.getElementById('subbar');
     if (edit) {
       sub.append(h('div.ribbon-edit-bar', {},
-        h('span', {}, 'Symbole ziehen – auf einen anderen Reiter, in diese Leiste oder in die untere Leiste'),
+        h('span', {}, 'Symbole ziehen – auf einen anderen Reiter, in eine Leiste oder neben die Reiter. Reiter anklicken = wechseln, seitlich ziehen = umsortieren'),
         h('button.btn', { onclick: () => { this.layout.tabs[this.ribbonTab].push('|'); this.saveRibbonLayout(); } }, '+ Trennlinie'),
-        h('button.btn', { onclick: () => { this.settings.toolbarLayout = null; this.saveSettings(); this.buildRibbon(); } }, 'Zurücksetzen'),
+        h('button.btn', { onclick: () => { this.settings.toolbarLayout = null; this.settings.ribbonTabOrder = null; this.saveSettings(); this.buildRibbon(); this.updateUndo(); } }, 'Zurücksetzen'),
         h('button.btn.primary', { onclick: () => this.setRibbonEdit(false) }, 'Fertig')));
     }
     // Text-Formatleiste direkt hinter die Werkzeug-Optionen (keine eigene Leiste → Seiten springen nicht)
@@ -665,10 +667,41 @@ class App {
     if (row.hidden) return row.replaceChildren();
     row.replaceChildren(
       h('div.rt-side.rt-l'),
-      h('div.rt-mid', {}, ...RIBBON_TABS.map(([id, label]) => h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
-        onclick: () => { if (this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label))),
+      h('div.rt-mid', {}, ...this.ribbonTabs.map(([id, label]) => {
+        const b = h('button.ribbon-tab' + (id === cur ? '.active' : ''), { type: 'button', 'data-tab': id,
+          onclick: () => { if (b.dragged || this.ribbonTab === id) return; this.settings.ribbonTab = id; this.saveSettings(); this.buildRibbon(); } }, label);
+        if (this.ribbonEdit) this.dragTab(b);
+        return b;
+      })),
       h('div.rt-side.rt-r', {}, h('div#rt-right')),
     );
+  }
+
+  /** Anordnen-Modus: Reiter seitlich ziehen = Reihenfolge ändern (ohne Bewegung bleibt es ein Klick) */
+  dragTab(b) {
+    b.style.touchAction = 'none';
+    b.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      b.dragged = false;
+      const move = (ev) => {
+        if (!b.dragged && Math.abs(ev.clientX - e.clientX) < 6) return;
+        b.dragged = true; b.classList.add('rk-dragging');
+        const over = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.classList?.contains('ribbon-tab'));
+        if (!over || over === b) return;
+        const r = over.getBoundingClientRect();
+        over.parentNode.insertBefore(b, ev.clientX < r.left + r.width / 2 ? over : over.nextSibling);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        b.classList.remove('rk-dragging');
+        if (!b.dragged) return;
+        this.settings.ribbonTabOrder = [...b.parentNode.children].map((n) => n.dataset.tab);
+        this.saveSettings();
+        setTimeout(() => this.buildRibbon()); // nach dem Klick, den das Loslassen auslöst
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up, { once: true });
+    };
   }
 
   /** Seitenwechsel ‹ 3 / 12 › – unten in der Statusleiste oder oben in der Werkzeugleiste */
@@ -730,6 +763,7 @@ class App {
   setRibbonEdit(on) {
     this.ribbonEdit = on;
     this.buildRibbon();
+    this.updateUndo();
     if (on) toast('Symbole mit der Maus oder dem Stift an die gewünschte Stelle ziehen. Trennlinie aus der Leiste ziehen = entfernen.');
   }
 
@@ -739,7 +773,7 @@ class App {
       const bar = document.getElementById(id === 'rt-right' ? 'ribbon-tabs' : id); // rt-right wird bei jedem Aufbau neu erzeugt
       // Leisten-Menü nur auf freier Fläche; auf Symbolen gilt deren eigener Rechtsklick (z. B. Favorit entfernen)
       bar.oncontextmenu = (e) => { e.preventDefault(); if (!e.target.closest('button, input, select, .width-dot, .zoom-label, .swatch')) this.ribbonMenu(e.clientX, e.clientY); };
-      bar.addEventListener('click', (e) => { if (this.ribbonEdit && !e.target.closest('.ribbon-edit-bar')) { e.preventDefault(); e.stopPropagation(); } }, true);
+      bar.addEventListener('click', (e) => { if (this.ribbonEdit && !e.target.closest('.ribbon-edit-bar, .ribbon-tab')) { e.preventDefault(); e.stopPropagation(); } }, true);
       bar.addEventListener('pointerdown', (e) => {
         if (!this.ribbonEdit || e.button !== 0 || e.target.closest('.ribbon-edit-bar')) return;
         const el = e.target.closest('[data-rk]');
@@ -1339,8 +1373,9 @@ class App {
   }
   updateUndo() {
     if (!this.undoBtn) return;
-    this.undoBtn.disabled = !this.doc?.undoStack.length;
-    this.redoBtn.disabled = !this.doc?.redoStack.length;
+    // im Anordnen-Modus aktiv lassen: deaktivierte Knöpfe lassen sich nicht greifen
+    this.undoBtn.disabled = !this.ribbonEdit && !this.doc?.undoStack.length;
+    this.redoBtn.disabled = !this.ribbonEdit && !this.doc?.redoStack.length;
   }
 
   undo() {

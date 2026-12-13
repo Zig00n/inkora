@@ -439,6 +439,8 @@ body.scroll-left .viewer > * { direction: ltr; }
 #ribbon > .sep, #subbar > .sep { width: 1px; align-self: stretch; margin: 3px 6px; background: var(--bar-border); flex: none; }
 body.ribbon-edit #ribbon, body.ribbon-edit #subbar { outline: 2px dashed var(--accent); outline-offset: -3px; }
 body.ribbon-edit [data-rk] { cursor: grab; touch-action: none; }
+body.ribbon-edit #rt-right { min-width: 64px; min-height: 26px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 6px; }
+body.ribbon-edit .ribbon-tab { cursor: grab; touch-action: none; }
 body.ribbon-edit [data-rk]:hover { background: var(--hover); border-radius: 6px; }
 body.ribbon-edit #ribbon > .sep, body.ribbon-edit #subbar > .sep { width: 6px; margin: 3px 3px; background: repeating-linear-gradient(var(--muted) 0 3px, transparent 3px 6px); background-size: 2px 100%; background-repeat: no-repeat; background-position: center; }
 body.ribbon-edit #ribbon > .group:empty, body.ribbon-edit #subbar > .group:empty { display: flex; min-width: 70px; min-height: 26px; border: 1px dashed var(--muted); border-radius: 6px; }
