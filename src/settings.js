@@ -77,6 +77,9 @@ export const DEFAULTS = {
   docTabsPos: 'top', // top | below (zwischen Werkzeugleiste und Dokument)
   autostart: false, // mit Windows starten
   autoUpdate: true, // automatisch nach Updates suchen
+  usageData: false, // anonyme Nutzungsdaten (Aptabase), nur mit Zustimmung
+  crashReports: false, // Absturzberichte (Sentry), nur mit Zustimmung
+  telemetryAsked: false, // Abfrage beim ersten Start schon gezeigt
   exportBg: true, // Hintergrundbild beim Export mitnehmen
   updateInterval: 7, // Tage zwischen zwei Prüfungen; 0 = bei jedem Start
   lastUpdateCheck: 0,
@@ -406,6 +409,12 @@ export function openSettings(app, start = 'Design') {
         h('p', { style: { color: 'var(--muted)', fontSize: '12px', margin: '8px 0 0' } }, 'Updates kommen aus den GitHub-Releases von Inkora und sind digital signiert – veränderte Dateien werden abgelehnt.'),
       ];
     },
+    'Datenschutz': () => [
+      h('p', { style: { margin: '0 0 10px' } }, 'Beides ist freiwillig und hilft, Fehler zu finden und zu beheben. Nie gesendet werden deine Dokumente, Datei- oder Ordnernamen, Texte und deine IP-Adresse.'),
+      check('usageData', 'Anonyme Nutzungsdaten senden', 'Inkora gestartet, Version, Betriebssystem, Sprache, welche Werkzeuge benutzt wurden. Empfänger: Aptabase (EU)'),
+      check('crashReports', 'Absturzberichte senden', 'Fehlermeldung und Stelle im Programm, auch bei Abstürzen des Programmkerns. Empfänger: Sentry (EU)'),
+      h('p', { style: { color: 'var(--muted)', fontSize: '12px', margin: '8px 0 0' } }, 'Ausschalten wirkt sofort. Einzelheiten stehen in den Nutzungsbedingungen unter „Datenschutz“.'),
+    ],
     'Import / Export': () => [
       h('p', { style: { margin: '0 0 10px' } }, 'Alle persönlichen Einstellungen in einer Datei sichern – z. B. für einen neuen PC oder als Backup: Design, Farben, Werkzeugleiste (Anordnung & ausgeblendete Symbole), Favoriten, Stempel, Stift- und Text-Einstellungen, AutoKorrektur, Werkzeug-Optionen und auf Wunsch das Hintergrundbild.'),
       check('exportBg', 'Hintergrundbild mit exportieren', 'Macht die Datei größer'),

@@ -5,6 +5,7 @@ import { Doc } from './doc.js';
 import { Viewer } from './viewer.js';
 import { Input, DRAW_TOOLS, TEXT_TOOLS, stampText } from './input.js';
 import * as F from './features.js';
+import * as T from './telemetry.js';
 import { TextEditor } from './textedit.js';
 import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
@@ -153,6 +154,8 @@ class App {
     this.setTool('pen');
     await F.offerRecovery(this);
     F.startRecovery(this);
+    await T.applyTelemetry(this.settings, true);
+    T.askConsent(this);
   }
 
   /* ================= Dokumente & Tabs ================= */
@@ -168,6 +171,7 @@ class App {
       if (!doc) { loading.then((d) => d.destroy(), () => {}); return; } // abgebrochen
       this.addDoc(doc);
       if (f.path) this.addRecent(f.path, f.name);
+      T.track('document_opened');
     } catch (e) {
       console.error(e);
       toast(e?.name === 'PasswordException' ? 'Passwortgeschützte PDFs werden noch nicht unterstützt.' : 'Datei konnte nicht geöffnet werden: ' + (e.message || e), true, 5000);
@@ -195,6 +199,7 @@ class App {
     const doc = Doc.blank(pattern === 'same' ? 'lined' : pattern, 'A4', 1);
     if (n) doc.name += ' ' + (n + 1);
     this.addDoc(doc);
+    T.track('notebook_created');
     this.setTool('pen');
   }
 
@@ -913,6 +918,7 @@ class App {
   }
 
   setTool(t) {
+    if (!(this.usedTools ||= new Set()).has(t)) { this.usedTools.add(t); T.track('tool_used', { tool: t }); } // je Werkzeug einmal pro Sitzung
     if (this.viewer?.editing && t !== 'text') this.text.finish();
     if (t !== 'polygon') this.input?.finishPoly();
     this.tool = t;
@@ -1244,6 +1250,7 @@ class App {
   saveToolOpts() { localStorage.setItem('inkora.tools', JSON.stringify(this.toolOpts)); }
   saveSettings() { storeSettings(this.settings); }
   onSettingsChanged() {
+    T.applyTelemetry(this.settings);
     const rk = JSON.stringify([this.settings.hiddenTools, this.settings.tooltips, this.settings.hotkeys, this.settings.pageNav, this.settings.ribbonTabs, this.settings.docTabs, this.settings.docTabsPos]);
     if (rk !== this.ribbonKey) { this.ribbonKey = rk; this.buildRibbon(); this.updateUndo(); }
     this.updateToolClasses();

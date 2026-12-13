@@ -23,6 +23,55 @@ fn set_open_mode(mode: String) -> Result<(), String> {
     std::fs::write(f, mode).map_err(|e| e.to_string())
 }
 
+/// Absturzberichte (Sentry) nur mit Zustimmung: Datei vorhanden = erlaubt. Als Datei, damit es schon vor dem Fenster gilt.
+fn crash_file() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA").map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support")))?;
+    Some(base.join("app.inkora.desktop").join("crash-reports"))
+}
+
+static CRASH_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Aus den Einstellungen: Zustimmung merken und sofort wirken lassen (Abschalten verwirft jeden weiteren Bericht)
+#[tauri::command]
+fn set_crash_reports(on: bool) -> Result<(), String> {
+    CRASH_OK.store(on, std::sync::atomic::Ordering::Relaxed);
+    let f = crash_file().ok_or("Kein AppData-Ordner")?;
+    if on {
+        if let Some(dir) = f.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(f, "on").map_err(|e| e.to_string())
+    } else {
+        match std::fs::remove_file(f) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Nur zum Prüfen der Einrichtung: löst absichtlich einen Absturz im Rust-Kern aus
+#[tauri::command]
+fn test_crash() {
+    panic!("Inkora Test-Absturz (Rust)");
+}
+
+fn init_sentry() -> sentry::ClientInitGuard {
+    CRASH_OK.store(crash_file().is_some_and(|f| f.exists()), std::sync::atomic::Ordering::Relaxed);
+    let mut o = sentry::ClientOptions::default();
+    o.release = Some(concat!("inkora@", env!("CARGO_PKG_VERSION")).into());
+    o.send_default_pii = false;
+    o.before_send = Some(std::sync::Arc::new(|mut e| {
+        if !CRASH_OK.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        e.server_name = None; // Rechnername
+        e.user = None;
+        Some(e)
+    }));
+    sentry::init(("https://003d342f5d64f25059e18c5421a3a43d@o4512594584731648.ingest.de.sentry.io/4512594611077200", o))
+}
+
 fn pdf_args(args: impl Iterator<Item = String>) -> Vec<String> {
     args.filter(|a| a.to_lowercase().ends_with(".pdf")).collect()
 }
@@ -102,6 +151,7 @@ fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _sentry = init_sentry(); // hält den Berichts-Client bis zum Ende offen
     let tabs = open_mode_file()
         .and_then(|f| std::fs::read_to_string(f).ok())
         .map_or(true, |m| m.trim() != "windows");
@@ -137,7 +187,7 @@ pub fn run() {
             use tauri_plugin_window_state::{Builder, StateFlags};
             Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
         })
-        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, haptics::pen_haptic])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, haptics::pen_haptic])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
         .run(|_app, _event| {

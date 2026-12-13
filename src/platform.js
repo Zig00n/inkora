@@ -155,3 +155,8 @@ export async function onCloseRequested(cb) {
 }
 
 export { baseName };
+
+/** Absturzberichte des Rust-Kerns an/aus (gilt sofort und ab dem nächsten Start) */
+export async function setCrashReports(on) {
+  if (isTauri) await invoke('set_crash_reports', { on }).catch(() => {});
+}
