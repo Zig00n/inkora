@@ -13,7 +13,7 @@ Zwingende gesetzliche Rechte (zum Beispiel §§ 69d und 69e UrhG: Fehlerberichti
 
 **3. Quellcode.** Der Quellcode ist zum Ansehen öffentlich. Das ist keine Open-Source-Lizenz. Das Ansehen und Abspalten („Fork“) innerhalb von GitHub ist nur in dem Umfang erlaubt, den die Nutzungsbedingungen von GitHub vorschreiben.
 
-**4. Bestandteile anderer.** Inkora enthält freie Software anderer Urheber, unter anderem Tauri (MIT/Apache-2.0), PDF.js (Apache-2.0), pdf-lib (MIT), Lucide (ISC) und Temml (MIT). Für diese Teile gelten deren eigene Lizenzen; die Einschränkungen oben gelten für sie nicht.
+**4. Bestandteile anderer.** Inkora enthält freie Software anderer Urheber, unter anderem Tauri (MIT/Apache-2.0), PDF.js (Apache-2.0), pdf-lib (MIT), Lucide (ISC) und Temml (MIT). Für diese Teile gelten deren eigene Lizenzen; die Einschränkungen oben gelten für sie nicht. Die vollständige Liste mit allen Lizenztexten findest du in Inkora unter Einstellungen → Lizenz → „Lizenzen anderer Software“.
 
 **5. Datenschutz.** Inkora arbeitet nur auf deinem Gerät: Deine Dokumente, Notizen und Einstellungen werden nicht an den Rechteinhaber oder Dritte übertragen, und es werden keine Nutzungsdaten gesammelt. Einzige Ausnahme ist die Update-Suche: Ist „Automatische Updates“ eingeschaltet (Einstellungen), fragt Inkora bei GitHub (GitHub, Inc., USA) nach einer neuen Version und lädt sie von dort. Dabei erhält GitHub technisch bedingt deine IP-Adresse und die üblichen Verbindungsdaten; es gilt die Datenschutzerklärung von GitHub. Der Rechteinhaber erhält diese Daten nicht. Du kannst die Update-Suche jederzeit in den Einstellungen abschalten.
 

@@ -9,3 +9,4 @@ src-tauri/.cargo/
 *.log
 .claude/
 src-tauri/license.txt
+public/third-party-licenses.json

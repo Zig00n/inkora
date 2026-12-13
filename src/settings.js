@@ -457,6 +457,8 @@ export function openSettings(app, start = 'Design') {
     'Lizenz': () => [
       h('h4.set-h', { style: { marginTop: 0 } }, 'Nutzungsbedingungen'),
       ...LICENSE.split(/\n\s*\n/).map((t) => h('p', { style: { margin: '0 0 10px', whiteSpace: 'pre-line', userSelect: 'text' } }, t.replace(/^#+ /, '').replace(/\*\*/g, ''))),
+      h('h4.set-h', {}, 'Lizenzen anderer Software'),
+      thirdPartyList(),
     ],
   };
 
@@ -507,6 +509,19 @@ function hotkeyRow(app, a, row, done) {
   return row(label, own ? 'Standard: ' + (keyLabel(def.join(' / ')) || 'keins') : null, h('div', { style: { display: 'flex', gap: '4px' } }, btn,
     own ? iconBtn('RotateCcw', 'Standard', () => { const k = { ...s.hotkeys }; delete k[id]; s.hotkeys = k; done(); }, { small: true }) : null));
 }
+/** Fremdpakete mit ihren Lizenztexten (erzeugt von scripts/third-party.mjs beim Build) */
+function thirdPartyList() {
+  const list = h('div', {}, 'Wird geladen …');
+  fetch('/third-party-licenses.json').then((r) => r.json()).then(({ packages, texts }) => {
+    list.replaceChildren(
+      h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, `Inkora enthält ${packages.length} Bestandteile anderer Urheber. Sie stehen unter den folgenden Lizenzen:`),
+      ...packages.map((p) => h('details', {},
+        h('summary', { style: { cursor: 'pointer', padding: '2px 0' } }, `${p.name} ${p.version}`, p.license ? h('span', { style: { color: 'var(--muted)' } }, ' – ' + p.license) : null),
+        ...p.files.map((i) => h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: '11px', userSelect: 'text', margin: '4px 0 10px' } }, texts[i])))));
+  }).catch(() => list.replaceChildren('Liste nicht verfügbar (third-party-licenses.json fehlt).'));
+  return list;
+}
+
 const FIXED_KEYS = new Set(['Enter', 'Tab', 'Strg+Tab', 'Strg+C', 'Strg+X', 'Strg+V', 'Leertaste']);
 const keyLabel = (t) => keyText(t.replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/ArrowUp/g, '↑').replace(/ArrowDown/g, '↓').replace(/PageUp/g, 'Bild↑').replace(/PageDown/g, 'Bild↓').replace(/Delete/g, 'Entf'));
 
