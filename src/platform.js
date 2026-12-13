@@ -31,11 +31,11 @@ export async function saveTextAs(defaultName, text, ext = 'json', label = 'Inkor
   return true;
 }
 
-/** Öffnet PDF-Dateien. Liefert [{name, path, bytes}]; lazy: ohne bytes (liest später openFile) */
-export async function pickPdfs(lazy = false) {
+/** Öffnet PDF-Dateien. Liefert [{name, path, bytes}]; lazy: ohne bytes (liest später openFile); dir: Startordner */
+export async function pickPdfs(lazy = false, dir) {
   if (isTauri) {
     const { open } = await import('@tauri-apps/plugin-dialog');
-    let sel = await open({ multiple: true, filters: [{ name: 'PDF-Dokumente', extensions: ['pdf'] }] });
+    let sel = await open({ multiple: true, defaultPath: dir || undefined, filters: [{ name: 'PDF-Dokumente', extensions: ['pdf'] }] });
     if (!sel) return [];
     if (!Array.isArray(sel)) sel = [sel];
     return Promise.all(sel.map(async (path) => ({ name: baseName(path), path, bytes: lazy ? null : await readFile(path) })));
@@ -54,6 +54,13 @@ export async function pickImageDataUrl() {
   });
 }
 
+/** Ordner wählen (Einstellungen: fester Startordner). null = abgebrochen */
+export async function pickFolder(dir) {
+  if (!isTauri) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  return open({ directory: true, defaultPath: dir || undefined });
+}
+
 export async function readFile(path) {
   const buf = await invoke('read_file', { path });
   return new Uint8Array(buf);
@@ -63,11 +70,11 @@ export async function writeFile(path, bytes) {
   await invoke('write_file', bytes, { headers: { 'x-path': encodeURIComponent(path) } });
 }
 
-/** Fragt Speicherort ab. Browser: null (dann wird heruntergeladen). */
-export async function pickSavePath(defaultName, ext = 'pdf', label = 'PDF-Dokument') {
+/** Fragt Speicherort ab (dir: Startordner). Browser: null (dann wird heruntergeladen). */
+export async function pickSavePath(defaultName, ext = 'pdf', label = 'PDF-Dokument', dir) {
   if (!isTauri) return 'download:' + defaultName;
   const { save } = await import('@tauri-apps/plugin-dialog');
-  return save({ defaultPath: defaultName, filters: [{ name: label, extensions: [ext] }] });
+  return save({ defaultPath: dir ? dir.replace(/[\\/]+$/, '') + (dir.includes('\\') ? '\\' : '/') + defaultName : defaultName, filters: [{ name: label, extensions: [ext] }] });
 }
 
 export async function saveBytes(path, bytes) {

@@ -190,8 +190,16 @@ class App {
     return { cancelled, close: () => { clearTimeout(t); el.remove(); } };
   }
 
+  /** Startordner der Datei-Dialoge (Einstellungen → Speichern): Ordner der offenen Datei, fester Ordner oder der des Systems (undefined) */
+  startDir(kind) {
+    const s = this.settings, mode = s[kind + 'Dir'] || 'doc';
+    if (mode === 'fixed') return s[kind + 'DirPath'] || undefined;
+    const p = mode === 'doc' && this.doc?.path;
+    return p && !p.startsWith('download:') ? p.replace(/[\\/][^\\/]*$/, '') : undefined;
+  }
+
   async openDialog() {
-    for (const f of await platform.pickPdfs(true)) await this.openFile(f);
+    for (const f of await platform.pickPdfs(true, this.startDir('open'))) await this.openFile(f);
   }
 
   newNotebook(pattern = this.settings.defaultPattern) {
@@ -421,7 +429,7 @@ class App {
     let path = flatten ? null : doc.path;
     if (!path || saveAs) {
       const base = doc.name.replace(/\.pdf$/i, '') + (flatten ? ' (flach)' : '') + '.pdf';
-      path = await platform.pickSavePath(base);
+      path = await platform.pickSavePath(base, 'pdf', 'PDF-Dokument', this.startDir('export'));
       if (!path) return false;
     }
     const status = document.getElementById('st-msg');

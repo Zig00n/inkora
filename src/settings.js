@@ -2,7 +2,7 @@
 import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText, keyCombo, iconBtn, toast } from './util.js';
 import { CURSOR_GROUPS, CURSOR_KINDS } from './cursor.js';
 import { FONTS } from './textedit.js';
-import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic } from './platform.js';
+import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic, pickFolder } from './platform.js';
 import * as UP from './update.js';
 import { PAGE_SIZES } from './doc.js';
 import LICENSE from '../LICENSE.md?raw';
@@ -221,6 +221,19 @@ export function openSettings(app, start = 'Design') {
   const select = (key, label, opts, hint) => row(label, hint, h('select.mini', { onchange: (e) => { s[key] = isNaN(+e.target.value) ? e.target.value : +e.target.value; save(); } },
     Object.entries(opts).map(([v, t]) => h('option', { value: v, selected: String(s[key]) === v }, t))));
 
+  // Startordner: Auswahl + bei „Fester Ordner“ Pfad mit Knopf zum Wählen
+  const dirRows = (kind, label, hint) => {
+    const key = kind + 'Dir', pk = kind + 'DirPath';
+    const opts = { doc: 'Ordner der geöffneten Datei', system: 'Zuletzt benutzter Ordner (System)', fixed: 'Fester Ordner…' };
+    const rows = [row(label, hint, h('select.mini', { onchange: (e) => { s[key] = e.target.value; save(); show('Speichern'); } }, // neu zeichnen: Ordnerzeile ein-/ausblenden
+      Object.entries(opts).map(([v, t]) => h('option', { value: v, selected: (s[key] || 'doc') === v }, t))))];
+    if ((s[key] || 'doc') === 'fixed') rows.push(row('Ordner', s[pk] || 'noch keiner gewählt', h('button.btn', { onclick: async () => {
+      const d = await pickFolder(s[pk]);
+      if (d) { s[pk] = d; save(); show('Speichern'); }
+    } }, 'Wählen…')));
+    return rows;
+  };
+
   const sections = {
     'Design': () => [
       h('div.presets', {}, Object.entries(THEMES).map(([k, t]) => h('div.preset', {
@@ -432,6 +445,9 @@ export function openSettings(app, start = 'Design') {
       check('backup', 'Sicherungskopie (.bak) anlegen', 'Vor dem Überschreiben wird die alte Datei als „Name.pdf.bak“ gesichert'),
       check('recovery', 'Automatisch wiederherstellen', 'Ungespeicherte Änderungen werden regelmäßig gesichert und nach einem Absturz angeboten'),
       range('recoveryMinutes', 'Sichern alle', 1, 15, 1, ' min'),
+      h('p', { style: { color: 'var(--muted)', margin: '14px 0 6px' } }, 'Ordner, in dem die Datei-Dialoge starten:'),
+      ...dirRows('open', 'Öffnen', 'PDF öffnen, PDF einfügen'),
+      ...dirRows('export', 'Speichern unter / Export', 'Speichern unter, flache PDF, Seiten extrahieren, Anhänge'),
     ],
     'Hilfslinien': () => [
       h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Raster über den Seiten zum genauen Ausrichten (nur Anzeige, wird nicht gespeichert). Ein-/ausschalten: Strg+H'),

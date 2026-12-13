@@ -116,7 +116,7 @@ export class Pages {
   async insertPdf(at) {
     const doc = this.doc;
     if (!doc) return;
-    const files = await platform.pickPdfs();
+    const files = await platform.pickPdfs(false, this.app.startDir('open'));
     if (!files.length) return;
     let pos = at;
     doc.checkpoint();
@@ -137,7 +137,7 @@ export class Pages {
   async insertPdfPages(at) {
     const doc = this.doc;
     if (!doc) return toast('Bitte zuerst ein Dokument öffnen.', true);
-    const [f] = await platform.pickPdfs();
+    const [f] = await platform.pickPdfs(false, this.app.startDir('open'));
     if (!f) return;
     let pages;
     try { pages = await doc.addPdf(f.bytes); } catch (e) { return toast(`„${f.name}“ konnte nicht geöffnet werden: ${e.message || e}`, true, 5000); }
@@ -191,7 +191,7 @@ export class Pages {
     const sub = Object.create(Object.getPrototypeOf(doc));
     Object.assign(sub, doc, { pages: indices.map((i) => doc.pages[i]), attachments: [], bookmarks: [] });
     const name = doc.name.replace(/\.pdf$/i, '') + ` (Seite ${indices.map((i) => i + 1).join(', ')}).pdf`;
-    const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name);
+    const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
     if (!path) return;
     await platform.saveBytes(path, await buildPdf(sub, { scale: this.app.settings.exportScale }));
     toast('Seiten extrahiert ✓');

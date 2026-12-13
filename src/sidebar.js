@@ -140,11 +140,11 @@ export class Sidebar {
       const kb = Math.max(1, Math.round(at.data.length / 1024));
       p.append(h('div.list-item', {
         title: 'Doppelklick = speichern',
-        ondblclick: () => saveAttachment(at),
+        ondblclick: () => saveAttachment(this.app, at),
         oncontextmenu: (e) => {
           e.preventDefault();
           menu(e.clientX, e.clientY, [
-            { label: 'Speichern unter…', icon: 'Download', onclick: () => saveAttachment(at) },
+            { label: 'Speichern unter…', icon: 'Download', onclick: () => saveAttachment(this.app, at) },
             { label: 'Entfernen', icon: 'Trash2', onclick: () => { doc.attachments = doc.attachments.filter((x) => x !== at); doc.markDirty(true); this.renderAttach(); } },
           ]);
         },

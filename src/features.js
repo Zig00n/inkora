@@ -58,7 +58,7 @@ export async function newNotebookDialog(app) {
 
 /* ---------- Dateien zusammenfassen ---------- */
 export async function mergeFiles(app) {
-  const files = await platform.pickPdfs();
+  const files = await platform.pickPdfs(false, app.startDir('open'));
   if (!files.length) return;
   const doc = Doc.blank('blank', 'A4', 0);
   doc.name = files.length > 1 ? 'Zusammengefasst.pdf' : files[0].name;
@@ -288,9 +288,9 @@ export async function addAttachment(app) {
   if (files.length) { doc.markDirty(true); app.sidebar.show('attach'); toast(`${files.length} Anhang/Anhänge hinzugefügt`); }
 }
 
-export async function saveAttachment(at) {
+export async function saveAttachment(app, at) {
   const ext = (at.name.split('.').pop() || 'bin').toLowerCase();
-  const path = await platform.pickSavePath(at.name, ext, 'Anhang');
+  const path = await platform.pickSavePath(at.name, ext, 'Anhang', app.startDir('export'));
   if (path) { await platform.saveBytes(path, at.data); toast('Gespeichert ✓'); }
 }
 
