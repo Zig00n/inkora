@@ -219,19 +219,55 @@ export async function cameraDialog(app) {
   } catch (e) {
     return toast('Keine Kamera verfügbar oder Zugriff verweigert.', true, 4000);
   }
-  const video = h('video', { autoplay: true, playsInline: true, muted: true, style: { width: '640px', maxWidth: '70vw', borderRadius: '8px', background: '#000' } });
+  const video = h('video', { autoplay: true, playsInline: true, muted: true, style: { width: '100%', display: 'block', transformOrigin: 'center' } });
   video.srcObject = stream;
+  // Digitaler Zoom: Regler, Mausrad/Touchpad-Pinch, Ziehen verschiebt den Ausschnitt; aufgenommen wird genau der Ausschnitt
+  let z = 1, ox = 0, oy = 0; // ox/oy: Versatz der Ausschnittmitte in Videopixeln
+  const box = h('div', { style: { width: '640px', maxWidth: '70vw', borderRadius: '8px', background: '#000', overflow: 'hidden', touchAction: 'none', cursor: 'grab' } }, video);
+  const zoomIn = h('input', { type: 'range', min: 1, max: 5, step: 0.01, value: 1, style: { flex: 1 }, oninput: () => setZoom(+zoomIn.value) });
+  const zoomLbl = h('span', { style: { minWidth: '3.5em', textAlign: 'right' } }, '1,0×');
+  const apply = () => {
+    const vw = video.videoWidth || 1, vh = video.videoHeight || 1, k = box.clientWidth / vw;
+    ox = Math.max(-1, Math.min(1, ox / ((vw - vw / z) / 2 || 1))) * ((vw - vw / z) / 2);
+    oy = Math.max(-1, Math.min(1, oy / ((vh - vh / z) / 2 || 1))) * ((vh - vh / z) / 2);
+    video.style.transform = `scale(${z}) translate(${-ox * k}px, ${-oy * k}px)`;
+    zoomIn.value = z; zoomLbl.textContent = z.toFixed(1).replace('.', ',') + '×';
+  };
+  const setZoom = (v) => { z = Math.max(1, Math.min(5, v)); apply(); };
+  box.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002))); }, { passive: false });
+  const touches = new Map();
+  box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); });
+  box.addEventListener('pointermove', (e) => {
+    const p = touches.get(e.pointerId);
+    if (!p) return;
+    if (touches.size === 2) { // Zwei Finger: Abstand ändert den Zoom
+      const [a, b] = [...touches.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      const [c, d] = [...touches.values()], d1 = Math.hypot(c[0] - d[0], c[1] - d[1]);
+      if (d0) setZoom(z * d1 / d0);
+      return;
+    }
+    const s = (video.videoWidth || 1) / box.clientWidth / z;
+    ox -= (e.clientX - p[0]) * s; oy -= (e.clientY - p[1]) * s;
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    apply();
+  });
+  const up = (e) => touches.delete(e.pointerId);
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
   const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
   const sel = h('select.mini', { onchange: async () => {
     stream.getTracks().forEach((t) => t.stop());
     stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: sel.value } } });
     video.srcObject = stream;
+    ox = oy = 0; setZoom(1);
   } }, devices.map((d, i) => h('option', { value: d.deviceId }, d.label || `Kamera ${i + 1}`)));
-  const ok = await modal('Bild von Kamera', h('div', {}, devices.length > 1 ? h('div', { style: { marginBottom: '8px' } }, sel) : null, video), btns('Aufnehmen'), { enterValue: true });
+  const zoomRow = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' } }, 'Zoom', zoomIn, zoomLbl);
+  const ok = await modal('Bild von Kamera', h('div', {}, devices.length > 1 ? h('div', { style: { marginBottom: '8px' } }, sel) : null, box, zoomRow), btns('Aufnehmen'), { enterValue: true });
   let url = null;
   if (ok && video.videoWidth) {
-    const c = h('canvas', { width: video.videoWidth, height: video.videoHeight });
-    c.getContext('2d').drawImage(video, 0, 0);
+    const vw = video.videoWidth, vh = video.videoHeight, sw = Math.round(vw / z), sh = Math.round(vh / z);
+    const c = h('canvas', { width: sw, height: sh });
+    c.getContext('2d').drawImage(video, (vw - sw) / 2 + ox, (vh - sh) / 2 + oy, sw, sh, 0, 0, sw, sh);
     url = c.toDataURL('image/jpeg', 0.9);
   }
   stream.getTracks().forEach((t) => t.stop());
