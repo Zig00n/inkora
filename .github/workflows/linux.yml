@@ -30,10 +30,15 @@ jobs:
           cp "$B"/deb/*.deb out/Inkora.deb
       - name: Starttest
         run: |
+          sudo apt-get install -y x11-utils
           xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
             ./src-tauri/target/release/inkora & sleep 20
             pgrep -x inkora
-            import -window root out/start.png || true'
+            xwininfo -root -tree | grep -i inkora || true
+            import -window root out/start.png || true
+            pkill -x inkora; sleep 2
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 ./src-tauri/target/release/inkora & sleep 20
+            import -window root out/start-ohne-gpu.png || true'
       - uses: actions/upload-artifact@v4
         with:
           name: linux
