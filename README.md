@@ -1,13 +1,15 @@
 # Inkora
 
-PDF-Annotations- und Notiz-App für Windows und macOS (Tauri 2 + PDF.js + pdf-lib).
+PDF-Annotations- und Notiz-App für Windows, macOS und Linux (Tauri 2 + PDF.js + pdf-lib).
 
 ## Herunterladen
 
-Unter [Releases](https://github.com/Zig00n/inkora/releases/latest): `.exe` für Windows, `.dmg` für macOS (Intel und Apple Silicon).
+Unter [Releases](https://github.com/Zig00n/inkora/releases/latest): `.exe` für Windows, `.dmg` für macOS (Intel und Apple Silicon), `.AppImage` oder `.deb` für Linux (x64).
 
 **macOS, beim ersten Start:** Die App ist nicht von Apple beglaubigt. Inkora aus der `.dmg` in „Programme“ ziehen und öffnen; die Warnung schließen.
 Dann Systemeinstellungen → Datenschutz & Sicherheit → ganz unten „Dennoch öffnen“.
+
+**Linux:** Das `.AppImage` ausführbar machen (`chmod +x Inkora_*.AppImage`) und starten; es aktualisiert sich selbst. Das `.deb` für Ubuntu/Debian mit `sudo apt install ./Inkora_*.deb` installieren; Updates dort durch Installieren der neuen Version.
 
 ## Wie Anmerkungen gespeichert werden
 
