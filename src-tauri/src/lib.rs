@@ -8,9 +8,22 @@ use tauri::{Emitter, Manager};
 /// macOS reicht zu öffnende Dateien als Ereignis. Some(liste) = Oberfläche noch nicht bereit, sammeln.
 struct PendingFiles(Mutex<Option<Vec<String>>>);
 
+/// Eigener Datenordner, wie Tauri ihn wählt: Windows %APPDATA%, macOS ~/Library/Application Support, Linux $XDG_DATA_HOME bzw. ~/.local/share
+fn app_dir() -> Option<PathBuf> {
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".local").join("share")))
+    };
+    base.map(|b| b.join("app.inkora.desktop"))
+}
+
 /// Einstellung „Neue PDF öffnen in“: Datei, damit sie schon vor dem Fensterstart lesbar ist.
 fn open_mode_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("app.inkora.desktop").join("open-mode.txt"))
+    app_dir().map(|d| d.join("open-mode.txt"))
 }
 
 /// "tabs" = neue PDFs als Tab im offenen Fenster, "windows" = jede PDF in eigenem Programmfenster
@@ -25,9 +38,7 @@ fn set_open_mode(mode: String) -> Result<(), String> {
 
 /// Absturzberichte (Sentry) nur mit Zustimmung: Datei vorhanden = erlaubt. Als Datei, damit es schon vor dem Fenster gilt.
 fn crash_file() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support")))?;
-    Some(base.join("app.inkora.desktop").join("crash-reports"))
+    app_dir().map(|d| d.join("crash-reports"))
 }
 
 static CRASH_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

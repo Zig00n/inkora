@@ -1,4 +1,4 @@
-// Veröffentlicht Windows sofort und ergänzt die Mac-App im selben GitHub-Release, sobald GitHub sie gebaut hat (ca. 15 Min.).
+// Veröffentlicht Windows sofort und ergänzt Mac und Linux im selben GitHub-Release, sobald GitHub sie gebaut hat (ca. 15 Min.).
 // Voraussetzung: gh angemeldet, signierter Windows-Build, alles committet, Schlüssel in ~/.inkora-keys/updater.key
 // Aufruf:  node scripts/release.mjs "Was ist neu"
 import fs from 'node:fs';
@@ -40,7 +40,7 @@ if (fs.existsSync(tokenFile)) {
   });
 } else console.warn('Kein Sentry-Token (~/.inkora-keys/sentry.token): Symbole werden nicht hochgeladen.');
 
-// 1. Tag hochladen → GitHub baut die Mac-App. Windows gleich veröffentlichen.
+// 1. Tag hochladen → GitHub baut Mac und Linux. Windows gleich veröffentlichen.
 if (!run('git', 'tag', '--list', tag)) run('git', 'tag', tag);
 const sha = run('git', 'rev-parse', 'HEAD');
 if (run('git', 'rev-parse', tag) !== sha) throw new Error(`${tag} zeigt auf einen anderen Stand`);
@@ -48,25 +48,51 @@ show('git', 'push', 'origin', 'main', tag);
 writeLatest();
 show('gh', 'release', 'create', tag, exe, exe + '.sig', ...arm, latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
 console.log('Windows ist online.');
-let id = '';
-for (let i = 0; i < 30 && !id; i++) {
-  await sleep(4000);
-  id = run('gh', 'run', 'list', '--repo', repo, '--workflow', 'macos.yml', '--branch', tag, '--commit', sha, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""');
-}
-if (!id) throw new Error('Mac-Build ist nicht gestartet');
-console.log('Mac-Build läuft:', `https://github.com/${repo}/actions/runs/${id}`);
-execFileSync('gh', ['run', 'watch', id, '--repo', repo, '--exit-status', '--interval', '20'], { stdio: 'ignore' });
 
-// 2. Mac-App holen und hier signieren (der Schlüssel verlässt den PC nicht)
-show('gh', 'run', 'download', id, '--repo', repo, '--name', 'macos', '--dir', dir);
+// 2. Mac- und Linux-Build von GitHub abwarten, holen und hier signieren (der Schlüssel verlässt den PC nicht)
+const sign = (f) => execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'sign', '-f', path.join(os.homedir(), '.inkora-keys', 'updater.key'), '-p', '', f], { stdio: 'ignore' });
+const findRun = async (workflow) => {
+  for (let i = 0; i < 30; i++) {
+    const id = run('gh', 'run', 'list', '--repo', repo, '--workflow', workflow, '--branch', tag, '--commit', sha, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""');
+    if (id) return id;
+    await sleep(4000);
+  }
+  throw new Error(workflow + ' ist nicht gestartet');
+};
+const fetchRun = async (workflow, name, label) => {
+  const id = await findRun(workflow);
+  console.log(label + '-Build läuft:', `https://github.com/${repo}/actions/runs/${id}`);
+  execFileSync('gh', ['run', 'watch', id, '--repo', repo, '--exit-status', '--interval', '20'], { stdio: 'ignore' });
+  const d = path.join(dir, name);
+  show('gh', 'run', 'download', id, '--repo', repo, '--name', name, '--dir', d);
+  return d;
+};
+
+// Mac: Update-Paket und .dmg
+const mac = await fetchRun('macos.yml', 'macos', 'Mac');
 const macTar = path.join(dir, `Inkora_${version}_universal.app.tar.gz`), dmg = path.join(dir, `Inkora_${version}_universal.dmg`);
-fs.renameSync(path.join(dir, 'Inkora.app.tar.gz'), macTar);
-fs.renameSync(path.join(dir, 'Inkora.dmg'), dmg);
-execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'sign', '-f', path.join(os.homedir(), '.inkora-keys', 'updater.key'), '-p', '', macTar], { stdio: 'ignore' });
-
-// 3. Mac-App ins Release, Update-Info ergänzen
+fs.renameSync(path.join(mac, 'Inkora.app.tar.gz'), macTar);
+fs.renameSync(path.join(mac, 'Inkora.dmg'), dmg);
+sign(macTar);
 info.platforms['darwin-aarch64'] = info.platforms['darwin-x86_64'] = entry(macTar);
 writeLatest();
 show('gh', 'release', 'upload', tag, dmg, macTar, macTar + '.sig', '--repo', repo);
 show('gh', 'release', 'upload', tag, latest, '--clobber', '--repo', repo);
-console.log('Mac ist online. Dateien:', dir);
+console.log('Mac ist online.');
+
+// Linux: AppImage (aktualisiert sich selbst) und .deb (ohne Updates)
+try {
+  const lin = await fetchRun('linux.yml', 'linux', 'Linux');
+  const appImage = path.join(dir, `Inkora_${version}_amd64.AppImage`), deb = path.join(dir, `Inkora_${version}_amd64.deb`);
+  fs.renameSync(path.join(lin, 'Inkora.AppImage'), appImage);
+  fs.renameSync(path.join(lin, 'Inkora.deb'), deb);
+  sign(appImage);
+  info.platforms['linux-x86_64'] = entry(appImage);
+  writeLatest();
+  show('gh', 'release', 'upload', tag, appImage, appImage + '.sig', deb, '--repo', repo);
+  show('gh', 'release', 'upload', tag, latest, '--clobber', '--repo', repo);
+  console.log('Linux ist online.');
+} catch (e) {
+  console.warn('Linux fehlt in diesem Release:', e.message); // Windows und Mac sind trotzdem fertig
+}
+console.log('Dateien:', dir);
