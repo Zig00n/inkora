@@ -565,11 +565,11 @@ export class TextEditor {
       sel.addEventListener('mousedown', () => { /* Range ist schon gespeichert */ });
       return sel;
     };
-    this.fontSel = keepSel(h('select.mini', { title: 'Schriftart', onchange: (e) => this.pickFont(e.target.value), style: { maxWidth: '150px' } }));
+    this.fontSel = keepSel(h('select.mini', { title: 'Schriftart', onchange: (e) => this.pickFont(e.target.value), style: { maxWidth: '120px' } }));
     this.fontOptions();
     const size = numCombo(14, SIZES, (v) => this.setFontSize(v), 'Schriftgröße', { min: 4, max: 400 });
     this.sizeSel = size.input;
-    this.blockSel = keepSel(h('select.mini', { title: 'Absatzformat', onchange: (e) => this.setBlock(e.target.value) },
+    this.blockSel = keepSel(h('select.mini', { title: 'Absatzformat', onchange: (e) => this.setBlock(e.target.value), style: { maxWidth: '104px' } },
       BLOCKS.map(([k, l]) => h('option', { value: k }, l))));
 
     this.btn = {};
@@ -626,6 +626,13 @@ export class TextEditor {
       ]);
     });
 
+    const drop = (iconName, title, items, key) => {
+      const b = kb(iconName, title, () => { const r = b.getBoundingClientRect(); menu(r.left, r.bottom + 4, items()); });
+      b.classList.add('drop');
+      b.append(icon('ChevronDown'));
+      if (key) this.btn[key] = b;
+      return b;
+    };
     const g = (...kids) => h('div.group', {}, ...kids);
     this.bar.append(
       g(this.fontSel, size.el, this.blockSel),
@@ -639,27 +646,33 @@ export class TextEditor {
         kb('RemoveFormatting', 'Formatierung entfernen', () => this.exec('removeFormat')),
       ),
       g(
-        B('ul', 'List', 'Aufzählung', () => this.exec('insertUnorderedList')),
-        B('ol', 'ListOrdered', 'Nummerierung', () => this.exec('insertOrderedList')),
-        B('todo', 'ListTodo', 'To-do-Liste / abhaken (Strg+1)', () => this.toggleTodo()),
-        kb('IndentDecrease', 'Einzug verkleinern (Umschalt+Tab)', () => this.exec('outdent')),
-        kb('IndentIncrease', 'Einzug vergrößern (Tab)', () => this.exec('indent')),
-      ),
-      g(
-        B('left', 'AlignLeft', 'Linksbündig', () => this.exec('justifyLeft')),
-        B('center', 'AlignCenter', 'Zentriert', () => this.exec('justifyCenter')),
-        B('right', 'AlignRight', 'Rechtsbündig', () => this.exec('justifyRight')),
+        // Aufklappmenüs statt Einzelknöpfen: hält die Leiste kurz (keine Scrollleiste)
+        this.btn.list = drop('List', 'Listen & Einzug', () => [
+          { label: 'Aufzählung', icon: 'List', onclick: () => this.exec('insertUnorderedList') },
+          { label: 'Nummerierung', icon: 'ListOrdered', onclick: () => this.exec('insertOrderedList') },
+          { label: 'To-do-Liste / abhaken', icon: 'ListTodo', kbd: 'Strg+1', onclick: () => this.toggleTodo() },
+          '-',
+          { label: 'Einzug verkleinern', icon: 'IndentDecrease', kbd: 'Umschalt+Tab', onclick: () => this.exec('outdent') },
+          { label: 'Einzug vergrößern', icon: 'IndentIncrease', kbd: 'Tab', onclick: () => this.exec('indent') },
+        ]),
+        drop('AlignLeft', 'Ausrichtung', () => [
+          { label: 'Linksbündig', icon: 'AlignLeft', onclick: () => this.exec('justifyLeft') },
+          { label: 'Zentriert', icon: 'AlignCenter', onclick: () => this.exec('justifyCenter') },
+          { label: 'Rechtsbündig', icon: 'AlignRight', onclick: () => this.exec('justifyRight') },
+        ]),
       ),
       g(tableBtn, tableOps),
       g(
-        kb('CalendarDays', 'Datum einfügen (Alt+Umschalt+D)', () => this.insertDate()),
-        kb('Clock', 'Uhrzeit einfügen (Alt+Umschalt+T)', () => this.insertTime()),
-        kb('Smile', 'Emoji einfügen', (e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          import('./emoji.js').then(({ emojiPicker }) => {
-            const m = menu(r.left, r.bottom + 4, [emojiPicker((em) => { m.close(); this.exec('insertText', em); })]);
-          });
-        }),
+        drop('Plus', 'Datum, Uhrzeit oder Emoji einfügen', () => [
+          { label: 'Datum', icon: 'CalendarDays', kbd: 'Alt+Umschalt+D', onclick: () => this.insertDate() },
+          { label: 'Uhrzeit', icon: 'Clock', kbd: 'Alt+Umschalt+T', onclick: () => this.insertTime() },
+          { label: 'Emoji …', icon: 'Smile', onclick: () => {
+            const r = this.btn.ins.getBoundingClientRect();
+            import('./emoji.js').then(({ emojiPicker }) => {
+              const m = menu(r.left, r.bottom + 4, [emojiPicker((em) => { m.close(); this.exec('insertText', em); })]);
+            });
+          } },
+        ], 'ins'),
         kb('PaintBucket', 'Hintergrund des Textfelds', (e) => colorMenu(e.currentTarget, BOX_BG, (c) => this.setBoxBg(c))),
       ),
       g(B('spell', 'SpellCheck', 'Rechtschreibprüfung (Deutsch + Englisch) an/aus – Vorschläge per Rechtsklick', () => this.toggleSpell())),
@@ -674,8 +687,7 @@ export class TextEditor {
     this.btn.italic.classList.toggle('active', q('italic'));
     this.btn.underline.classList.toggle('active', q('underline'));
     this.btn.strike.classList.toggle('active', q('strikeThrough'));
-    this.btn.ul.classList.toggle('active', q('insertUnorderedList'));
-    this.btn.ol.classList.toggle('active', q('insertOrderedList'));
+    let inList = q('insertUnorderedList') || q('insertOrderedList');
     this.btn.spell.classList.toggle('active', !!this.app.settings.spellcheck);
     const n = getSelection().anchorNode;
     const pe = n && (n.nodeType === 1 ? n : n.parentElement);
@@ -687,8 +699,9 @@ export class TextEditor {
       this.showFont(fam);
       const blk = pe.closest('h1,h2,h3,h4,h5,h6,blockquote,pre');
       this.blockSel.value = blk && this.el().contains(blk) ? BLOCKS.find(([, , t, c]) => t === blk.tagName.toLowerCase() && c === blk.className)?.[0] || 'div' : 'div';
-      this.btn.todo.classList.toggle('active', !!pe.closest('ul.todo'));
+      inList ||= !!pe.closest('ul.todo');
     }
+    this.btn.list.classList.toggle('active', inList);
   }
 }
 

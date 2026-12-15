@@ -257,5 +257,7 @@ export default {
   'Prüft ganze Sätze im Textfeld, Vorschläge per Rechtsklick. Dafür wird der Text des Textfelds an LanguageTool gesendet.': 'Checks whole sentences in the text box, suggestions via right-click. For this, the text of the text box is sent to LanguageTool.',
   'Grammatikprüfung einschalten?': 'Turn on grammar check?', 'Einschalten': 'Turn on', 'Ignorieren': 'Ignore', '(löschen)': '(delete)',
   'Während du in einem Textfeld schreibst, schickt Inkora dessen Text an den Dienst LanguageTool (LanguageTooler GmbH, Deutschland) und bekommt Hinweise zu Grammatik, Zeichensetzung und Stil zurück. Andere Inhalte des Dokuments, Dateinamen und Stiftstriche werden nicht gesendet. Ausschalten wirkt sofort.': 'While you write in a text box, Inkora sends its text to the LanguageTool service (LanguageTooler GmbH, Germany) and gets back hints on grammar, punctuation and style. Other document content, file names and pen strokes are not sent. Turning it off takes effect immediately.',
+  'Listen & Einzug': 'Lists & indent', 'Ausrichtung': 'Alignment', 'Datum, Uhrzeit oder Emoji einfügen': 'Insert date, time or emoji', 'Datum': 'Date', 'Uhrzeit': 'Time', 'Emoji …': 'Emoji …',
+  'To-do-Liste / abhaken': 'To-do list / check', 'Einzug verkleinern': 'Decrease indent', 'Einzug vergrößern': 'Increase indent',
   'Neuer Tab': 'New tab', 'Neu': 'New', 'Mehr': 'More', 'OK': 'OK', 'Ja': 'Yes', 'Nein': 'No', 'Weiter': 'Next', 'Zurück ': 'Back',
 };

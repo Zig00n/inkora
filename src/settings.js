@@ -63,7 +63,7 @@ export const DEFAULTS = {
   presentBarPos: 'bottom', // bottom | top | left | right
   lang: 'auto', // Sprache der Oberfläche: auto | de | en
   presentTool: 'laser', // Werkzeug beim Start der Präsentation; keep = aktuelles behalten
-  laserMode: 'hover', // hover = Laser folgt Maus/Stift immer; press = nur bei gedrückter Taste / aufgesetztem Stift
+  laserMode: 'press', // press = nur bei gedrückter linker Maustaste / aufgesetztem Stift; always = folgt Maus/Stift immer (alter Wert „hover“ gilt als press)
   backup: false,
   recovery: true,
   recoveryMinutes: 3,
@@ -400,7 +400,7 @@ export function openSettings(app, start = 'Design') {
           h('option', { value: '' }, 'Werkzeug wählen …'), Object.entries(names).filter(([k]) => !L.includes(k)).map(([v, t]) => h('option', { value: v }, t)))),
         select('presentBarPos', 'Position der Leiste', { bottom: 'Unten', top: 'Oben', left: 'Links', right: 'Rechts' }),
         select('presentTool', 'Werkzeug beim Start', { laser: 'Laserpointer', pen: 'Stift', highlighter: 'Textmarker', select: 'Auswahl', hand: 'Hand', keep: 'Aktuelles Werkzeug behalten' }),
-        select('laserMode', 'Laserpointer sichtbar', { hover: 'Immer (folgt Maus und Stift)', press: 'Nur beim Drücken / Aufsetzen des Stifts' }),
+        select('laserMode', 'Laserpointer sichtbar', { press: 'Nur beim Drücken / Aufsetzen des Stifts', always: 'Immer (folgt Maus und Stift)' }),
         h('button.btn', { style: { marginTop: '10px' }, onclick: () => { s.presentTools = [...DEFAULTS.presentTools]; done(); } }, 'Zurücksetzen'),
       ];
     },

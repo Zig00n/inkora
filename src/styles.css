@@ -649,3 +649,7 @@ body.glass #side-resizer { margin-top: var(--glass-top, 0px); }
 /* Grammatikprüfung (LanguageTool) */
 ::highlight(lt-spell) { text-decoration: underline wavy #e03131; text-decoration-skip-ink: none; }
 ::highlight(lt-gram) { text-decoration: underline wavy #1c7ed6; text-decoration-skip-ink: none; }
+
+/* Aufklappknopf in der Textleiste: Symbol + kleiner Pfeil */
+.icon-btn.drop { width: auto; padding: 0 2px 0 6px; gap: 0; }
+.icon-btn.drop > svg:last-child { width: 11px; height: 11px; opacity: .6; }

@@ -1019,7 +1019,7 @@ class App {
       v.el.classList.toggle('tool-text', TEXT_TOOLS.has(this.tool));
       v.el.classList.toggle('tool-zoom', this.tool === 'zoom');
       v.el.classList.toggle('tool-laser', this.tool === 'laser');
-      v.el.classList.toggle('laser-press', this.settings.laserMode === 'press');
+      v.el.classList.toggle('laser-press', this.settings.laserMode !== 'always');
       v.el.classList.toggle('pan', this.tool === 'hand' || this.input.spaceDown);
       v.el.classList.toggle('pen-only', !!this.settings.penOnly);
     }

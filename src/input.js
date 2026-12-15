@@ -316,7 +316,7 @@ export class Input {
     const app = this.app;
     // Laser folgt: gedrückt immer (nur diesem Zeiger); sonst Maus/Stift, wenn „immer sichtbar“ eingestellt. Finger nur gedrückt, nie beim Zwei-Finger-Zoom
     const ld = this.drag?.kind === 'laser' && this.drag;
-    if (this.tool === 'laser' && !this.pinch && (ld ? e.pointerId === ld.pointerId : e.pointerType !== 'touch' && app.settings.laserMode !== 'press')) {
+    if (this.tool === 'laser' && !this.pinch && (ld ? e.pointerId === ld.pointerId : e.pointerType !== 'touch' && app.settings.laserMode === 'always')) {
       for (const ce of e.getCoalescedEvents?.() || []) app.laser.point(ce.clientX, ce.clientY);
       app.laser.point(e.clientX, e.clientY);
     }
