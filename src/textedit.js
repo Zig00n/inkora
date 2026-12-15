@@ -55,12 +55,12 @@ export class TextEditor {
     const doc = viewer.doc;
     const snap = doc.snapshot();
     const s = this.app.settings;
-    const size = s.textSize || 14;
+    const size = this.lastSize || s.textSize || 14; // zuletzt gewählte Größe gilt auch für das nächste neue Feld
     const auto = s.textAutoGrow !== false;
     // Rahmen 1 + Innenabstand 6/4 (siehe .tb), Zeile mittig auf dem Cursor
     x = Math.max(0, x - 7);
     y = Math.max(0, y - 5 - (size * 1.35) / 2);
-    const a = { id: uid(), type: 'text', x, y, w: auto ? 40 : s.textWidth || 320, h: 24, ...(auto ? { auto: true } : {}), html: '', font: s.textFont, size: s.textSize, ...(s.textColor && s.textColor !== '#000000' ? { fg: s.textColor } : {}) };
+    const a = { id: uid(), type: 'text', x, y, w: auto ? 40 : s.textWidth || 320, h: 24, ...(auto ? { auto: true } : {}), html: '', font: s.textFont, size, ...(s.textColor && s.textColor !== '#000000' ? { fg: s.textColor } : {}) };
     doc.pageById(pageId).annots.push(a);
     viewer.renderObjects(viewer.views.get(pageId));
     this.start(viewer, pageId, a.id, snap, true);
@@ -371,11 +371,12 @@ export class TextEditor {
     if (show && !this.editing) {
       const s = this.app.settings;
       this.showFont(s.textFont);
-      this.sizeSel.value = s.textSize;
+      this.sizeSel.value = this.lastSize || s.textSize;
     }
   }
 
   setFontSize(px) {
+    this.lastSize = px;
     if (!this.editing) { this.app.settings.textSize = px; this.app.saveSettings(); return; } // Standard für neue Textfelder
     if (!this.restore()) return;
     const sel = getSelection();
