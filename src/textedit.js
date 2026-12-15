@@ -1,6 +1,7 @@
 // Textfelder: Formatierung, Tabellen, Tab-Taste, To-dos, Rechtschreibprüfung.
 import { h, icon, iconBtn, menu, modal, uid, escapeHtml, numCombo } from './util.js';
 import * as ON from './schreibhilfen.js';
+import { attachGrammar, detachGrammar } from './grammar.js';
 
 const FONT_CANDIDATES = ['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free',
   'Aptos', 'Aptos Display', 'Aptos Serif', 'Arial Black', 'Arial Narrow', 'Arial Rounded MT Bold', 'Bahnschrift', 'Baskerville Old Face', 'Bell MT', 'Book Antiqua', 'Bookman Old Style', 'Bradley Hand ITC', 'Brush Script MT', 'Calibri Light', 'Candara', 'Cascadia Code', 'Castellar', 'Century', 'Century Gothic', 'Century Schoolbook', 'Constantia', 'Cooper Black', 'Corbel', 'Courier New', 'Curlz MT', 'Ebrima', 'Elephant', 'Footlight MT Light', 'Forte', 'Franklin Gothic Medium', 'Freestyle Script', 'French Script MT', 'Gabriola', 'Garamond', 'Gill Sans MT', 'Goudy Old Style', 'Harrington', 'Impact', 'Jokerman', 'Kristen ITC', 'Leelawadee UI', 'Lucida Bright', 'Lucida Calligraphy', 'Lucida Console', 'Lucida Handwriting', 'Lucida Sans Unicode', 'Magneto', 'Microsoft Sans Serif', 'Mistral', 'Monotype Corsiva', 'MV Boli', 'Old English Text MT', 'Palace Script MT', 'Palatino Linotype', 'Papyrus', 'Perpetua', 'Ravie', 'Rockwell', 'Script MT Bold', 'Segoe Script', 'Showcard Gothic', 'Sitka Text', 'Stencil', 'Sylfaen', 'Tahoma', 'Tempus Sans ITC', 'Trebuchet MS', 'Tw Cen MT', 'Viner Hand ITC', 'Vivaldi', 'Vladimir Script',
@@ -119,6 +120,7 @@ export class TextEditor {
     };
     el.onpaste = (e) => this.onPaste(e);
     el.onmousedown = (e) => this.todoClick(e);
+    if (this.app.settings.grammar) attachGrammar(el, this.app.settings);
     this.syncBar();
     this.updateBarState();
     this.app.onEditingChanged?.();
@@ -130,6 +132,7 @@ export class TextEditor {
     if (!ed) return;
     const el = viewer.objElement(ed.pageId, ed.annotId);
     viewer.editing = null;
+    detachGrammar();
     this.syncBar();
     const doc = viewer.doc;
     const page = doc.pageById(ed.pageId);

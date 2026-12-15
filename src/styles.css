@@ -645,3 +645,7 @@ body.glass .viewer:not(.solo) { padding-top: calc(var(--page-gap) + var(--glass-
 body.glass .viewer.solo { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
 body.glass #sidebar { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
 body.glass #side-resizer { margin-top: var(--glass-top, 0px); }
+
+/* Grammatikprüfung (LanguageTool) */
+::highlight(lt-spell) { text-decoration: underline wavy #e03131; text-decoration-skip-ink: none; }
+::highlight(lt-gram) { text-decoration: underline wavy #1c7ed6; text-decoration-skip-ink: none; }

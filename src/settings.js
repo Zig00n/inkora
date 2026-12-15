@@ -477,6 +477,11 @@ export function openSettings(app, start = 'Design') {
     ],
     'Text': () => [
       check('spellcheck', 'Rechtschreibprüfung', 'Deutsch + Englisch (Wörterbücher des Systems), Vorschläge per Rechtsklick'),
+      row('Grammatik & Stil prüfen (LanguageTool)', 'Prüft ganze Sätze im Textfeld, Vorschläge per Rechtsklick. Dafür wird der Text des Textfelds an LanguageTool gesendet.', h('input', { type: 'checkbox', checked: !!s.grammar, onchange: async (e) => {
+        if (e.target.checked && !(await modal('Grammatikprüfung einschalten?', h('p', { style: { maxWidth: '440px' } }, 'Während du in einem Textfeld schreibst, schickt Inkora dessen Text an den Dienst LanguageTool (LanguageTooler GmbH, Deutschland) und bekommt Hinweise zu Grammatik, Zeichensetzung und Stil zurück. Andere Inhalte des Dokuments, Dateinamen und Stiftstriche werden nicht gesendet. Ausschalten wirkt sofort.'),
+          [{ label: 'Abbrechen', value: false }, { label: 'Einschalten', value: true, primary: true }]))) { e.target.checked = false; return; }
+        s.grammar = e.target.checked; save();
+      } })),
       select('spellLang', 'Hauptsprache', { de: 'Deutsch', en: 'Englisch' }),
       select('textFont', 'Standard-Schrift', Object.fromEntries([...new Set([...FONTS, ...(s.customFonts || []), s.textFont])].sort((a, b) => a.localeCompare(b)).map((f) => [f, f]))),
       range('textSize', 'Standard-Schriftgröße', 6, 120, 1, 'px'),
