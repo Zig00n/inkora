@@ -45,14 +45,24 @@ if (!run('git', 'tag', '--list', tag)) run('git', 'tag', tag);
 const sha = run('git', 'rev-parse', 'HEAD');
 if (run('git', 'rev-parse', tag) !== sha) throw new Error(`${tag} zeigt auf einen anderen Stand`);
 show('git', 'push', 'origin', 'main', tag);
-writeLatest();
-show('gh', 'release', 'create', tag, exe, exe + '.sig', ...arm, latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
-console.log('Windows ist online.');
+let exists = true;
+try { run('gh', 'release', 'view', tag, '--repo', repo, '--json', 'tagName'); } catch { exists = false; }
+if (exists) { // erneuter Aufruf nach Abbruch: Windows ist schon online, nur Mac und Linux ergänzen
+  show('gh', 'release', 'download', tag, '--repo', repo, '--pattern', 'latest.json', '--dir', dir, '--clobber');
+  const old = JSON.parse(fs.readFileSync(latest, 'utf8'));
+  Object.assign(info.platforms, old.platforms);
+  info.notes = old.notes; // Update-Hinweis vom ersten Aufruf behalten
+  console.log('Release gibt es schon – ergänze Mac und Linux.');
+} else {
+  writeLatest();
+  show('gh', 'release', 'create', tag, exe, exe + '.sig', ...arm, latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
+  console.log('Windows ist online.');
+}
 
 // 2. Mac- und Linux-Build von GitHub abwarten, holen und hier signieren (der Schlüssel verlässt den PC nicht)
 const sign = (f) => execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'sign', '-f', path.join(os.homedir(), '.inkora-keys', 'updater.key'), '-p', '', f], { stdio: 'ignore' });
 const findRun = async (workflow) => {
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 150; i++) { // bis 10 Min.: GitHub-Läufe stehen manchmal lange in der Warteschlange
     const id = run('gh', 'run', 'list', '--repo', repo, '--workflow', workflow, '--branch', tag, '--commit', sha, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""');
     if (id) return id;
     await sleep(4000);
