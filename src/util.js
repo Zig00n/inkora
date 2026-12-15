@@ -27,6 +27,8 @@ export function h(sel, props = {}, ...kids) {
 }
 
 export const isMac = /Mac/.test(navigator.platform);
+/** Linux-Version: WebKitGTK statt Chromium (WebView2) bzw. WebKit von macOS */
+export const isWebKitGTK = /Linux/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent);
 /** Tastenkürzel in der Schreibweise des Systems (macOS: ⌘ ⌥ ⇧) */
 export const keyText = (t) => (isMac && t ? t.replace(/Strg\s?(?=[+−-])\+?\s?/g, '⌘').replace(/Umschalt\+/g, '⇧').replace(/\bAlt\+/g, '⌥').replace(/\bEntf\b/g, '⌫') : t);
 

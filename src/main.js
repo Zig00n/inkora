@@ -1,5 +1,5 @@
 // Inkora – Hauptmodul
-import { h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo, colorPicker } from './util.js';
+import { h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo, colorPicker, isWebKitGTK } from './util.js';
 import * as platform from './platform.js';
 import { Doc } from './doc.js';
 import { Viewer } from './viewer.js';
@@ -98,6 +98,7 @@ class App {
   }
 
   async init() {
+    document.body.classList.toggle('webkitgtk', isWebKitGTK);
     await applySettings(this.settings);
     this.workspace = document.getElementById('workspace');
     document.head.append(h('style', {}, BLOCK_CSS));
@@ -1659,6 +1660,10 @@ class App {
   /* ================= Tastatur ================= */
   bindKeys() {
     document.addEventListener('keydown', (e) => this.handleKey(e));
+    // Nie die Oberfläche selbst zoomen (Linux/WebKitGTK zoomt sonst wie ein Browser): Dokumente zoomt der Viewer selbst
+    document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('keyup', (e) => {
       if (e.code === 'Space' && this.input.spaceDown) { this.input.spaceDown = false; this.updateToolClasses(); }
     });

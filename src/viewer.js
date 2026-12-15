@@ -1,5 +1,5 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
-import { h, clamp, iconBtn } from './util.js';
+import { h, clamp, iconBtn, isWebKitGTK } from './util.js';
 import { pdfjs } from './doc.js';
 import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector } from './draw.js';
 
@@ -170,7 +170,8 @@ export class Viewer {
     v.el.style.height = Math.round(hh * this.scale) + 'px';
     v.objL.style.width = w + 'px';
     v.objL.style.height = hh + 'px';
-    v.objL.style.transform = `scale(${this.scale})`;
+    // WebKitGTK malt skalierte Ebenen nur in Ausgangsgröße und vergrößert dann das Bild (unscharfer Text): dort zoom, das neu setzt
+    if (isWebKitGTK) v.objL.style.zoom = this.scale; else v.objL.style.transform = `scale(${this.scale})`;
     for (const s of [v.hlS, v.inkS, v.hlL, v.inkL]) s.setAttribute('viewBox', `0 0 ${w} ${hh}`);
   }
 

@@ -513,7 +513,8 @@ export class Input {
           const b = bbox(a);
           if (pointInPoly(b.x + b.w / 2, b.y + b.h / 2, d.pts)) return true;
           // Textfeld: es reicht, den geschriebenen Text einzukreisen (Box kann viel breiter sein)
-          const el = a.type === 'text' && viewer.objElement(d.v.id, a.id);
+          if (a.type !== 'text') return false; // sonst warf `false.textContent.trim()` und die ganze Auswahl brach ab
+          const el = viewer.objElement(d.v.id, a.id);
           if (!el?.textContent.trim()) return false;
           const range = document.createRange();
           range.selectNodeContents(el);
