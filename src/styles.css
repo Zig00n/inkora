@@ -41,7 +41,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- Leisten ---------- */
 #tabbar, #ribbon-tabs, #ribbon, #subbar, #textbar, #statusbar, #sidebar {
-  backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur));
+  /* Reihenfolge wichtig: der Minifier behält nur die letzte → die Standard-Eigenschaft muss zuletzt stehen */
+  -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur));
 }
 #tabbar {
   display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0;
@@ -460,7 +461,7 @@ body.ribbon-edit .fav-group:empty::before { content: 'Favoriten'; color: var(--m
 #subbar { flex-wrap: nowrap; height: calc(var(--icon-size) + 22px); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 #subbar > * { flex: none; }
 body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
-#subbar > #textbar { border: none; padding: 0 2px; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; flex-wrap: nowrap; }
+#subbar > #textbar { border: none; padding: 0 2px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; flex-wrap: nowrap; }
 #subbar > #textbar[hidden] { display: none; }
 .show-labels #subbar { height: calc(var(--icon-size) + 36px); }
 
