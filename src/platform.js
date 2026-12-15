@@ -140,6 +140,7 @@ export async function setFullscreen(on) {
 }
 
 export async function setWindowTitle(t) {
+  t = (await import('./i18n.js')).t(t);
   document.title = t;
   if (isTauri) {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');

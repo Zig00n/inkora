@@ -61,6 +61,7 @@ export const DEFAULTS = {
   pageNav: 'bottom', // bottom | bottom-left | bottom-right | top | off
   presentTools: ['prev', 'page', 'next', 'laser', 'pen', 'highlighter', 'eraser', 'colors'],
   presentBarPos: 'bottom', // bottom | top | left | right
+  lang: 'auto', // Sprache der Oberfläche: auto | de | en
   presentTool: 'laser', // Werkzeug beim Start der Präsentation; keep = aktuelles behalten
   laserMode: 'hover', // hover = Laser folgt Maus/Stift immer; press = nur bei gedrückter Taste / aufgesetztem Stift
   backup: false,
@@ -298,6 +299,7 @@ export function openSettings(app, start = 'Design') {
       ];
     },
     'Allgemein': () => [
+      select('lang', 'Sprache', { auto: 'Automatisch (wie das System)', de: 'Deutsch', en: 'English' }, 'Gilt nach einem Neustart von Inkora'),
       row(isMac ? 'Beim Anmelden starten' : 'Mit Windows starten', 'Inkora öffnet sich automatisch nach dem Anmelden', h('input', { type: 'checkbox', checked: !!s.autostart, onchange: async (e) => {
         s.autostart = e.target.checked; save();
         try { await UP.setAutostart(s.autostart); } catch (err) { e.target.checked = s.autostart = !s.autostart; save(); alert('Autostart konnte nicht geändert werden: ' + err); }

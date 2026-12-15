@@ -12,6 +12,7 @@ import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings } from './settings.js';
+import { initI18n } from './i18n.js';
 import { bbox, unionBox, transformAnnot, measureStamp, PATTERNS } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
@@ -86,6 +87,7 @@ const DEFAULT_TOOL_OPTS = {
 class App {
   constructor() {
     this.settings = loadSettings();
+    initI18n(this.settings.lang);
     this.docs = [];
     this.viewers = new Map();
     this.doc = null;
