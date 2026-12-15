@@ -366,7 +366,7 @@ export class TextEditor {
 
   /** Text-Optionen sichtbar, sobald das Text-Werkzeug aktiv ist (nicht erst beim Schreiben) */
   syncBar() {
-    const show = !!this.editing || this.app.tool === 'text';
+    const show = !!this.editing || (this.app.tool === 'text' && !!this.app.doc); // ohne Dokument keine Textleiste
     this.bar.hidden = !show;
     if (show && !this.editing) {
       const s = this.app.settings;

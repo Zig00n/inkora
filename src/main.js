@@ -243,6 +243,7 @@ class App {
     this.sidebar.refresh();
     this.updateStatus();
     this.updateToolClasses();
+    this.text?.syncBar();
     this.updateUndo();
     this.viewer?.el.focus({ preventScroll: true });
   }
