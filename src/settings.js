@@ -44,6 +44,7 @@ export const DEFAULTS = {
   textFont: 'Calibri',
   textSize: 14,
   textWidth: 320,
+  lockRatio: false, // Seitenverhältnis sperren: Standard für Elemente ohne eigene Wahl im Auswahlmenü
   textAutoGrow: true, // Textfeld wächst bis zum Seitenrand
   exportScale: 3,
   defaultPattern: 'lined',
@@ -315,6 +316,7 @@ export function openSettings(app, start = 'Design') {
       select('sidebarSide', 'Seitenleiste', { left: 'Links', right: 'Rechts' }),
       check('scrollbarLeft', 'Bildlaufleiste links'),
       check('guidesOnStart', 'Hilfslinien beim Start einblenden'),
+      check('lockRatio', 'Seitenverhältnis standardmäßig sperren', 'Ziehen an den Ecken verzerrt nicht (Umschalt kehrt es kurz um). Pro Element im Auswahlmenü über das Schloss änderbar'),
     ],
     'Werkzeugleiste': () => {
       const cat = app.catalog;

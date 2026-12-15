@@ -254,3 +254,6 @@ export async function idbSet(k, v) {
     t.onerror = res;
   });
 }
+
+/** Seitenverhältnis gesperrt? Eigene Wahl je Element, sonst der Standard aus den Einstellungen */
+export const ratioLocked = (sel, settings) => sel.length > 0 && sel.every((a) => a.lockRatio ?? settings.lockRatio);

@@ -1,5 +1,5 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
-import { h, clamp, iconBtn, isWebKitGTK } from './util.js';
+import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
 import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector } from './draw.js';
 
@@ -395,11 +395,11 @@ export class Viewer {
   /** Kleines Menü an der Auswahl: kopieren, duplizieren, Ebene, löschen */
   selectionMenu(v, u, s) {
     const B = (ic, t, cmd) => iconBtn(ic, t, () => { this.app.focusViewer(this); this.app.cmd(cmd); }, { small: true });
-    // Seitenverhältnis sperren: je Element, standardmäßig aus (Umschalt beim Ziehen kehrt es kurz um)
-    const sel = this.selectedAnnots(), locked = sel.length > 0 && sel.every((a) => a.lockRatio);
+    // Seitenverhältnis sperren: je Element, sonst gilt der Standard aus den Einstellungen (Umschalt beim Ziehen kehrt es kurz um)
+    const sel = this.selectedAnnots(), locked = ratioLocked(sel, this.app.settings);
     const lock = iconBtn(locked ? 'Lock' : 'LockOpen', locked ? 'Seitenverhältnis gesperrt – klicken zum Entsperren' : 'Seitenverhältnis sperren (beim Ziehen an den Ecken nicht verzerren)', () => {
       this.doc.checkpoint();
-      for (const a of sel) if (locked) delete a.lockRatio; else a.lockRatio = true;
+      for (const a of sel) a.lockRatio = !locked;
       this.doc.markDirty();
       this.renderSelection();
     }, { small: true });
