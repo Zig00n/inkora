@@ -6,6 +6,7 @@ import { Viewer } from './viewer.js';
 import { Input, DRAW_TOOLS, TEXT_TOOLS, stampText } from './input.js';
 import * as F from './features.js';
 import * as T from './telemetry.js';
+import { initLinuxPen } from './linuxpen.js';
 import { TextEditor } from './textedit.js';
 import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
@@ -99,6 +100,7 @@ class App {
 
   async init() {
     document.body.classList.toggle('webkitgtk', isWebKitGTK);
+    initLinuxPen();
     await applySettings(this.settings);
     this.workspace = document.getElementById('workspace');
     document.head.append(h('style', {}, BLOCK_CSS));

@@ -161,6 +161,33 @@ fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
     Menu::with_items(app, &[&inkora, &edit, &window])
 }
 
+/// Linux: WebKitGTK meldet einen Stift als Maus und ohne Druck. GTK selbst kennt Gerät und Druck:
+/// hier mitlesen (WebKit bekommt das Ereignis trotzdem) und an die Oberfläche geben, die es in die Zeiger-Ereignisse einträgt.
+#[cfg(target_os = "linux")]
+fn linux_pen(app: &tauri::App) {
+    use gtk::gdk::{AxisUse, EventType, InputSource};
+    use gtk::prelude::WidgetExt;
+    let Some(win) = app.get_webview_window("main") else { return };
+    let target = win.clone();
+    let _ = win.with_webview(move |wv| {
+        let last = std::cell::Cell::new((255u8, -1.0f64));
+        wv.inner().connect_event(move |_, ev| {
+            if matches!(ev.event_type(), EventType::MotionNotify | EventType::ButtonPress | EventType::ButtonRelease) {
+                if let Some(dev) = ev.source_device() {
+                    // 0 = Maus/Touchpad, 1 = Stift, 2 = Radierer-Ende
+                    let kind: u8 = match dev.source() { InputSource::Pen => 1, InputSource::Eraser => 2, _ => 0 };
+                    let p = if kind > 0 { (ev.axis(AxisUse::Pressure).unwrap_or(0.5) * 1000.0).round() / 1000.0 } else { 0.5 };
+                    if last.get() != (kind, p) {
+                        last.set((kind, p));
+                        let _ = target.eval(format!("window.__gtkPen?.({kind},{p})"));
+                    }
+                }
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _sentry = init_sentry(); // hält den Berichts-Client bis zum Ende offen
@@ -198,6 +225,11 @@ pub fn run() {
             // Fenstergröße, Position und „maximiert“ merken (Vollbild bewusst nicht: die Präsentation nutzt es)
             use tauri_plugin_window_state::{Builder, StateFlags};
             Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
+        })
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            linux_pen(_app);
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, haptics::pen_haptic])
         .build(tauri::generate_context!())

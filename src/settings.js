@@ -1,5 +1,6 @@
 // Personalisierung: Designs, Farben, Hintergrundbild, Größen, Verhalten.
-import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText, keyCombo, iconBtn, toast } from './util.js';
+import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText, keyCombo, iconBtn, toast, isWebKitGTK } from './util.js';
+import { gtkPen } from './linuxpen.js';
 import { CURSOR_GROUPS, CURSOR_KINDS } from './cursor.js';
 import { FONTS } from './textedit.js';
 import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic, pickFolder } from './platform.js';
@@ -234,6 +235,18 @@ export function openSettings(app, start = 'Design') {
     return rows;
   };
 
+  // Linux: zeigt live, was Inkora als Eingabe erkennt (zum Prüfen der Stift-Erkennung)
+  const penProbe = () => {
+    const out = h('span', { style: { fontVariantNumeric: 'tabular-nums' } }, 'Stift oder Maus über dieses Fenster bewegen');
+    const names = { mouse: 'Maus', pen: 'Stift', touch: 'Finger' };
+    const on = (e) => {
+      if (!out.isConnected) return window.removeEventListener('pointermove', on);
+      out.textContent = `${names[e.pointerType] || e.pointerType}${e.pointerType === 'pen' ? `, Druck ${e.pressure.toFixed(2)}${e.buttons & 32 ? ', Radierer-Ende' : ''}` : ''}${gtkPen.seen ? '' : ' (noch kein Stift von GTK gemeldet)'}`;
+    };
+    window.addEventListener('pointermove', on);
+    return row('Erkannte Eingabe', 'Auf dem Stift aufsetzen zeigt den Druck', out);
+  };
+
   const sections = {
     'Design': () => [
       h('div.presets', {}, Object.entries(THEMES).map(([k, t]) => h('div.preset', {
@@ -341,6 +354,7 @@ export function openSettings(app, start = 'Design') {
       select('exportScale', 'Qualität der Anmerkungen beim Speichern', { 2: 'Normal (kleine Datei)', 3: 'Hoch', 4: 'Sehr hoch' }),
     ],
     'Stift & Eingabe': () => [
+      ...(isWebKitGTK ? [penProbe()] : []),
       check('eraserSmooth', 'Glatte Radierkanten', 'Punktgenauer Radierer schneidet exakt rund statt in Stücken. Aus = etwas schneller auf langsamen Geräten'),
       check('penHaptics', 'Stiftvibration', 'Für Stifte mit Vibration (z. B. Surface Slim Pen 2): leichtes Rütteln beim Schreiben und beim Antippen von Knöpfen'),
       row('Vibration testen', 'Mit dem Stift auf den Knopf tippen', h('button.btn', { type: 'button', onpointerdown: (e) => {

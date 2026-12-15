@@ -1838,6 +1838,7 @@ dependencies = [
 name = "inkora"
 version = "0.3.10"
 dependencies = [
+ "gtk",
  "sentry",
  "serde",
  "serde_json",
