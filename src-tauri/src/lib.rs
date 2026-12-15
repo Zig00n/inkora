@@ -165,7 +165,7 @@ fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
 /// hier mitlesen (WebKit bekommt das Ereignis trotzdem) und an die Oberfläche geben, die es in die Zeiger-Ereignisse einträgt.
 #[cfg(target_os = "linux")]
 fn linux_pen(app: &tauri::App) {
-    use gtk::gdk::{AxisUse, EventType, InputSource};
+    use gtk::gdk::{prelude::DeviceExt, AxisUse, EventType, InputSource};
     use gtk::prelude::WidgetExt;
     let Some(win) = app.get_webview_window("main") else { return };
     let target = win.clone();
