@@ -174,6 +174,7 @@ class App {
       if (!doc) { loading.then((d) => d.destroy(), () => {}); return; } // abgebrochen
       this.addDoc(doc);
       if (f.path) this.addRecent(f.path, f.name);
+      this.resumePage(doc);
       T.track('document_opened');
     } catch (e) {
       console.error(e);
@@ -241,7 +242,6 @@ class App {
     this.updateStatus();
     this.updateToolClasses();
     this.updateUndo();
-    platform.setWindowTitle(doc ? `${doc.name} – Inkora` : 'Inkora');
     this.viewer?.el.focus({ preventScroll: true });
   }
 
@@ -256,6 +256,7 @@ class App {
       if (r === 'save' && !(await this.save(doc))) return false;
     }
     F.clearRecovery(doc);
+    this.rememberPage(doc);
     if (this.viewer?.editing && this.doc === doc) this.text.finish();
     if (this.split?.doc === doc) this.closeSplit();
     const i = this.docs.indexOf(doc);
@@ -269,6 +270,7 @@ class App {
   }
 
   async confirmQuit() {
+    for (const d of this.docs) this.rememberPage(d);
     const dirty = this.docs.filter((d) => d.dirty);
     if (!dirty.length) return true;
     const r = await modal('Ungespeicherte Änderungen', h('div', {}, h('p', {}, 'Diese Dokumente haben ungespeicherte Änderungen:'), h('ul', {}, dirty.map((d) => h('li', {}, d.name)))), [
@@ -360,7 +362,7 @@ class App {
     if (!s.autosave || !doc.dirty || !doc.path || doc.path.startsWith('download:') || !platform.isTauri) return;
     doc.autosaveT = setTimeout(() => {
       if (!this.docs.includes(doc) || !doc.dirty) return;
-      if (this.viewer?.editing || this.input.drag) return this.scheduleAutosave(doc); // nicht mitten in der Eingabe
+      if (this.input.drag) return this.scheduleAutosave(doc); // nicht mitten im Strich; offene Textfelder speichert save() mit
       this.save(doc, false, false, true);
     }, (s.autosaveSeconds || 30) * 1000);
   }
@@ -378,6 +380,9 @@ class App {
       }, d.dirty ? h('span.dirty') : null, h('span.name', {}, d.name), close));
     }
     this.placeDocTabs();
+    // Fenstertitel: * = ungespeicherte Änderungen (renderTabs läuft bei jeder Änderung, beim Speichern und Wechseln)
+    const d = this.doc, t = d ? `${d.dirty ? '*' : ''}${d.name} – Inkora` : 'Inkora';
+    if (t !== this.winTitle) platform.setWindowTitle(this.winTitle = t);
   }
 
   renderStart() {
@@ -418,6 +423,23 @@ class App {
   }
 
   getRecent() { try { return JSON.parse(localStorage.getItem('inkora.recent') || '[]'); } catch { return []; } }
+  /** Zuletzt gelesene Seite je Datei (Einstellungen → Allgemein → „Auf der zuletzt offenen Seite starten“) */
+  rememberPage(doc) {
+    const v = this.viewers.get(doc.id);
+    if (!doc.path || !v) return;
+    const m = JSON.parse(localStorage.getItem('inkora.lastPage') || '{}');
+    delete m[doc.path];
+    if (v.current > 0) m[doc.path] = v.current;
+    const keys = Object.keys(m);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete m[k]; // älteste zuerst raus
+    localStorage.setItem('inkora.lastPage', JSON.stringify(m));
+  }
+  resumePage(doc) {
+    const i = doc.path && this.settings.resumePage !== false && JSON.parse(localStorage.getItem('inkora.lastPage') || '{}')[doc.path];
+    const v = this.viewers.get(doc.id);
+    if (i > 0 && v) setTimeout(() => v.scrollToPage(Math.min(i, doc.pages.length - 1)), 120); // nach dem Einpassen der Breite (addDoc)
+  }
+
   addRecent(path, name) {
     const r = this.getRecent().filter((x) => x.path !== path);
     r.unshift({ path, name, t: Date.now() });
@@ -428,7 +450,7 @@ class App {
   /* ================= Speichern / Drucken ================= */
   async save(doc = this.doc, saveAs = false, flatten = false, quiet = false) {
     if (!doc) return false;
-    if (this.viewer?.editing && !quiet) this.text.finish();
+    if (this.viewer?.editing) { if (quiet) this.text.flush(doc); else this.text.finish(); } // automatisch: Textfeld bleibt offen
     let path = flatten ? null : doc.path;
     if (!path || saveAs) {
       const base = doc.name.replace(/\.pdf$/i, '') + (flatten ? ' (flach)' : '') + '.pdf';
@@ -458,7 +480,6 @@ class App {
       status.textContent = '';
       if (quiet) { status.textContent = 'Automatisch gespeichert ✓'; setTimeout(() => { if (status.textContent.startsWith('Automatisch')) status.textContent = ''; }, 3000); }
       else toast(flatten ? 'Exportiert ✓' : 'Gespeichert ✓');
-      platform.setWindowTitle(`${doc.name} – Inkora`);
       this.renderTabs();
       return true;
     } catch (e) {
@@ -514,7 +535,7 @@ class App {
         start: ['select', 'hand', 'pen', 'highlighter', 'eraser', 'text', '|', 'lasso', 'textmark', 'textselect', '|', 'laser'],
         draw: ['line', 'arrow', 'rect', 'ellipse', 'polygon', '|', 'fill', 'measure', 'ruler', 'guides'],
         insert: ['note', 'stamp', 'image', 'math', '|', 'snapshot'],
-        pages: ['page:nav', 'page:add', 'page:pick', 'page:rotate', 'page:del', 'page:doc'],
+        pages: ['page:nav', 'page:add', 'page:pick', 'page:rotate', 'page:pattern', 'page:del', 'page:doc'],
         view: ['zoom:out', 'zoom:label', 'zoom:in', 'zoom:width', 'zoom:page', '|', 'zoom', '|', 'view:sidebar', 'view:menu', 'view:split', 'view:present'],
       },
       headL: [],
@@ -564,7 +585,7 @@ class App {
     for (const t of [...TOOLS, ...TOOLS2]) add(t[0], t[0], this.toolBtns[t[0]]);
     add('image', 'image', B('ImagePlus', 'Bild einfügen', (e) => this.imageMenu(e.currentTarget), 'Bild'));
     add('math', 'math', B('Sigma', 'Formel, Wertetabelle, Wahrheitstabelle, KV-Diagramm, Funktionsgraph einfügen', (e) => this.mathMenu(e.currentTarget), 'Mathe'));
-    this.rulerBtn = B('PencilRuler', 'Lineal (U) – Striche entlang der Kante werden gerade', () => this.toggleRuler(), 'Lineal');
+    this.rulerBtn = B('PencilRuler', 'Lineal (U) – Lineal, Geodreieck oder Kreis (umschalten auf der Form): Striche an der Kante folgen ihr', () => this.toggleRuler(), 'Lineal');
     this.rulerBtn.classList.toggle('active', !!this.ruler?.on);
     add('ruler', 'ruler', this.rulerBtn);
     this.guidesBtn = B('Grid3x3', 'Hilfslinien ein/aus (Strg+H) – Abstand und Farbe dann in der unteren Leiste', () => this.toggleView('showGuides'), 'Hilfslinien');
@@ -574,6 +595,7 @@ class App {
     add('page:add', 'g:pages', B('FilePlus', 'Seite einfügen', menuAt((x, y) => this.doc && this.pages.newPageMenu(x, y, this.viewer.current + 1)), 'Seite +'));
     add('page:pick', 'g:pages', B('FileSearch', 'Einzelne Seiten aus einer anderen PDF auswählen und nach der aktuellen Seite einfügen', () => this.doc ? this.pages.insertPdfPages(this.viewer.current + 1) : toast('Bitte zuerst ein Dokument öffnen.', true), 'Aus PDF'));
     add('page:rotate', 'g:pages', B('RotateCw', 'Aktuelle Seite drehen', () => this.doc && this.pages.rotate([this.viewer.current]), 'Drehen'));
+    add('page:pattern', 'g:pages', B('Grid3x3', 'Seitenhintergrund ändern (liniert, kariert …) – das Geschriebene bleibt', menuAt((x, y) => this.doc && this.pages.changePattern(this.viewer.current, x, y)), 'Hintergrund'));
     add('page:del', 'g:pages', B('FileX', 'Aktuelle Seite löschen', () => this.doc && this.pages.remove([this.viewer.current]), 'Seite −'));
     add('page:doc', 'g:pages', B('FileCog', 'Dokument: PDFs einfügen, extrahieren, Kopf-/Fußzeilen, Wasserzeichen, Seitenzahlen, Anhänge', (e) => this.docMenu(e.currentTarget), 'Dokument'));
     add('zoom:out', 'g:zoom', B('ZoomOut', 'Verkleinern (Strg −)', () => this.zoomBy(1 / 1.2)));
@@ -989,10 +1011,12 @@ class App {
     const cur = cursorFor(this.tool, this.toolOpts[this.tool], this.settings, this.viewer?.scale || 1);
     for (const v of this.allViewers()) {
       if (cur) v.el.style.setProperty('--cur', cur); else v.el.style.removeProperty('--cur');
+      v.el.style.setProperty('--cur-er', cursorFor('eraser', this.toolOpts.eraser, this.settings, this.viewer?.scale || 1) || 'none');
       v.el.classList.toggle('tool-draw', DRAW_TOOLS.has(this.tool));
       v.el.classList.toggle('tool-text', TEXT_TOOLS.has(this.tool));
       v.el.classList.toggle('tool-zoom', this.tool === 'zoom');
       v.el.classList.toggle('tool-laser', this.tool === 'laser');
+      v.el.classList.toggle('laser-press', this.settings.laserMode === 'press');
       v.el.classList.toggle('pan', this.tool === 'hand' || this.input.spaceDown);
       v.el.classList.toggle('pen-only', !!this.settings.penOnly);
     }
@@ -1025,7 +1049,7 @@ class App {
     const t = this.tool;
     const target = t === 'select' && sel.length ? 'sel' : t;
     const o = this.toolOpts[t] || {};
-    const showColors = target === 'sel' ? sel.some((a) => a.color) : ['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'textmark', 'polygon', 'measure', 'fill'].includes(t);
+    const showColors = target === 'sel' ? sel.some((a) => a.color || a.type === 'text') : ['text', 'pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'stamp', 'textmark', 'polygon', 'measure', 'fill'].includes(t);
     const hlPal = t === 'highlighter' || (t === 'textmark' && (o.style || 'highlight') === 'highlight');
     if (t === 'note') {
       for (const c of NOTE_COLORS) g.append(h('button.swatch' + (o.color === c ? '.active' : ''), { style: { background: c }, title: c, onclick: () => { o.color = c; this.saveToolOpts(); this.renderToolOpts(); } }));
@@ -1033,7 +1057,7 @@ class App {
     }
     if (showColors) {
       const pal = hlPal ? this.settings.hlPalette : this.settings.palette;
-      const cur = target === 'sel' ? sel[0].color : o.color;
+      const cur = target === 'sel' ? sel[0].color ?? sel[0].fg ?? '#000000' : t === 'text' ? this.settings.textColor || '#000000' : o.color;
       const key = hlPal ? 'hlPalette' : 'palette';
       for (const c of pal) {
         const b = h('button.swatch' + (cur === c ? '.active' : ''), {
@@ -1124,9 +1148,9 @@ class App {
       g.append(preview);
     }
     if (target === 'sel' && sel.length === 1 && sel[0].type === 'image') {
-      const b = iconBtn('Lock', 'Seitenverhältnis sperren: beim Ziehen an den Ecken nicht verzerren (Umschalt kehrt es um)', () => { this.settings.lockImageRatio = !this.settings.lockImageRatio; b.classList.toggle('active', this.settings.lockImageRatio); this.saveSettings(); }, { small: true });
-      b.classList.toggle('active', !!this.settings.lockImageRatio);
-      g.append(b);
+      const img = sel[0];
+      g.append(h('label.mini-label', { title: 'Beim Ziehen an den Ecken nicht verzerren (Umschalt kehrt es kurz um). Gilt nur für dieses Bild.' },
+        h('input', { type: 'checkbox', checked: !img.freeRatio, onchange: (e) => { this.viewer.doc.checkpoint(); if (e.target.checked) delete img.freeRatio; else img.freeRatio = true; } }), 'Seitenverhältnis sperren'));
     }
     if (target === 'sel' && sel.every((a) => a.type === 'stamp')) {
       g.append(numCombo(Math.round(sel[0].h), STAMP_SIZES, (s) => this.resizeStamps(sel, s), 'Größe der ausgewählten Stempel', { min: 6, max: 400 }).el);
@@ -1196,8 +1220,13 @@ class App {
     const sel = v?.selectedAnnots() || [];
     if (this.tool === 'select' && sel.length) {
       v.doc.checkpoint();
-      for (const a of sel) if ('color' in a && a.type !== 'note') a.color = c;
+      for (const a of sel) if ('color' in a && a.type !== 'note') a.color = c; else if (a.type === 'text') a.fg = c;
       v.redrawPage(v.selection.pageId);
+    } else if (this.tool === 'text') { // Textfarbe: neue Felder und das gerade offene
+      this.settings.textColor = c;
+      this.saveSettings();
+      const ed = v?.editing, a = ed && v.doc.pageById(ed.pageId)?.annots.find((q) => q.id === ed.annotId);
+      if (a) { a.fg = c; v.objElement(ed.pageId, ed.annotId).style.color = c; v.doc.markDirty(); }
     } else if (this.toolOpts[this.tool]) {
       this.toolOpts[this.tool].color = c;
       this.saveToolOpts();
@@ -1517,7 +1546,7 @@ class App {
 
   /** at = {page, x, y} (Ablegen per Maus), sonst mittig im sichtbaren Bereich */
   /** ptW = feste Breite in pt (sonst aus der Bildgröße) */
-  async insertImage(dataUrl, at, ptW) {
+  async insertImage(dataUrl, at, ptW, fill = false) { // fill: Seite bis auf ~1 cm Rand füllen (Kamera-Dokument)
     const v = this.viewer;
     if (!v) return toast('Bitte zuerst ein Dokument öffnen.', true);
     dataUrl ??= await platform.pickImageDataUrl();
@@ -1531,9 +1560,10 @@ class App {
     const size = v.doc.pageSize(pg);
     let w = img.naturalWidth * 0.75, hh = img.naturalHeight * 0.75;
     if (ptW) { hh *= ptW / w; w = ptW; }
-    const f = Math.min(1, (size.w * 0.6) / w, (size.h * 0.6) / hh, (v.el.clientHeight * 0.8) / (hh * v.scale), (v.el.clientWidth * 0.8) / (w * v.scale));
+    const m = 28;
+    const f = fill ? Math.min((size.w - 2 * m) / w, (size.h - 2 * m) / hh) : Math.min(1, (size.w * 0.6) / w, (size.h * 0.6) / hh, (v.el.clientHeight * 0.8) / (hh * v.scale), (v.el.clientWidth * 0.8) / (w * v.scale));
     w *= f; hh *= f;
-    const { x, y } = at || this.viewCenter(w, hh);
+    const { x, y } = at || (fill ? { x: (size.w - w) / 2, y: m } : this.viewCenter(w, hh));
     const a = { id: uid(), type: 'image', asset, x, y, w, h: hh };
     v.doc.checkpoint();
     pg.annots.push(a);
@@ -1546,6 +1576,23 @@ class App {
     const r = new FileReader();
     r.onload = () => this.insertImage(r.result, at);
     r.readAsDataURL(file);
+  }
+
+  /** Rechtsklick → Einfügen: wie Strg+V, nur liest Inkora die Zwischenablage selbst (Bild oder Text aus anderen Programmen) */
+  async pasteFromMenu(at) {
+    let items = [];
+    try { items = await navigator.clipboard.read(); } catch {}
+    const textItem = items.find((it) => it.types.includes('text/plain'));
+    const text = textItem && (await (await textItem.getType('text/plain')).text());
+    if (this.clipboard && (!this.clipTag || text === this.clipTag || !items.length)) return this.cmd('paste');
+    for (const it of items) {
+      const t = it.types.find((x) => x.startsWith('image/'));
+      if (t) return this.pasteImageFile(await it.getType(t), at);
+    }
+    if (text && !text.startsWith('Inkora-Auswahl ')) {
+      this.text.create(this.viewer, at.page.id, at.x, at.y);
+      document.execCommand('insertText', false, text);
+    } else toast('Die Zwischenablage enthält nichts zum Einfügen', true);
   }
 
   onPaste(e) {
@@ -1616,7 +1663,7 @@ class App {
       this.prePresentTool = this.tool;
       this.closeSplit();
       this.presentBack = { zoom: this.viewer.zoom, viewer: this.viewer };
-      this.setTool('laser');
+      if (this.settings.presentTool !== 'keep') this.setTool(this.settings.presentTool || 'laser');
       this.buildPresentBar();
       this.viewer.setSolo(true);
       setTimeout(() => this.viewer?.fitPage(), 250); // nach dem Wechsel ins Vollbild

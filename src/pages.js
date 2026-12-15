@@ -99,17 +99,18 @@ export class Pages {
     this.done();
   }
 
-  changePattern(i) {
-    const doc = this.doc;
-    const r = document.querySelector('.thumb.current')?.getBoundingClientRect() || { left: 200, top: 200 };
-    menu(r.left + 40, r.top + 40, Object.entries(PATTERNS).map(([k, label]) => ({
-      label,
-      onclick: () => {
-        doc.checkpoint();
-        doc.pages[i].pattern = k;
-        this.done();
-      },
-    })));
+  /** Seitenhintergrund (liniert, kariert …) nachträglich ändern – Geschriebenes bleibt, nur das Muster darunter wechselt */
+  changePattern(i, x, y) {
+    const doc = this.doc, p = doc?.pages[i];
+    if (!p) return;
+    if (p.kind !== 'blank') return toast('Den Hintergrund gibt es nur bei Notizbuch-Seiten, nicht bei PDF-Seiten.', true);
+    if (x == null) { const r = document.querySelector('.thumb.current')?.getBoundingClientRect() || { left: 200, top: 200 }; x = r.left + 40; y = r.top + 40; }
+    const set = (pages, k) => { doc.checkpoint(); for (const q of pages) q.pattern = k; this.done(); };
+    const blanks = doc.pages.filter((q) => q.kind === 'blank');
+    menu(x, y, [
+      ...Object.entries(PATTERNS).map(([k, label]) => ({ label: (p.pattern === k ? '✓ ' : '') + label, onclick: () => set([p], k) })),
+      ...(blanks.length > 1 ? ['-', { label: 'Alle Notizbuch-Seiten wie diese', icon: 'Files', onclick: () => set(blanks, p.pattern) }] : []),
+    ]);
   }
 
   /** Seiten anderer PDFs an Position at einfügen (at = Länge → anhängen) */

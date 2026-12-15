@@ -262,16 +262,28 @@ export async function cameraDialog(app) {
     ox = oy = 0; setZoom(1);
   } }, devices.map((d, i) => h('option', { value: d.deviceId }, d.label || `Kamera ${i + 1}`)));
   const zoomRow = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' } }, 'Zoom', zoomIn, zoomLbl);
-  const ok = await modal('Bild von Kamera', h('div', {}, devices.length > 1 ? h('div', { style: { marginBottom: '8px' } }, sel) : null, box, zoomRow), btns('Aufnehmen'), { enterValue: true });
-  let url = null;
+  // Dokument-Modus (gemerkt): Blatt finden und gerade ziehen, Papier weiß / Schrift dunkler
+  const S = app.settings;
+  const opt = (key, label, hint) => h('label', { title: hint, style: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' } },
+    h('input', { type: 'checkbox', checked: !!S[key], onchange: (e) => { S[key] = e.target.checked; app.saveSettings(); } }), label);
+  const scanRow = h('div', {}, opt('scanCrop', 'Dokument: Blatt erkennen, gerade ziehen und an die Seite anpassen', 'Das Blatt wird aus dem Bild ausgeschnitten, entzerrt und füllt die Seite'),
+    opt('scanEnhance', 'Dokument: Papier weiß, Schrift dunkler', 'Schatten und Grauschleier verschwinden, Text wird besser lesbar'));
+  const ok = await modal('Bild von Kamera', h('div', {}, devices.length > 1 ? h('div', { style: { marginBottom: '8px' } }, sel) : null, box, zoomRow, scanRow), btns('Aufnehmen'), { enterValue: true });
+  let url = null, fill = false;
   if (ok && video.videoWidth) {
     const vw = video.videoWidth, vh = video.videoHeight, sw = Math.round(vw / z), sh = Math.round(vh / z);
-    const c = h('canvas', { width: sw, height: sh });
+    let c = h('canvas', { width: sw, height: sh });
     c.getContext('2d').drawImage(video, (vw - sw) / 2 + ox, (vh - sh) / 2 + oy, sw, sh, 0, 0, sw, sh);
+    if (S.scanCrop || S.scanEnhance) {
+      const { scanDocument } = await import('./scan.js');
+      c = scanDocument(c, { crop: !!S.scanCrop, enhance: !!S.scanEnhance });
+      if (S.scanCrop && !c.cropped) toast('Kein Blatt erkannt – das ganze Bild wird eingefügt.', false, 3500);
+      fill = !!S.scanCrop;
+    }
     url = c.toDataURL('image/jpeg', 0.9);
   }
   stream.getTracks().forEach((t) => t.stop());
-  if (url) app.insertImage(url);
+  if (url) app.insertImage(url, null, null, fill);
 }
 
 /* ---------- Anhänge ---------- */

@@ -33,11 +33,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .spacer { flex: 1; }
 
 #bg-layer {
-  position: fixed; inset: -40px; z-index: 0; pointer-events: none;
+  position: fixed; inset: -40px; z-index: -1; pointer-events: none;
   background-size: cover; background-position: center;
   opacity: 0; filter: blur(0px);
 }
-#app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
+#app { position: relative; /* kein z-index: eigene Ebene würde das Hintergrundbild vor dem Glas-Effekt der Leisten verstecken */ display: flex; flex-direction: column; height: 100vh; }
 
 /* ---------- Leisten ---------- */
 #tabbar, #ribbon-tabs, #ribbon, #subbar, #textbar, #statusbar, #sidebar {
@@ -158,6 +158,9 @@ input.mini[type="number"] { width: 58px; }
 .viewer.pan .page { cursor: grab; }
 .viewer.panning .page { cursor: grabbing; }
 .viewer.tool-laser .page { cursor: none; touch-action: none; }
+.viewer.dev-select .page { cursor: default; } /* Maus wählt aus, obwohl ein Stift-Werkzeug aktiv ist */
+.viewer.dev-eraser .page { cursor: var(--cur-er, none); } /* Stift umgedreht: Radierer */
+.viewer.tool-laser.laser-press .page { cursor: crosshair; } /* Laser nur beim Drücken: sonst sähe man keinen Zeiger */
 
 .page {
   position: relative; background: #fff; box-shadow: var(--page-shadow); flex: none;
@@ -530,7 +533,7 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
 
 /* ---------- Farbwähler ---------- */
-.cp { display: flex; flex-direction: column; gap: 8px; padding: 6px; width: 220px; }
+.cp { display: flex; flex-direction: column; gap: 8px; padding: 6px; width: 232px; } /* border-box: 220 Feld + 2×6 Rand, sonst seitliche Scrollleiste */
 .cp-field { position: relative; width: 220px; height: 130px; touch-action: none; }
 .cp-sv { display: block; width: 100%; height: 100%; border-radius: calc(var(--radius) * .6); cursor: crosshair; }
 .cp-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; }
@@ -545,6 +548,23 @@ body.ribbon-edit #subbar { flex-wrap: wrap; height: auto; }
 .ruler-end.start { left: 0; border-left: 4px solid rgba(0, 0, 0, .25); border-radius: 3px 0 0 3px; }
 .ruler-end.stop { right: 0; border-right: 4px solid rgba(0, 0, 0, .25); border-radius: 0 3px 3px 0; }
 .ruler-end:hover { background: rgba(0, 0, 0, .06); }
+/* Geodreieck und Kreis: Form kommt aus dem Canvas, der Kasten selbst bleibt unsichtbar */
+.ruler.k-tri, .ruler.k-circle { background: none; box-shadow: none; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .3)); }
+.ruler.k-circle { border-radius: 50%; }
+.ruler:not(.k-ruler) .ruler-end, .ruler.k-circle .ruler-grip { display: none; }
+.ruler.k-tri .ruler-body { inset: 0; }
+.ruler.k-circle .ruler-body { inset: 18px; border-radius: 50%; }
+.ruler-radius { display: none; }
+.ruler.k-circle .ruler-radius { display: block; position: absolute; left: 100%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 4px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.ruler-kinds { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); display: flex; gap: 1px; padding: 1px; border-radius: 999px; background: rgba(255, 255, 255, .8); pointer-events: auto; --bar-fg: #333; }
+.ruler-kinds .icon-btn.active { background: var(--hover); color: var(--accent); }
+.ruler.k-tri .ruler-kinds { left: 50%; top: 34%; transform: translate(-50%, -50%); }
+.ruler.k-tri .ruler-angle { top: 64%; }
+.ruler.k-tri .ruler-grip { right: auto; left: calc(50% + 46px); top: 64%; }
+.ruler.k-tri .ruler-close { right: auto; left: calc(50% - 80px); top: 64%; }
+.ruler.k-circle .ruler-angle { top: 36%; white-space: nowrap; }
+.ruler.k-circle .ruler-kinds { left: 50%; top: 66%; transform: translate(-50%, -50%); }
+.ruler.k-circle .ruler-close { right: auto; left: 50%; top: 16%; transform: translate(-50%, -50%); }
 .page-nav.split-nav { position: absolute; top: 50%; order: 0; transform: translate(-50%, -50%); }
 
 /* ---------- Emoji-Auswahl ---------- */
@@ -596,6 +616,7 @@ body.ribbon-edit #st-tools [data-rk], body.ribbon-edit #st-tools-l [data-rk] { c
 .rt-r { justify-content: flex-end; }
 .rt-side > .icon-btn, #rt-left > .icon-btn, #rt-right > .icon-btn { margin-bottom: 2px; }
 #rt-left > .icon-btn .lbl, #rt-right > .icon-btn .lbl { display: none; }
+.show-labels #rt-left > .icon-btn.labeled, .show-labels #rt-right > .icon-btn.labeled { height: calc(var(--icon-size) + 12px); min-width: calc(var(--icon-size) + 12px); } /* Beschriftung ist hier ausgeblendet: gleiche Höhe wie Design-Knopf */
 /* Anordnen-Modus: Ablageplätze links/rechts neben den Reitern sichtbar machen */
 body.ribbon-edit #rt-left, body.ribbon-edit #rt-right { min-width: 64px; min-height: 30px; margin: 0 6px 2px; outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: var(--radius); }
 body.ribbon-edit #rt-left:empty::before, body.ribbon-edit #rt-right:empty::before { content: 'Hierher ziehen'; color: var(--muted); font-size: 11px; margin: auto; padding: 0 6px; }

@@ -161,6 +161,17 @@ export class TextEditor {
     this.app.onEditingChanged?.();
   }
 
+  /** Text im offenen Feld ins Dokument übernehmen, ohne das Feld zu schließen (automatisches Speichern beim Tippen) */
+  flush(doc) {
+    const ed = this.viewer?.editing;
+    if (!ed || this.viewer.doc !== doc) return;
+    const el = this.viewer.objElement(ed.pageId, ed.annotId);
+    const a = doc.pageById(ed.pageId)?.annots.find((q) => q.id === ed.annotId);
+    if (!el || !a || !el.textContent.replace(/​/g, '').trim()) return;
+    a.html = cleanHtml(el.innerHTML);
+    a.h = Math.max(a.h, Math.ceil(el.offsetHeight)); // gewachsener Text wird nicht abgeschnitten
+  }
+
   onInput() {
     const el = this.el();
     if (!el) return;

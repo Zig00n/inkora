@@ -482,7 +482,9 @@ export class Viewer {
     if (e.altKey && !e.ctrlKey) { e.preventDefault(); this.el.scrollLeft += e.deltaY || e.deltaX; return; } // Alt + Mausrad = seitlich
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      const f = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0018));
+      // Touchpad: Zwei-Finger-Zoom kommt als Strg+Rad mit kleinen, krummen Werten – Faktor wie die Finger (e^(−Δ/100))
+      const pad = !Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 50;
+      const f = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : pad ? 0.01 : 0.0018));
       this.setZoom(this.zoom * f, { x: e.clientX, y: e.clientY });
     }
   }

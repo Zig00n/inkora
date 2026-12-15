@@ -226,9 +226,13 @@ pub fn run() {
             use tauri_plugin_window_state::{Builder, StateFlags};
             Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build()
         })
-        .setup(|_app| {
+        .setup(|app| {
+            // Hauptfenster hier statt aus der Konfiguration ("create": false): nur so darf die Seite die
+            // Zwischenablage lesen (Rechtsklick → Einfügen von Bildern aus anderen Programmen)
+            let cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("Fenster „main“ fehlt in tauri.conf.json");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.enable_clipboard_access().build()?;
             #[cfg(target_os = "linux")]
-            linux_pen(_app);
+            linux_pen(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, haptics::pen_haptic])

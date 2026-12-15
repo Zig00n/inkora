@@ -27,12 +27,41 @@ export class Input {
     this.spaceDown = false;
   }
 
+  /** Text zum Markieren: PDF-Text plus eigene Textfelder (Wörter aus dem DOM, in Seitenkoordinaten) */
+  async textItemsAt(viewer, v, page) {
+    const items = [...(await viewer.doc.textItems(page))];
+    for (const a of page.annots) {
+      const el = a.type === 'text' && viewer.objElement(page.id, a.id);
+      if (!el) continue;
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+      const n0 = items.length;
+      for (let n; (n = walk.nextNode());) {
+        for (const m of n.data.matchAll(/\S+\s*/g)) {
+          r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+          const b = r.getBoundingClientRect();
+          if (!b.width) continue;
+          const [x0, y0] = viewer.toPage(v, b.left, b.top), [x1, y1] = viewer.toPage(v, b.right, b.bottom);
+          items.push({ str: m[0], x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0), dir: 'h' });
+        }
+      }
+      if (items.length > n0) items.at(-1).eol = true;
+    }
+    return items;
+  }
+
   attach(viewer) {
     const el = viewer.el;
     // Stift in der Nähe: Browser darf nicht scrollen (bräche Striche und Verschieben ab). Finger scrollen weiter.
     el.addEventListener('pointerdown', () => this.app.focusViewer(viewer), true); // geteilte Ansicht: angetippte Hälfte ist aktiv
     const penNear = (e) => el.classList.toggle('pen-near', e.pointerType === 'pen');
     el.addEventListener('pointerover', penNear);
+    // Zeiger zeigt, was das Gerät gerade tut: Maus wählt aus (Einstellung „Maus wählt aus“), Stift-Radierende radiert
+    const devCur = (e) => {
+      el.classList.toggle('dev-select', this.mouseSelects(e));
+      el.classList.toggle('dev-eraser', this.eraserEnd(e));
+    };
+    el.addEventListener('pointerover', devCur);
+    el.addEventListener('pointermove', devCur);
     el.addEventListener('pointerdown', penNear, true);
     el.addEventListener('lostpointercapture', () => { el.style.cursor = ''; });
     el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen') el.classList.remove('pen-near'); this.ring?.remove(); });
@@ -52,6 +81,7 @@ export class Input {
       if (!this.pinch) {
         if (this.drag && this.drag.kind !== 'pan') this.up(viewer, { pointerId: this.drag.pointerId }, true);
         this.drag = null;
+        this.app.laser.clear();
         this.pinch = { d, z: viewer.zoom, c };
       } else {
         // erst mit den Fingern verschieben, dann um ihren Mittelpunkt zoomen
@@ -65,6 +95,8 @@ export class Input {
   }
 
   get tool() { return this.app.tool; }
+  mouseSelects(e) { return e.pointerType === 'mouse' && !!this.app.settings.mouseSelects && ['pen', 'highlighter', 'eraser'].includes(this.tool); }
+  eraserEnd(e) { return e.pointerType === 'pen' && !!(e.buttons & 32) && (this.app.settings.penEraserEnd || 'eraser').startsWith('eraser'); }
   opts(t = this.tool) { return this.app.toolOpts[t] || {}; }
 
   down(viewer, e) {
@@ -143,7 +175,7 @@ export class Input {
           pressure: !hl && app.settings.pressure && e.pointerType === 'pen',
         };
         if (o.opacity && o.opacity < 1) a.opacity = o.opacity;
-        this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap && page.kind === 'pdf' ? viewer.doc.textItems(page) : null, edge, at: [x, y] };
+        this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap ? this.textItemsAt(viewer, v, page) : null, edge, at: [x, y] };
         this.inkSegment(this.drag, ax, ay, e.pressure || 0.5, true);
         if (e.pointerType === 'pen' && app.settings.penHaptics) { this.drag.haptic = true; platform.penHaptic(e.pointerId, hl ? 'pencil' : 'ink').catch(() => {}); }
         this.armShapeHold(this.drag, e.clientX, e.clientY);
@@ -207,7 +239,7 @@ export class Input {
       case 'textmark':
       case 'textselect': {
         const d = (this.drag = { kind: 'textsel', tool, viewer, v, page, x0: x, y0: y, x1: x, y1: y, items: null, pointerId: e.pointerId });
-        viewer.doc.textItems(page).then((items) => { d.items = items; if (this.drag === d) this.previewTextSel(d); });
+        this.textItemsAt(viewer, v, page).then((items) => { d.items = items; if (this.drag === d) this.previewTextSel(d); });
         break;
       }
       case 'lasso': {
@@ -282,8 +314,12 @@ export class Input {
 
   move(viewer, e) {
     const app = this.app;
-    if (this.tool === 'laser') for (const ce of e.getCoalescedEvents?.() || []) app.laser.point(ce.clientX, ce.clientY);
-    if (this.tool === 'laser') app.laser.point(e.clientX, e.clientY);
+    // Laser folgt: gedrückt immer (nur diesem Zeiger); sonst Maus/Stift, wenn „immer sichtbar“ eingestellt. Finger nur gedrückt, nie beim Zwei-Finger-Zoom
+    const ld = this.drag?.kind === 'laser' && this.drag;
+    if (this.tool === 'laser' && !this.pinch && (ld ? e.pointerId === ld.pointerId : e.pointerType !== 'touch' && app.settings.laserMode !== 'press')) {
+      for (const ce of e.getCoalescedEvents?.() || []) app.laser.point(ce.clientX, ce.clientY);
+      app.laser.point(e.clientX, e.clientY);
+    }
     this.showRing(viewer, e);
     const pl = this.poly;
     if (pl && pl.viewer === viewer && !this.drag) {
@@ -304,9 +340,12 @@ export class Input {
     const [x, y] = viewer.toPage(d.v, e.clientX, e.clientY);
     switch (d.kind) {
       case 'ink': {
-        const evs = e.getCoalescedEvents?.() || [e];
+        const evs = e.getCoalescedEvents?.()?.length ? e.getCoalescedEvents() : [e]; // leer bei nachgebauten Ereignissen
         d.at = [x, y];
-        if (d.edge) {
+        if (d.edge?.curved) { // Kreis: Punkte auf dem Bogen sammeln
+          for (const ce of evs) d.a.points.push([...viewer.toPage(d.v, ...d.edge(ce.clientX, ce.clientY)), d.a.points[0][2]]);
+          viewer.drawAnnots(d.v, d.a);
+        } else if (d.edge) {
           const [rx, ry] = viewer.toPage(d.v, ...d.edge(e.clientX, e.clientY));
           d.a.points = [d.a.points[0], [rx, ry, d.a.points[0][2]]];
           viewer.drawAnnots(d.v, d.a);
@@ -387,7 +426,7 @@ export class Input {
         if ([0, 1, 2].includes(hi)) y0 = Math.min(y, y1 - 4);
         if ([5, 6, 7].includes(hi)) y1 = Math.max(y, y0 + 4);
         const sel = JSON.parse(d.orig);
-        const lock = sel.length === 1 && sel[0].type === 'image' && app.settings.lockImageRatio;
+        const lock = sel.length === 1 && sel[0].type === 'image' && !sel[0].freeRatio; // Bilder standardmäßig gesperrt, je Bild abschaltbar
         const keepRatio = lock !== e.shiftKey; // Umschalt kehrt die Einstellung um
         if (keepRatio && [0, 2, 5, 7].includes(hi) && d.u.w && d.u.h) {
           // Größe ändert sich nur, wenn der Zeiger in beide Richtungen zugleich nach außen (bzw. innen) geht – also diagonal;
@@ -628,7 +667,7 @@ export class Input {
 
   /** Kreis in Radierer-Größe am Zeiger (auch bei umgedrehtem Stift) */
   showRing(viewer, e) {
-    const erasing = this.drag?.kind === 'erase' || (this.tool === 'eraser' && e.pointerType !== 'touch');
+    const erasing = this.drag?.kind === 'erase' || (this.tool === 'eraser' && e.pointerType !== 'touch' && !this.mouseSelects(e)) || this.eraserEnd(e);
     if (!erasing || (this.app.settings.cursors?.eraser || 'auto') !== 'auto') { this.ring?.remove(); return; }
     const ring = (this.ring ||= Object.assign(document.createElement('div'), { className: 'eraser-ring' }));
     if (!ring.isConnected) this.app.workspace.append(ring);
@@ -868,10 +907,11 @@ export class Input {
         { label: 'In den Hintergrund', icon: 'SendToBack', onclick: () => app.cmd('back') },
         '-',
       ] : []),
-      { label: 'Einfügen', icon: 'ClipboardPaste', kbd: 'Strg+V', disabled: !app.clipboard, onclick: () => app.cmd('paste') },
+      { label: 'Einfügen', icon: 'ClipboardPaste', kbd: 'Strg+V', onclick: () => app.pasteFromMenu({ page: viewer.doc.pageById(v.id), x, y }) },
       { label: 'Textfeld hier', icon: 'Type', onclick: () => app.text.create(viewer, v.id, x, y) },
       '-',
       { label: `Seite ${pi + 1} drehen`, icon: 'RotateCw', onclick: () => app.pages.rotate([pi]) },
+      ...(page.kind === 'blank' ? [{ label: 'Seitenhintergrund ändern…', icon: 'Grid3x3', onclick: () => app.pages.changePattern(pi, e.clientX, e.clientY) }] : []),
       { label: 'Leere Seite danach einfügen', icon: 'FilePlus', onclick: () => app.pages.insertBlank(pi + 1) },
       { label: 'Seite duplizieren', icon: 'Files', onclick: () => app.pages.duplicate(pi) },
       { label: 'Seite löschen', icon: 'FileX', onclick: () => app.pages.remove([pi]) },

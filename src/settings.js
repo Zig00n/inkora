@@ -55,13 +55,14 @@ export const DEFAULTS = {
   strikeTurns: 6, // Kehrtwenden, ab denen Zickzack löscht
   shapeHoldMs: 650,
   shapeHoldTol: 4, // px
-  lockImageRatio: false,
   hotkeys: {}, // {befehl: 'Strg+K'}; '' = kein Kürzel
   cursors: {}, // {gruppe: art}, siehe cursor.js
   customFonts: [],
   pageNav: 'bottom', // bottom | bottom-left | bottom-right | top | off
   presentTools: ['prev', 'page', 'next', 'laser', 'pen', 'highlighter', 'eraser', 'colors'],
   presentBarPos: 'bottom', // bottom | top | left | right
+  presentTool: 'laser', // Werkzeug beim Start der Präsentation; keep = aktuelles behalten
+  laserMode: 'hover', // hover = Laser folgt Maus/Stift immer; press = nur bei gedrückter Taste / aufgesetztem Stift
   backup: false,
   recovery: true,
   recoveryMinutes: 3,
@@ -307,6 +308,7 @@ export function openSettings(app, start = 'Design') {
       select('toolbarAlign', 'Werkzeugleiste ausrichten', { left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }, 'auch per Rechtsklick auf die Werkzeugleiste'),
       select('pageNav', 'Seitenwechsel ‹ 3 / 12 ›', { bottom: 'Unten, Mitte', 'bottom-left': 'Unten links', 'bottom-right': 'Unten rechts', top: 'Oben in der Werkzeugleiste', off: 'Ausblenden' }, 'Oben lässt er sich mit „Symbole anordnen“ beliebig verschieben. Die Pfeiltasten links/rechts blättern immer.'),
       select('tooltips', 'QuickInfo-Format', { full: 'Mit Beschreibung und Tastenkürzel', short: 'Nur Name', off: 'Keine QuickInfos' }),
+      row('Auf der zuletzt offenen Seite starten', 'Beim Öffnen einer Datei dort weiterlesen, wo sie geschlossen wurde', h('input', { type: 'checkbox', checked: s.resumePage !== false, onchange: (e) => { s.resumePage = e.target.checked; save(); } })),
       check('followSystem', isMac ? 'Hell/Dunkel wie macOS' : 'Hell/Dunkel wie Windows', 'Design folgt automatisch dem Farbmodus des Systems'),
       select('sidebarSide', 'Seitenleiste', { left: 'Links', right: 'Rechts' }),
       check('scrollbarLeft', 'Bildlaufleiste links'),
@@ -395,6 +397,8 @@ export function openSettings(app, start = 'Design') {
         row('Hinzufügen', null, h('select.mini', { onchange: (e) => { if (e.target.value) { L.push(e.target.value); done(); } } },
           h('option', { value: '' }, 'Werkzeug wählen …'), Object.entries(names).filter(([k]) => !L.includes(k)).map(([v, t]) => h('option', { value: v }, t)))),
         select('presentBarPos', 'Position der Leiste', { bottom: 'Unten', top: 'Oben', left: 'Links', right: 'Rechts' }),
+        select('presentTool', 'Werkzeug beim Start', { laser: 'Laserpointer', pen: 'Stift', highlighter: 'Textmarker', select: 'Auswahl', hand: 'Hand', keep: 'Aktuelles Werkzeug behalten' }),
+        select('laserMode', 'Laserpointer sichtbar', { hover: 'Immer (folgt Maus und Stift)', press: 'Nur beim Drücken / Aufsetzen des Stifts' }),
         h('button.btn', { style: { marginTop: '10px' }, onclick: () => { s.presentTools = [...DEFAULTS.presentTools]; done(); } }, 'Zurücksetzen'),
       ];
     },
