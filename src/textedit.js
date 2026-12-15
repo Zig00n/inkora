@@ -380,13 +380,7 @@ export class TextEditor {
     if (!this.editing) { this.app.settings.textSize = px; this.app.saveSettings(); return; } // Standard für neue Textfelder
     if (!this.restore()) return;
     const sel = getSelection();
-    if (sel.isCollapsed) {
-      // ohne Auswahl: ganze Box
-      const a = this.annot();
-      a.size = px;
-      this.el().style.fontSize = px + 'px';
-      return;
-    }
+    if (sel.isCollapsed) return this.caretStyle({ fontSize: px + 'px' }); // ohne Auswahl: nur der Text, der ab hier getippt wird
     document.execCommand('styleWithCSS', false, true);
     document.execCommand('fontSize', false, '7');
     this.el().querySelectorAll('span[style*="xxx-large"], font[size="7"]').forEach((n) => {
@@ -395,6 +389,28 @@ export class TextEditor {
       s.innerHTML = n.innerHTML;
       n.replaceWith(s);
     });
+    this.onInput();
+  }
+
+  /** Textfarbe: markierter Text, ohne Auswahl der ab der Schreibmarke getippte Text – nie die ganze Box */
+  setColor(c) {
+    if (!this.restore()) return;
+    if (getSelection().isCollapsed) this.caretStyle({ color: c });
+    else this.exec('foreColor', c);
+  }
+
+  /** Stil für den Text, der an der Schreibmarke als Nächstes getippt wird: leerer Span mit Nullbreite-Zeichen (cleanHtml entfernt es) */
+  caretStyle(css) {
+    const sel = getSelection();
+    if (!sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    const span = document.createElement('span');
+    Object.assign(span.style, css);
+    const t = document.createTextNode('​');
+    span.append(t);
+    r.insertNode(span);
+    sel.collapse(t, 1);
+    this.savedRange = sel.getRangeAt(0).cloneRange();
     this.onInput();
   }
 

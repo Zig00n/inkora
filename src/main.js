@@ -1150,11 +1150,6 @@ class App {
       const preview = h('button.btn', { title: 'Stempel wählen', onclick: (e) => this.stampMenu(e.currentTarget) }, h('span.stamp-preview' + (o.plain ? '.plain' : ''), { style: { color: o.color, borderColor: o.color } }, stampText(o.text)), ' ▾');
       g.append(preview);
     }
-    if (target === 'sel' && sel.length === 1 && sel[0].type === 'image') {
-      const img = sel[0];
-      g.append(h('label.mini-label', { title: 'Beim Ziehen an den Ecken nicht verzerren (Umschalt kehrt es kurz um). Gilt nur für dieses Bild.' },
-        h('input', { type: 'checkbox', checked: !img.freeRatio, onchange: (e) => { this.viewer.doc.checkpoint(); if (e.target.checked) delete img.freeRatio; else img.freeRatio = true; } }), 'Seitenverhältnis sperren'));
-    }
     if (target === 'sel' && sel.every((a) => a.type === 'stamp')) {
       g.append(numCombo(Math.round(sel[0].h), STAMP_SIZES, (s) => this.resizeStamps(sel, s), 'Größe der ausgewählten Stempel', { min: 6, max: 400 }).el);
       g.append(h('button.btn', { title: 'Motiv der ausgewählten Stempel ändern', onclick: (e) => this.stampMenu(e.currentTarget, (s) => this.restamp(sel, s)) }, h('span.stamp-preview' + (sel[0].plain ? '.plain' : ''), { style: { color: sel[0].color, borderColor: sel[0].color } }, stampText(sel[0].text)), ' ▾'));
@@ -1228,8 +1223,7 @@ class App {
     } else if (this.tool === 'text') { // Textfarbe: neue Felder und das gerade offene
       this.settings.textColor = c;
       this.saveSettings();
-      const ed = v?.editing, a = ed && v.doc.pageById(ed.pageId)?.annots.find((q) => q.id === ed.annotId);
-      if (a) { a.fg = c; v.objElement(ed.pageId, ed.annotId).style.color = c; v.doc.markDirty(); }
+      if (v?.editing) this.text.setColor(c); // nur markierter bzw. neu getippter Text, nicht die ganze Box
     } else if (this.toolOpts[this.tool]) {
       this.toolOpts[this.tool].color = c;
       this.saveToolOpts();

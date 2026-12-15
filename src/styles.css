@@ -644,8 +644,17 @@ body.glass #body { margin: calc(-1 * var(--glass-top, 0px)) 0 calc(-1 * var(--gl
 body.glass .viewer::-webkit-scrollbar-track { margin-top: var(--glass-top, 0px); margin-bottom: var(--glass-bottom, 0px); }
 body.glass .viewer:not(.solo) { padding-top: calc(var(--page-gap) + var(--glass-top, 0px)); padding-bottom: calc(var(--page-gap) + var(--glass-bottom, 0px)); }
 body.glass .viewer.solo { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
-body.glass #sidebar { padding: var(--glass-top, 0px) 0 var(--glass-bottom, 0px); }
-body.glass #side-resizer { margin-top: var(--glass-top, 0px); }
+body.glass #sidebar, body.glass #side-resizer { margin-top: var(--glass-top, 0px); margin-bottom: var(--glass-bottom, 0px); }
+/* Eine durchgehende Glasfläche hinter allen oberen Leisten (und eine hinter der Statusleiste) statt einer je Leiste:
+   sonst verwischt jede Leiste nur ihren eigenen Streifen, und an den Grenzen bricht der Effekt sichtbar um */
+body.glass #app::before, body.glass #app::after {
+  content: ''; position: absolute; left: 0; right: 0; z-index: 2; pointer-events: none; background: var(--bar-bg);
+  -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur));
+}
+body.glass #app::before { top: 0; height: var(--glass-top, 0px); }
+body.glass #app::after { bottom: 0; height: var(--glass-bottom, 0px); }
+body.glass #tabbar, body.glass #ribbon-tabs, body.glass #ribbon, body.glass #subbar, body.glass #statusbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.glass #tabbar, body.glass #ribbon { border-bottom-color: transparent; } /* keine Trennlinie mitten in der Glasfläche */
 
 /* Grammatikprüfung (LanguageTool) */
 ::highlight(lt-spell) { text-decoration: underline wavy #e03131; text-decoration-skip-ink: none; }

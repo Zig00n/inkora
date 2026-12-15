@@ -426,7 +426,7 @@ export class Input {
         if ([0, 1, 2].includes(hi)) y0 = Math.min(y, y1 - 4);
         if ([5, 6, 7].includes(hi)) y1 = Math.max(y, y0 + 4);
         const sel = JSON.parse(d.orig);
-        const lock = sel.length === 1 && sel[0].type === 'image' && !sel[0].freeRatio; // Bilder standardmäßig gesperrt, je Bild abschaltbar
+        const lock = sel.length > 0 && sel.every((a) => a.lockRatio); // je Element im Auswahlmenü sperrbar, standardmäßig aus
         const keepRatio = lock !== e.shiftKey; // Umschalt kehrt die Einstellung um
         if (keepRatio && [0, 2, 5, 7].includes(hi) && d.u.w && d.u.h) {
           // Größe ändert sich nur, wenn der Zeiger in beide Richtungen zugleich nach außen (bzw. innen) geht – also diagonal;

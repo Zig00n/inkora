@@ -395,8 +395,17 @@ export class Viewer {
   /** Kleines Menü an der Auswahl: kopieren, duplizieren, Ebene, löschen */
   selectionMenu(v, u, s) {
     const B = (ic, t, cmd) => iconBtn(ic, t, () => { this.app.focusViewer(this); this.app.cmd(cmd); }, { small: true });
+    // Seitenverhältnis sperren: je Element, standardmäßig aus (Umschalt beim Ziehen kehrt es kurz um)
+    const sel = this.selectedAnnots(), locked = sel.length > 0 && sel.every((a) => a.lockRatio);
+    const lock = iconBtn(locked ? 'Lock' : 'LockOpen', locked ? 'Seitenverhältnis gesperrt – klicken zum Entsperren' : 'Seitenverhältnis sperren (beim Ziehen an den Ecken nicht verzerren)', () => {
+      this.doc.checkpoint();
+      for (const a of sel) if (locked) delete a.lockRatio; else a.lockRatio = true;
+      this.doc.markDirty();
+      this.renderSelection();
+    }, { small: true });
+    lock.classList.toggle('active', locked);
     const m = h('div.sel-menu', { onpointerdown: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation() },
-      B('Copy', 'Kopieren (Strg+C)', 'copy'), B('CopyPlus', 'Duplizieren (Strg+D)', 'duplicate'),
+      B('Copy', 'Kopieren (Strg+C)', 'copy'), B('CopyPlus', 'Duplizieren (Strg+D)', 'duplicate'), lock,
       B('BringToFront', 'In den Vordergrund', 'front'), B('SendToBack', 'In den Hintergrund', 'back'), B('Trash2', 'Löschen (Entf)', 'delete'));
     v.selL.append(m);
     // über der Auswahl, sonst darunter; nie außerhalb der Seite
