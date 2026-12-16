@@ -248,9 +248,15 @@ export class Viewer {
     this.drawAnnots(v);
   }
 
+  /** Seite samt Gästen: Teile von Elementen, die beim Ziehen gerade von einer Nachbarseite herüberragen (nur Anzeige) */
+  pageWithGuests(v) {
+    const p = this.doc.pageById(v.id);
+    return p && v.guests ? { ...p, annots: [...p.annots, ...v.guests] } : p;
+  }
+
   /** Zeichnet Strich-/Form-Ebenen neu. extra = Vorschau-Anmerkung, skip = ausgeblendete IDs */
   drawAnnots(v, extra = null, skip = null, live = null) {
-    const p = this.doc.pageById(v.id);
+    const p = this.pageWithGuests(v);
     if (!p) return;
     const s = this.pxScale(v);
     const W = Math.max(1, Math.round(v.w * s)), H = Math.max(1, Math.round(v.h * s));
@@ -311,7 +317,7 @@ export class Viewer {
 
   /** Textfelder & Notizen als DOM */
   renderObjects(v) {
-    const p = this.doc.pageById(v.id);
+    const p = this.pageWithGuests(v);
     if (!p) return;
     const keep = new Set();
     for (const a of p.annots) {

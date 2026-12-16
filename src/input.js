@@ -69,6 +69,8 @@ export class Input {
     el.addEventListener('pointermove', (e) => this.move(viewer, e));
     el.addEventListener('pointerup', (e) => this.up(viewer, e));
     el.addEventListener('pointercancel', (e) => this.up(viewer, e, true));
+    // beim Verschieben gescrollt (Mausrad, Rand): Auswahl bleibt am Zeiger
+    el.addEventListener('scroll', () => { const d = this.drag; if (d?.kind === 'move' && d.started && d.viewer === viewer) this.moveSelection(d); }, { passive: true });
     el.addEventListener('contextmenu', (e) => this.context(viewer, e));
     el.addEventListener('dblclick', (e) => this.dblclick(viewer, e));
     // Zwei-Finger-Zoom (Touch)
@@ -304,7 +306,7 @@ export class Input {
       } else if (!ids.has(hit.id)) ids = new Set([hit.id]);
       viewer.setSelection(v.id, ids);
       const sel = viewer.selectedAnnots();
-      this.drag = { kind: 'move', viewer, v, page, x0: x, y0: y, orig: JSON.stringify(sel), u: unionBox(sel.map(bbox)), started: false, pointerId: e.pointerId, alt: e.altKey };
+      this.drag = { kind: 'move', viewer, v, page, x0: x, y0: y, orig: JSON.stringify(sel), u: unionBox(sel.map(bbox)), started: false, pointerId: e.pointerId, alt: e.altKey, cy0: e.clientY };
     } else {
       if (!e.shiftKey) viewer.clearSelection();
       app.lastClick = { viewer, pageId: v.id, x, y };
@@ -408,9 +410,11 @@ export class Input {
             d.orig = JSON.stringify(copies);
             viewer.setSelection(d.v.id, copies.map((c) => c.id));
           }
+          d.home = { id: d.v.id, annots: d.page.annots };
         }
-        const to = { ...d.u, x: d.u.x + dx, y: d.u.y + dy };
-        this.applyTransform(d, to);
+        d.cx = e.clientX; d.cy = e.clientY;
+        this.moveSelection(d);
+        this.autoScroll(d);
         break;
       }
       case 'resize': {
@@ -471,6 +475,77 @@ export class Input {
     }
   }
 
+  /** Auswahl unter den Zeiger schieben – auch über Seitengrenzen: sie gehört der Seite, auf der der größte Teil liegt,
+   *  und was darüber hinausragt, zeigen die Nachbarseiten als Gast */
+  moveSelection(d) {
+    const { viewer } = d;
+    const [x, y] = viewer.toPage(d.v, d.cx, d.cy);
+    let to = { ...d.u, x: d.u.x + x - d.x0, y: d.u.y + y - d.y0 };
+    const r0 = d.v.el.getBoundingClientRect();
+    // sichtbare Seiten mit ihrer Lage relativ zur aktuellen (in pt) und der Überdeckung mit der Auswahl
+    const near = [...new Set([d.v.id, ...viewer.visible])].map((id) => viewer.views.get(id)).filter(Boolean).map((v) => {
+      const r = v.el.getBoundingClientRect();
+      const ox = (r.left - r0.left) / viewer.scale, oy = (r.top - r0.top) / viewer.scale;
+      const w = Math.min(to.x + to.w, ox + v.w) - Math.max(to.x, ox), h = Math.min(to.y + to.h, oy + v.h) - Math.max(to.y, oy);
+      return { v, ox, oy, hit: r.width > 0 && w > 0 && h > 0, area: Math.max(w, 0.01) * Math.max(h, 0.01) };
+    });
+    let best = near[0]; // bei Gleichstand (und zwischen den Seiten) bleibt die aktuelle Seite
+    for (const n of near) if (n.hit && (!best.hit || n.area > best.area + 0.01)) best = n;
+    if (best.v !== d.v) {
+      const from = d.v, { ox, oy } = best, u = { ...d.u, x: d.u.x - ox, y: d.u.y - oy };
+      const sel = JSON.parse(d.orig);
+      for (const a of sel) transformAnnot(a, d.u, u);
+      const ids = new Set(sel.map((a) => a.id));
+      d.page.annots = d.page.annots.filter((a) => !ids.has(a.id));
+      d.v = best.v;
+      d.page = viewer.doc.pageById(d.v.id);
+      // zurück auf der Ausgangsseite: alte Ebenen-Reihenfolge wiederherstellen
+      d.page.annots = d.v.id === d.home.id ? d.home.annots : [...d.page.annots, ...sel];
+      d.orig = JSON.stringify(sel);
+      d.u = u; d.x0 -= ox; d.y0 -= oy;
+      to = { ...to, x: to.x - ox, y: to.y - oy };
+      for (const n of near) { n.ox -= ox; n.oy -= oy; }
+      viewer.setSelection(d.v.id, ids);
+      viewer.redrawPage(from.id);
+    }
+    this.applyTransform(d, to);
+    const moved = viewer.selectedAnnots();
+    for (const n of near) {
+      const guests = n.v !== d.v && n.hit ? moved.map((a) => {
+        const c = structuredClone(a);
+        transformAnnot(c, to, { ...to, x: to.x - n.ox, y: to.y - n.oy });
+        return c;
+      }) : null;
+      if (guests || n.v.guests) this.setGuests(viewer, n.v, guests);
+    }
+  }
+
+  setGuests(viewer, v, guests) {
+    v.guests = guests;
+    if (v.pdfScale) viewer.drawAnnots(v);
+    viewer.renderObjects(v);
+  }
+
+  /** Beim Verschieben am oberen/unteren Rand mitscrollen, damit auch Seiten außerhalb des Bildes erreichbar sind */
+  autoScroll(d) {
+    if (d.raf || d.viewer.solo) return;
+    const { el } = d.viewer;
+    const step = () => {
+      d.raf = 0;
+      if (this.drag !== d) return;
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el), zone = 30; // Innenabstand = Höhe der Leisten über dem Dokument
+      const up = r.top + parseFloat(cs.paddingTop) + zone - d.cy, down = d.cy - (r.bottom - parseFloat(cs.paddingBottom) - zone);
+      // nur in Ziehrichtung, sonst liefe die Seite schon beim Greifen am Rand weg
+      const by = up > 0 && d.cy < d.cy0 ? -up : down > 0 && d.cy > d.cy0 ? down : 0;
+      if (!by) return;
+      const before = el.scrollTop;
+      el.scrollTop += Math.sign(by) * Math.min(24, 2 + Math.abs(by) / 4);
+      if (el.scrollTop === before) return; // sonst zieht das Scroll-Ereignis die Auswahl nach
+      d.raf = requestAnimationFrame(step);
+    };
+    d.raf = requestAnimationFrame(step);
+  }
+
   applyTransform(d, to) {
     const orig = JSON.parse(d.orig);
     const byId = new Map(orig.map((a) => [a.id, a]));
@@ -526,6 +601,10 @@ export class Input {
         break;
       }
       case 'move':
+        cancelAnimationFrame(d.raf);
+        for (const v of viewer.views.values()) if (v.guests) this.setGuests(viewer, v, null);
+        if (d.started) { doc.markDirty(); viewer.redrawPage(d.v.id); } // markDirty: Autospeichern kann mitten im Ziehen gelaufen sein
+        break;
       case 'resize':
         if (d.started) viewer.redrawPage(d.v.id);
         break;
