@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "inkora"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "gtk",
  "sentry",
