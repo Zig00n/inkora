@@ -1,4 +1,4 @@
-// Veröffentlicht Windows sofort und ergänzt Mac und Linux im selben GitHub-Release, sobald GitHub sie gebaut hat (ca. 15 Min.).
+// Veröffentlicht Windows sofort und ergänzt Mac und Linux im selben GitHub-Release, sobald GitHub sie gebaut hat (Linux ~5 Min., Mac ~25 Min.).
 // Voraussetzung: gh angemeldet, signierter Windows-Build, alles committet, Schlüssel in ~/.inkora-keys/updater.key
 // Aufruf:  node scripts/release.mjs "Was ist neu"
 import fs from 'node:fs';
@@ -69,40 +69,48 @@ const findRun = async (workflow) => {
   }
   throw new Error(workflow + ' ist nicht gestartet');
 };
-const fetchRun = async (workflow, name, label) => {
+/** Wartet auf den Build. Hatte GitHub keinen freien Rechner („not acquired by Runner“), startet er neu; echte Build-Fehler nicht. */
+const waitRun = async (id, label) => {
+  for (let tries = 1; ; ) {
+    try { execFileSync('gh', ['run', 'watch', id, '--repo', repo, '--exit-status', '--interval', '20'], { stdio: 'ignore' }); return; } catch {}
+    const state = run('gh', 'run', 'view', id, '--repo', repo, '--json', 'status,conclusion', '--jq', '.status + " " + .conclusion');
+    if (state === 'completed success') return;
+    if (state.startsWith('completed')) {
+      if (tries >= 6 || !run('gh', 'run', 'view', id, '--repo', repo).includes('not acquired by Runner')) throw new Error(`${label}-Build fehlgeschlagen`);
+      tries++;
+      console.log(`${label}: kein freier Rechner bei GitHub, Versuch ${tries} von 6`);
+      show('gh', 'run', 'rerun', id, '--repo', repo, '--failed');
+    } // sonst brach nur das Zuschauen ab (z. B. Netz): weiter warten
+    await sleep(20000);
+  }
+};
+/** Build abwarten, Dateien umbenennen, die erste (das Update-Paket) signieren und alles in den Release laden */
+const publish = async (label, workflow, name, platforms, files) => {
+  if (platforms.every((p) => info.platforms[p])) return console.log(label + ' ist schon online.');
   const id = await findRun(workflow);
   console.log(label + '-Build läuft:', `https://github.com/${repo}/actions/runs/${id}`);
-  execFileSync('gh', ['run', 'watch', id, '--repo', repo, '--exit-status', '--interval', '20'], { stdio: 'ignore' });
+  await waitRun(id, label);
   const d = path.join(dir, name);
   show('gh', 'run', 'download', id, '--repo', repo, '--name', name, '--dir', d);
-  return d;
+  const out = files.map(([from, to]) => { const t = path.join(dir, to); fs.renameSync(path.join(d, from), t); return t; });
+  sign(out[0]);
+  // --clobber: Reste eines abgebrochenen Aufrufs ersetzen (in latest.json stehen sie noch nicht)
+  show('gh', 'release', 'upload', tag, ...out, out[0] + '.sig', '--clobber', '--repo', repo);
+  for (const p of platforms) info.platforms[p] = entry(out[0]);
+  writeLatest();
+  show('gh', 'release', 'upload', tag, latest, '--clobber', '--repo', repo);
+  console.log(label + ' ist online.');
 };
 
-// Mac: Update-Paket und .dmg
-const mac = await fetchRun('macos.yml', 'macos', 'Mac');
-const macTar = path.join(dir, `Inkora_${version}_universal.app.tar.gz`), dmg = path.join(dir, `Inkora_${version}_universal.dmg`);
-fs.renameSync(path.join(mac, 'Inkora.app.tar.gz'), macTar);
-fs.renameSync(path.join(mac, 'Inkora.dmg'), dmg);
-sign(macTar);
-info.platforms['darwin-aarch64'] = info.platforms['darwin-x86_64'] = entry(macTar);
-writeLatest();
-show('gh', 'release', 'upload', tag, dmg, macTar, macTar + '.sig', '--repo', repo);
-show('gh', 'release', 'upload', tag, latest, '--clobber', '--repo', repo);
-console.log('Mac ist online.');
-
-// Linux: AppImage (aktualisiert sich selbst) und .deb (ohne Updates)
-try {
-  const lin = await fetchRun('linux.yml', 'linux', 'Linux');
-  const appImage = path.join(dir, `Inkora_${version}_amd64.AppImage`), deb = path.join(dir, `Inkora_${version}_amd64.deb`);
-  fs.renameSync(path.join(lin, 'Inkora.AppImage'), appImage);
-  fs.renameSync(path.join(lin, 'Inkora.deb'), deb);
-  sign(appImage);
-  info.platforms['linux-x86_64'] = entry(appImage);
-  writeLatest();
-  show('gh', 'release', 'upload', tag, appImage, appImage + '.sig', deb, '--repo', repo);
-  show('gh', 'release', 'upload', tag, latest, '--clobber', '--repo', repo);
-  console.log('Linux ist online.');
-} catch (e) {
-  console.warn('Linux fehlt in diesem Release:', e.message); // Windows und Mac sind trotzdem fertig
+// Linux zuerst: in ~5 Min. fertig, der Mac-Build braucht ~25 Min. und hängt manchmal. Fehlt eins, kommt das andere trotzdem.
+for (const args of [
+  // AppImage aktualisiert sich selbst, .deb nicht
+  ['Linux', 'linux.yml', 'linux', ['linux-x86_64'], [['Inkora.AppImage', `Inkora_${version}_amd64.AppImage`], ['Inkora.deb', `Inkora_${version}_amd64.deb`]]],
+  ['Mac', 'macos.yml', 'macos', ['darwin-aarch64', 'darwin-x86_64'], [['Inkora.app.tar.gz', `Inkora_${version}_universal.app.tar.gz`], ['Inkora.dmg', `Inkora_${version}_universal.dmg`]]],
+]) {
+  try { await publish(...args); } catch (e) {
+    console.error(`${args[0]} fehlt in diesem Release: ${e.message}\nZum Ergänzen das Skript noch einmal aufrufen.`);
+    process.exitCode = 1;
+  }
 }
 console.log('Dateien:', dir);
