@@ -1,7 +1,7 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
 import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
-import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector } from './draw.js';
+import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
  *  Ebene neu aufzubauen – sonst rastert die Grafikkarte bei hohem Zoom jedes Mal alle Striche neu */
@@ -298,7 +298,38 @@ export class Viewer {
     return c;
   }
 
+  /* Über eine Seitengrenze geteilte Elemente: jede Seite hat ein eigenes, vollständiges Element und zeigt davon nur ihren Teil.
+     split = { self, with: IDs der Gegenstücke, ox/oy: Lage der Seite im gemeinsamen Raum }. self ≠ id heißt: Kopie, nicht verbunden. */
+  splitParts(a) {
+    const linked = (b, id) => b.split?.self === b.id && b.split.with.includes(id);
+    if (a.split?.self !== a.id) return [];
+    return this.doc.pages.flatMap((page) => page.annots.filter((b) => b !== a && linked(a, b.id) && linked(b, a.id)).map((b) => ({ page, b })));
+  }
+  /** Änderungen an geteilten Elementen dieser Seite auf die Gegenstücke übertragen */
+  syncSplit(pageId) {
+    for (const a of this.doc.pageById(pageId)?.annots || []) {
+      for (const { page, b } of this.splitParts(a)) {
+        const c = { ...structuredClone(a), id: b.id, split: b.split };
+        transformAnnot(c, { x: 0, y: 0, w: 1, h: 1 }, { x: a.split.ox - b.split.ox, y: a.split.oy - b.split.oy, w: 1, h: 1 });
+        page.annots = page.annots.map((q) => (q === b ? c : q));
+        this.partChanged(page.id);
+      }
+    }
+  }
+  /** Gegenstücke der (gelöschten oder gerade verschobenen) Elemente entfernen */
+  dropParts(annots) {
+    for (const a of annots) for (const { page, b } of this.splitParts(a)) {
+      page.annots = page.annots.filter((q) => q !== b);
+      this.partChanged(page.id);
+    }
+  }
+  partChanged(pageId) {
+    this.refreshPage(pageId);
+    this.app.onPageChanged?.(this.doc, pageId, this);
+  }
+
   redrawPage(pageId) {
+    this.syncSplit(pageId);
     const v = this.views.get(pageId);
     if (!v) return;
     if (v.pdfScale) this.drawAnnots(v);

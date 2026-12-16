@@ -146,6 +146,7 @@ export class TextEditor {
     if (a && el) {
       const empty = !el.textContent.replace(/​/g, '').trim() && !el.querySelector('table,img,li');
       if (empty) {
+        viewer.dropParts([a]);
         page.annots = page.annots.filter((q) => q.id !== a.id);
         if (!ed.isNew) doc.pushUndo(ed.snap);
       } else {

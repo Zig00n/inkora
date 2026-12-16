@@ -410,6 +410,13 @@ export class Input {
             d.orig = JSON.stringify(copies);
             viewer.setSelection(d.v.id, copies.map((c) => c.id));
           }
+          else {
+            // geteiltes Element: beim Ziehen wieder eins, die Nachbarseite zeigt ihren Teil als Gast
+            const sel = JSON.parse(d.orig);
+            viewer.dropParts(sel);
+            for (const a of sel) delete a.split;
+            d.orig = JSON.stringify(sel);
+          }
           d.home = { id: d.v.id, annots: d.page.annots };
         }
         d.cx = e.clientX; d.cy = e.clientY;
@@ -444,6 +451,7 @@ export class Input {
           y0 = top ? ay - H * t : ay; y1 = y0 + H * t;
         }
         this.applyTransform(d, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        viewer.syncSplit(d.v.id);
         break;
       }
       case 'textsel':
@@ -510,14 +518,42 @@ export class Input {
     }
     this.applyTransform(d, to);
     const moved = viewer.selectedAnnots();
+    // Seiten stoßen hier ohne Spalt aneinander, sonst fehlte dem geteilten Element ein Streifen
+    const flush = (o, own, other) => (o >= own ? own : o <= -other ? -other : o);
     for (const n of near) {
+      const ox = flush(n.ox, d.v.w, n.v.w), oy = flush(n.oy, d.v.h, n.v.h);
       const guests = n.v !== d.v && n.hit ? moved.map((a) => {
-        const c = structuredClone(a);
-        transformAnnot(c, to, { ...to, x: to.x - n.ox, y: to.y - n.oy });
+        const id = ((d.guestIds ||= {})[n.v.id + a.id] ||= uid()); // gleich bleibend, sonst würde je Bewegung alles neu angelegt
+        const c = { ...structuredClone(a), id, split: { ox, oy, of: a.id } };
+        transformAnnot(c, to, { ...to, x: to.x - ox, y: to.y - oy });
         return c;
       }) : null;
       if (guests || n.v.guests) this.setGuests(viewer, n.v, guests);
     }
+  }
+
+  /** Auf der Seitengrenze losgelassen: Gäste bleiben als verbundene Gegenstücke auf ihrer Seite */
+  splitDropped(d) {
+    const { viewer } = d;
+    const changed = new Set();
+    for (const a of viewer.selectedAnnots()) {
+      if (a.type === 'note') continue; // Symbol, kein Inhalt zum Teilen
+      const parts = [];
+      for (const v of viewer.views.values()) {
+        const g = v.guests?.find((q) => q.split.of === a.id);
+        if (g && boxIntersects(g, { x: 0, y: 0, w: v.w, h: v.h })) parts.push([v, g]);
+      }
+      if (!parts.length) continue;
+      const ids = [a.id, ...parts.map(([, g]) => g.id)];
+      const link = (q, ox, oy) => { q.split = { self: q.id, with: ids.filter((id) => id !== q.id), ox, oy }; };
+      link(a, 0, 0);
+      for (const [v, g] of parts) {
+        link(g, g.split.ox, g.split.oy);
+        viewer.doc.pageById(v.id).annots.push(g);
+        changed.add(v.id);
+      }
+    }
+    return changed;
   }
 
   setGuests(viewer, v, guests) {
@@ -583,6 +619,7 @@ export class Input {
       case 'erase':
         cancelAnimationFrame(d.raf);
         if (d.changed) {
+          if (d.gone) viewer.dropParts(d.gone);
           // Masken von den gemeinsam genutzten Spur-Objekten lösen; Unsichtbares weg, Masken auf die Umgebung kürzen
           const page = d.v && viewer.doc.pageById(d.v.id);
           if (page && d.cutIds) {
@@ -602,6 +639,7 @@ export class Input {
       }
       case 'move':
         cancelAnimationFrame(d.raf);
+        if (d.started) for (const id of this.splitDropped(d)) this.app.onPageChanged(doc, id, viewer);
         for (const v of viewer.views.values()) if (v.guests) this.setGuests(viewer, v, null);
         if (d.started) { doc.markDirty(); viewer.redrawPage(d.v.id); } // markDirty: Autospeichern kann mitten im Ziehen gelaufen sein
         break;
@@ -775,6 +813,7 @@ export class Input {
         doc.checkpoint();
         page.annots.push(a);
         doc.checkpoint();
+        viewer.dropParts(hits);
         const del = new Set([a, ...hits].map((q) => q.id));
         page.annots = page.annots.filter((q) => !del.has(q.id));
         viewer.redrawPage(d.v.id);
@@ -929,7 +968,7 @@ export class Input {
         if (parts) {
           changed = true;
           let first = true;
-          const add = (points, cut) => { const id = first ? a.id : uid(); first = false; next.push({ ...a, id, points, cut }); (d.cutIds ||= new Set()).add(id); };
+          const add = (points, cut) => { const id = first ? a.id : uid(); first = false; next.push({ ...a, id, points, cut, split: undefined }); (d.cutIds ||= new Set()).add(id); };
           if (!smooth) { for (const pts of parts) add(pts, a.cut); continue; }
           // je Bild ein neues Spurstück statt ein wachsendes: sonst ändert sich bei jedem Bild die Maske aller schon
           // berührten Striche (beim Loslassen fügt cleanCuts/trimCut die Stücke wieder zusammen)
@@ -945,6 +984,7 @@ export class Input {
         }
       } else if (hitTest(a, x, y, r)) {
         changed = true;
+        if (a.split) (d.gone ||= []).push(a);
         continue;
       }
       next.push(a);

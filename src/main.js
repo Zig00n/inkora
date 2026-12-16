@@ -1487,6 +1487,7 @@ class App {
       case 'delete':
         if (!sel.length) return;
         v.doc.checkpoint();
+        v.dropParts(sel);
         page.annots = page.annots.filter((a) => !v.selection.ids.has(a.id));
         v.clearSelection();
         v.redrawPage(page.id);

@@ -652,6 +652,7 @@ export function transformAnnot(a, from, to) {
 
 /** Dreht Anmerkungs-Koordinaten mit der Seite um 90° im Uhrzeigersinn. oldH = alte Seitenhöhe */
 export function rotateAnnot90(a, oldH) {
+  delete a.split; // gedrehte Seite passt nicht mehr an die Nachbarseite
   const rp = (x, y) => [oldH - y, x];
   switch (a.type) {
     case 'ink':
