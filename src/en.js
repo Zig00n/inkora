@@ -107,6 +107,7 @@ export default {
   'Beim Ziehen an den Ecken nicht verzerren (Umschalt kehrt es kurz um). Gilt nur für dieses Bild.': "Don't distort when dragging the corners (Shift reverses it). Applies to this image only.",
   'Seitenverhältnis sperren': 'Lock aspect ratio', 'Seitenverhältnis standardmäßig sperren': 'Lock aspect ratio by default',
   'Ziehen an den Ecken verzerrt nicht (Umschalt kehrt es kurz um). Pro Element im Auswahlmenü über das Schloss änderbar': 'Dragging the corners does not distort (Shift reverses this while held). Can be changed per element with the lock in the selection menu',
+  'Bild zuschneiden': 'Crop image', 'Zuschneiden übernehmen (Enter)': 'Apply crop (Enter)', 'Ganzes Bild wiederherstellen': 'Restore whole image', 'Abbrechen (Esc)': 'Cancel (Esc)',
   'Seitenverhältnis gesperrt – klicken zum Entsperren': 'Aspect ratio locked – click to unlock', 'Seitenverhältnis sperren (beim Ziehen an den Ecken nicht verzerren)': 'Lock aspect ratio (no distortion when dragging the corners)',
   'Größe der ausgewählten Stempel': 'Size of the selected stamps', 'Motiv der ausgewählten Stempel ändern': 'Change motif of the selected stamps',
   'Duplizieren (Strg+D)': 'Duplicate (Ctrl+D)', 'Löschen (Entf)': 'Delete (Del)', 'Farbe ändern…': 'Change color…', 'Nach links': 'Move left', 'Nach rechts': 'Move right',

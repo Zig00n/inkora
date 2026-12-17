@@ -506,7 +506,11 @@ export function drawAnnot(ctx, a, doc, onAsync) {
     case 'label': drawLabel(ctx, a); break;
     case 'image': {
       const img = getImage(doc, a.asset, onAsync);
-      if (img) ctx.drawImage(img, a.x, a.y, a.w, a.h);
+      if (img) {
+        const c = a.crop, W = img.naturalWidth, H = img.naturalHeight; // zugeschnitten: nur den Ausschnitt zeichnen
+        if (c) ctx.drawImage(img, c.x * W, c.y * H, c.w * W, c.h * H, a.x, a.y, a.w, a.h);
+        else ctx.drawImage(img, a.x, a.y, a.w, a.h);
+      }
       else {
         ctx.fillStyle = '#eee';
         ctx.fillRect(a.x, a.y, a.w, a.h);

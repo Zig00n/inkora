@@ -1,6 +1,7 @@
 // Darstellung eines Dokuments: Seiten, Zoom, Lazy-Rendering, Anmerkungs-Ebenen.
 import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
+import { startCrop } from './crop.js';
 import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
@@ -443,6 +444,7 @@ export class Viewer {
     lock.classList.toggle('active', locked);
     const m = h('div.sel-menu', { onpointerdown: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation() },
       B('Copy', 'Kopieren (Strg+C)', 'copy'), B('CopyPlus', 'Duplizieren (Strg+D)', 'duplicate'), lock,
+      ...(sel.length === 1 && sel[0].type === 'image' ? [iconBtn('Crop', 'Bild zuschneiden', () => { this.app.focusViewer(this); startCrop(this, v.id, sel[0]); }, { small: true })] : []),
       B('BringToFront', 'In den Vordergrund', 'front'), B('SendToBack', 'In den Hintergrund', 'back'), B('Trash2', 'Löschen (Entf)', 'delete'));
     v.selL.append(m);
     // über der Auswahl, sonst darunter; nie außerhalb der Seite

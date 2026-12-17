@@ -188,6 +188,15 @@ input.mini[type="number"] { width: 58px; }
   position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #fff;
   border: 1.5px solid var(--accent); border-radius: 2px;
 }
+/* Bild zuschneiden */
+.page.cropping .sel-layer { display: none; }
+.crop { position: absolute; inset: 0; pointer-events: none; touch-action: none; }
+.crop-img { position: absolute; overflow: hidden; pointer-events: auto; cursor: default; }
+.crop-img img { width: 100%; height: 100%; display: block; user-select: none; }
+.crop-shade { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); pointer-events: none; }
+.crop-frame { position: absolute; outline: 1.5px solid var(--accent); pointer-events: auto; cursor: move; }
+.crop-frame .sel-handle { pointer-events: auto; }
+.crop-frame .sel-handle::after { content: ''; position: absolute; inset: -8px; } /* größere Trefferfläche für Stift und Finger */
 .marquee { position: absolute; border: 1px solid var(--accent); background: rgba(124, 92, 255, .08); }
 
 /* ---------- Textfelder ---------- */
