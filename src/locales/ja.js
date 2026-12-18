@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "数式を自動で計算",
     "Alle zurücksetzen": "すべてリセット",
     "Feste Tasten": "固定キー",
+    "Nutzungsbedingungen": "利用規約",
     "Lizenzen anderer Software": "他のソフトウェアのライセンス",
     "Design & Einstellungen": "外観と設定",
     "Taste drücken …": "キーを押してください …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "設定しました – 次回サインイン後にエクスプローラーに表示されます",
     "Entfernt": "削除しました",
     "Abgebrochen oder nicht erlaubt": "キャンセルされたか、許可されませんでした",
-    "Sprachen verwalten…": "言語を管理…",
-    "Sprachen verwalten": "言語を管理",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "チェックした言語は「言語」で選択できます。少なくとも 1 つはインストールされたままになります。"
   },
   rules: ["$1 / $2 ページ","$1 ページ","$1 ページを回転","p. $1","幅 $1","カメラ $1","$1 ページの後ろに挿入","$2 ページ中 $1 ページを選択","「1-3, 5, 8-」のような範囲 · $1 ページ","保存中 … $1/$2 ページ","印刷を準備中 … $1/$2","「$1」は変更されています。","「$1」からページを挿入","$1 件の注釈を消去しました – Ctrl+Z で戻せます。その場合あなたの線は残ります","すべてのページの注釈 $1 件を削除します。Ctrl+Z で元に戻せます。","$1 個のファイル、$2 ページを結合しました – Ctrl+S で保存してください","色は最大 $1 色です。先に 1 つ削除してください（色を右クリック）。","開いています:「$1","新しいページ（標準: $1","新しいページ: $1","半径 $1 mm","見出し $1","$1 – ドラッグ: 並べ替え · 右クリック: 変更、削除"],
   keys: ["Ctrl","Shift","Del","スペース","マウスホイール","Pg$1"],

@@ -211,7 +211,7 @@ export default {
   'Jeden Satz mit einem Großbuchstaben beginnen': 'Capitalize the first letter of sentences', 'ZWei GRoßbuchstaben am Wortanfang korrigieren': 'Correct TWo INitial CApitals',
   'Englische Wochentage großschreiben (monday → Monday)': 'Capitalize English weekdays (monday → Monday)', 'Während der Eingabe ersetzen': 'Replace while typing', 'Listen automatisch erstellen': 'Create lists automatically',
   '„-“ oder „*“ + Leertaste → Aufzählung, „1.“ + Leertaste → Nummerierung': '“-” or “*” + Space → bullets, “1.” + Space → numbering', 'Mathematische Ausdrücke automatisch berechnen': 'Calculate math expressions automatically',
-  'Alle zurücksetzen': 'Reset all', 'Feste Tasten': 'Fixed keys', 'Lizenzen anderer Software': 'Licenses of other software', 'Design & Einstellungen': 'Design & settings', 'Taste drücken …': 'Press a key …',
+  'Alle zurücksetzen': 'Reset all', 'Feste Tasten': 'Fixed keys', 'Lizenzen anderer Software': 'Licenses of other software', 'Nutzungsbedingungen': 'Terms of use', 'Design & Einstellungen': 'Design & settings', 'Taste drücken …': 'Press a key …',
   '“ ist fest vergeben.': '” is reserved.', 'Standard: ': 'Default: ', 'Wird geladen …': 'Loading …', 'Liste nicht verfügbar (third-party-licenses.json fehlt).': 'List not available (third-party-licenses.json missing).',
   'Auswählen / abbrechen': 'Select / cancel', 'Leertaste halten': 'Hold Space', 'Doppelklick / Enter': 'Double-click / Enter', 'Polygon beenden': 'Finish polygon', 'Kopieren / Ausschneiden / Einfügen': 'Copy / Cut / Paste',
   'Auswahl löschen': 'Delete selection', 'Tab wechseln': 'Switch tab', '— im Textfeld —': '— in a text box —', 'Tabulator · nächste Tabellenzelle · Listen-Einzug': 'Tab · next table cell · list indent',
@@ -335,7 +335,4 @@ export default {
   'Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden': 'Set up – appears in Explorer after you next sign in',
   'Entfernt': 'Removed',
   'Abgebrochen oder nicht erlaubt': 'Cancelled or not allowed',
-  'Sprachen verwalten…': 'Manage languages…',
-  'Sprachen verwalten': 'Manage languages',
-  'Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.': 'Checked languages are available under “Language”. At least one stays installed.',
 };

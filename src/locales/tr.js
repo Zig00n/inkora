@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Matematik ifadelerini otomatik hesapla",
     "Alle zurücksetzen": "Tümünü sıfırla",
     "Feste Tasten": "Sabit tuşlar",
+    "Nutzungsbedingungen": "Kullanım koşulları",
     "Lizenzen anderer Software": "Diğer yazılımların lisansları",
     "Design & Einstellungen": "Görünüm ve ayarlar",
     "Taste drücken …": "Bir tuşa basın …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Ayarlandı – bir sonraki oturum açışınızda Gezgin'de görünür",
     "Entfernt": "Kaldırıldı",
     "Abgebrochen oder nicht erlaubt": "İptal edildi veya izin verilmedi",
-    "Sprachen verwalten…": "Dilleri yönet…",
-    "Sprachen verwalten": "Dilleri yönet",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "İşaretli diller “Dil” altında seçilebilir. En az biri yüklü kalır."
   },
   rules: ["Sayfa $1 / $2","Sayfa $1","$1. sayfayı döndür","s. $1","Genişlik $1","Kamera $1","$1. sayfadan sonra ekle","$2 sayfadan $1 tanesi seçildi","“1-3, 5, 8-” gibi aralıklar · $1 sayfa","Kaydediliyor … sayfa $1/$2","Yazdırma hazırlanıyor … $1/$2","“$1” değiştirildi.","“$1” içinden sayfa ekle","$1 not karalandı – Ctrl+Z geri getirir, çizginiz o zaman kalır","Tüm sayfalardaki $1 not kaldırılacak. Ctrl+Z geri alır.","$1 dosya, $2 sayfa birleştirildi – Ctrl+S ile kaydedin","En fazla $1 renk. Önce birini kaldırın (renge sağ tıklayın).","Açılıyor: “$1","Yeni sayfa (varsayılan: $1","Yeni sayfa: $1","Yarıçap $1 mm","Başlık $1","$1 – sürükle: sırala · sağ tık: değiştir, kaldır"],
   keys: ["Ctrl","Shift","Del","Boşluk","fare tekerleği","Pg$1"],

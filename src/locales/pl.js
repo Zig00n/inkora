@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Automatycznie obliczaj wyrażenia matematyczne",
     "Alle zurücksetzen": "Resetuj wszystkie",
     "Feste Tasten": "Stałe klawisze",
+    "Nutzungsbedingungen": "Warunki korzystania",
     "Lizenzen anderer Software": "Licencje innego oprogramowania",
     "Design & Einstellungen": "Wygląd i ustawienia",
     "Taste drücken …": "Naciśnij klawisz …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Skonfigurowano – pojawi się w Eksploratorze po następnym zalogowaniu",
     "Entfernt": "Usunięto",
     "Abgebrochen oder nicht erlaubt": "Anulowano lub brak zgody",
-    "Sprachen verwalten…": "Zarządzaj językami…",
-    "Sprachen verwalten": "Zarządzaj językami",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "Zaznaczone języki są dostępne w „Język”. Co najmniej jeden pozostaje zainstalowany."
   },
   rules: ["Strona $1 z $2","Strona $1","Obróć stronę $1","s. $1","Szerokość $1","Kamera $1","Wstaw za stroną $1","Wybrano $1 z $2 stron","Zakresy jak „1-3, 5, 8-” · $1 stron","Zapisywanie … strona $1/$2","Przygotowanie wydruku … $1/$2","„$1” zostało zmienione.","Wstaw strony z „$1”","Skreślono adnotacje: $1 – Ctrl+Z je przywraca, Twoja kreska wtedy zostaje","$1 adnotacji na wszystkich stronach zostanie usuniętych. Ctrl+Z cofa.","Pliki: $1, strony: $2 – połączono, zapisz przez Ctrl+S","Najwyżej $1 kolorów. Najpierw usuń jeden (prawy klik na kolorze).","Otwieranie „$1","Nowa strona (domyślnie: $1","Nowa strona: $1","Promień $1 mm","Nagłówek $1","$1 – przeciągnij: zmień kolejność · prawy klik: zmień, usuń"],
   keys: ["Ctrl","Shift","Del","Spacja","kółko myszy","Pg$1"],

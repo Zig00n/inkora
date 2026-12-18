@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Calculer automatiquement les expressions mathématiques",
     "Alle zurücksetzen": "Tout réinitialiser",
     "Feste Tasten": "Touches fixes",
+    "Nutzungsbedingungen": "Conditions d’utilisation",
     "Lizenzen anderer Software": "Licences des autres logiciels",
     "Design & Einstellungen": "Apparence et paramètres",
     "Taste drücken …": "Appuyez sur une touche …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Configuré – apparaît dans l'Explorateur après votre prochaine connexion",
     "Entfernt": "Supprimé",
     "Abgebrochen oder nicht erlaubt": "Annulé ou non autorisé",
-    "Sprachen verwalten…": "Gérer les langues…",
-    "Sprachen verwalten": "Gérer les langues",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "Les langues cochées sont disponibles sous « Langue ». Au moins une reste installée."
   },
   rules: ["Page $1 sur $2","Page $1","Pivoter la page $1","p. $1","Largeur $1","Caméra $1","Insérer après la page $1","$1 pages sur $2 sélectionnées","Plages comme « 1-3, 5, 8- » · $1 pages","Enregistrement … page $1/$2","Préparation de l'impression … $1/$2","« $1 » a été modifié.","Insérer des pages de « $1 »","$1 annotation(s) raturée(s) – Ctrl+Z les rétablit, votre trait reste alors","$1 annotations sur toutes les pages seront supprimées. Ctrl+Z annule.","$1 fichier(s), $2 pages fusionnés – enregistrez avec Ctrl+S","$1 couleurs au maximum. Supprimez-en d'abord une (clic droit sur la couleur).","Ouverture de « $1","Nouvelle page (par défaut : $1","Nouvelle page : $1","Rayon $1 mm","Titre $1","$1 – glisser : réorganiser · clic droit : modifier, supprimer"],
   keys: ["Ctrl","Maj","Suppr","Espace","molette","Pg$1"],

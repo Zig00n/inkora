@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Calcola automaticamente le espressioni matematiche",
     "Alle zurücksetzen": "Ripristina tutto",
     "Feste Tasten": "Tasti fissi",
+    "Nutzungsbedingungen": "Condizioni d’uso",
     "Lizenzen anderer Software": "Licenze di altri software",
     "Design & Einstellungen": "Aspetto e impostazioni",
     "Taste drücken …": "Premi un tasto …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Configurato – appare in Esplora file dopo il prossimo accesso",
     "Entfernt": "Rimosso",
     "Abgebrochen oder nicht erlaubt": "Annullato o non consentito",
-    "Sprachen verwalten…": "Gestisci lingue…",
-    "Sprachen verwalten": "Gestisci lingue",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "Le lingue spuntate sono disponibili in «Lingua». Almeno una resta installata."
   },
   rules: ["Pagina $1 di $2","Pagina $1","Ruota pagina $1","p. $1","Larghezza $1","Fotocamera $1","Inserisci dopo la pagina $1","$1 di $2 pagine selezionate","Intervalli come «1-3, 5, 8-» · $1 pagine","Salvataggio … pagina $1/$2","Preparazione stampa … $1/$2","«$1» è stato modificato.","Inserisci pagine da «$1»","$1 annotazione/i cancellata/e – Ctrl+Z le recupera, il tuo tratto resta","Verranno rimosse $1 annotazioni da tutte le pagine. Ctrl+Z annulla.","$1 file, $2 pagine uniti – salva con Ctrl+S","Al massimo $1 colori. Rimuovine prima uno (clic destro sul colore).","Apertura di «$1","Nuova pagina (predefinito: $1","Nuova pagina: $1","Raggio $1 mm","Titolo $1","$1 – trascina: riordina · clic destro: modifica, rimuovi"],
   keys: ["Ctrl","Maiusc","Canc","Spazio","rotellina del mouse","Pag$1"],

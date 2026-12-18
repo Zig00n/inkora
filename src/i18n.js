@@ -8,15 +8,9 @@ import LOCALES from './locales/index.js';
 export const LANG_NAMES = { de: 'Deutsch', en: 'English', fr: 'Français', es: 'Español', it: 'Italiano', pt: 'Português (Brasil)', nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe', ru: 'Русский', uk: 'Українська', zh: '中文（简体）', ja: '日本語', ko: '한국어' };
 export const SYS_LANG = (navigator.language || 'en').toLowerCase().split('-')[0];
 
-/** Installierte Sprachen (Weg: alle stecken in der App, „installiert“ = in der Auswahl). Ohne Wahl: Englisch + Systemsprache */
-export function installedLangs(s) {
-  if (s.langs?.length) return s.langs.filter((l) => LANG_NAMES[l]);
-  return [...new Set(['en', ...(LANG_NAMES[SYS_LANG] ? [SYS_LANG] : []), ...(LANG_NAMES[s.lang] ? [s.lang] : [])])];
-}
-/** Einstellungen → tatsächliche Sprache */
+/** Einstellungen → tatsächliche Sprache: gewählte, sonst Systemsprache, sonst Englisch */
 export function resolveLang(s) {
-  const l = installedLangs(s);
-  return l.includes(s.lang) ? s.lang : l.includes(SYS_LANG) ? SYS_LANG : l.includes('en') ? 'en' : l[0] || 'en';
+  return LANG_NAMES[s.lang] ? s.lang : LANG_NAMES[SYS_LANG] ? SYS_LANG : 'en';
 }
 
 // Texte mit Zahlen/Namen darin: Muster (deutsch) – die Ersetzungen stehen je Sprache in derselben Reihenfolge

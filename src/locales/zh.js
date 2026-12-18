@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "自动计算数学表达式",
     "Alle zurücksetzen": "全部重置",
     "Feste Tasten": "固定按键",
+    "Nutzungsbedingungen": "使用条款",
     "Lizenzen anderer Software": "其他软件的许可",
     "Design & Einstellungen": "外观和设置",
     "Taste drücken …": "请按一个键 …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "已设置 – 下次登录后会出现在资源管理器中",
     "Entfernt": "已移除",
     "Abgebrochen oder nicht erlaubt": "已取消或未获准许",
-    "Sprachen verwalten…": "管理语言…",
-    "Sprachen verwalten": "管理语言",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "勾选的语言可在“语言”中选择。至少保留一种已安装的语言。"
   },
   rules: ["第 $1 页，共 $2 页","第 $1 页","旋转第 $1 页","第 $1 页","宽度 $1","摄像头 $1","插入到第 $1 页之后","已选择 $1 / $2 页","范围如“1-3, 5, 8-”· $1 页","正在保存 … 第 $1/$2 页","正在准备打印 … $1/$2","“$1”已更改。","从“$1”插入页面","已涂抹 $1 条批注 – Ctrl+Z 可恢复，你的笔画会保留","将删除所有页面上的 $1 条批注。Ctrl+Z 可撤销。","已合并 $1 个文件、$2 页 – 用 Ctrl+S 保存","最多 $1 种颜色。请先移除一种（右键单击颜色）。","正在打开“$1","新页面（默认：$1","新页面：$1","半径 $1 毫米","标题 $1","$1 – 拖动：排序 · 右键单击：更改、移除"],
   keys: ["Ctrl","Shift","Del","空格键","鼠标滚轮","Pg$1"],

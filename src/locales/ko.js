@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "수식 자동 계산",
     "Alle zurücksetzen": "모두 초기화",
     "Feste Tasten": "고정 키",
+    "Nutzungsbedingungen": "이용 약관",
     "Lizenzen anderer Software": "다른 소프트웨어의 라이선스",
     "Design & Einstellungen": "모양 및 설정",
     "Taste drücken …": "키를 누르세요 …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "설정됨 – 다음 로그인 후 파일 탐색기에 나타납니다",
     "Entfernt": "제거됨",
     "Abgebrochen oder nicht erlaubt": "취소되었거나 허용되지 않음",
-    "Sprachen verwalten…": "언어 관리…",
-    "Sprachen verwalten": "언어 관리",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "체크한 언어는 \"언어\"에서 선택할 수 있습니다. 최소 하나는 설치된 상태로 남습니다."
   },
   rules: ["$1 / $2 페이지","$1 페이지","$1 페이지 회전","p. $1","너비 $1","카메라 $1","$1 페이지 뒤에 삽입","$2 페이지 중 $1 페이지 선택됨","\"1-3, 5, 8-\" 같은 범위 · $1 페이지","저장 중 … $1/$2 페이지","인쇄 준비 중 … $1/$2","\"$1\"이(가) 변경되었습니다.","\"$1\"에서 페이지 삽입","주석 $1개를 지웠습니다 – Ctrl+Z로 되돌릴 수 있으며 그때 내 선은 남습니다","모든 페이지의 주석 $1개가 제거됩니다. Ctrl+Z로 되돌릴 수 있습니다.","파일 $1개, $2 페이지를 병합했습니다 – Ctrl+S로 저장하세요","색은 최대 $1개입니다. 먼저 하나를 제거하세요 (색을 오른쪽 클릭).","여는 중: \"$1","새 페이지 (기본: $1","새 페이지: $1","반지름 $1 mm","제목 $1","$1 – 드래그: 순서 변경 · 오른쪽 클릭: 변경, 제거"],
   keys: ["Ctrl","Shift","Del","스페이스","마우스 휠","Pg$1"],

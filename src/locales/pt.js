@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Calcular expressões matemáticas automaticamente",
     "Alle zurücksetzen": "Redefinir tudo",
     "Feste Tasten": "Teclas fixas",
+    "Nutzungsbedingungen": "Termos de uso",
     "Lizenzen anderer Software": "Licenças de outros softwares",
     "Design & Einstellungen": "Aparência e configurações",
     "Taste drücken …": "Pressione uma tecla …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Configurado – aparece no Explorador depois que você entrar de novo",
     "Entfernt": "Removido",
     "Abgebrochen oder nicht erlaubt": "Cancelado ou não permitido",
-    "Sprachen verwalten…": "Gerenciar idiomas…",
-    "Sprachen verwalten": "Gerenciar idiomas",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "Os idiomas marcados ficam disponíveis em “Idioma”. Pelo menos um continua instalado."
   },
   rules: ["Página $1 de $2","Página $1","Girar página $1","p. $1","Largura $1","Câmera $1","Inserir após a página $1","$1 de $2 páginas selecionadas","Intervalos como “1-3, 5, 8-” · $1 páginas","Salvando … página $1/$2","Preparando impressão … $1/$2","“$1” foi alterado.","Inserir páginas de “$1”","$1 anotação(ões) riscada(s) – Ctrl+Z as recupera, seu traço permanece","$1 anotações em todas as páginas serão removidas. Ctrl+Z desfaz.","$1 arquivo(s), $2 páginas mesclados – salve com Ctrl+S","No máximo $1 cores. Remova uma primeiro (clique direito na cor).","Abrindo “$1","Nova página (padrão: $1","Nova página: $1","Raio $1 mm","Título $1","$1 – arrastar: reordenar · clique direito: alterar, remover"],
   keys: ["Ctrl","Shift","Del","Espaço","roda do mouse","Pg$1"],

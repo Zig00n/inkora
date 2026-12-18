@@ -12,7 +12,7 @@ import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
-import { initI18n, resolveLang, LANG_NAMES } from './i18n.js';
+import { initI18n, resolveLang } from './i18n.js';
 import { bbox, unionBox, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
@@ -87,12 +87,6 @@ const DEFAULT_TOOL_OPTS = {
 class App {
   constructor() {
     this.settings = loadSettings();
-    const picked = (window.__INKORA_INSTALL_LANGS || '').split(',').filter((l) => LANG_NAMES[l]);
-    if (picked.length) { // im Installationsprogramm gewählt; bei erneuter Installation kommen sie zu den bisherigen dazu
-      this.settings.langs = [...new Set([...picked, ...(this.settings.langs || [])])];
-      if (!this.settings.langs.includes(this.settings.lang)) this.settings.lang = 'auto';
-      this.saveSettings();
-    }
     initI18n(resolveLang(this.settings));
     this.docs = [];
     this.viewers = new Map();

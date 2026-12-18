@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Wiskundige uitdrukkingen automatisch berekenen",
     "Alle zurücksetzen": "Alles herstellen",
     "Feste Tasten": "Vaste toetsen",
+    "Nutzungsbedingungen": "Gebruiksvoorwaarden",
     "Lizenzen anderer Software": "Licenties van andere software",
     "Design & Einstellungen": "Uiterlijk & instellingen",
     "Taste drücken …": "Druk op een toets …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Ingesteld – verschijnt in Verkenner na de volgende keer aanmelden",
     "Entfernt": "Verwijderd",
     "Abgebrochen oder nicht erlaubt": "Geannuleerd of niet toegestaan",
-    "Sprachen verwalten…": "Talen beheren…",
-    "Sprachen verwalten": "Talen beheren",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "Aangevinkte talen zijn beschikbaar onder „Taal”. Minstens één blijft geïnstalleerd."
   },
   rules: ["Pagina $1 van $2","Pagina $1","Pagina $1 draaien","p. $1","Breedte $1","Camera $1","Na pagina $1 invoegen","$1 van $2 pagina's geselecteerd","Bereiken zoals „1-3, 5, 8-” · $1 pagina's","Opslaan … pagina $1/$2","Afdrukken voorbereiden … $1/$2","„$1” is gewijzigd.","Pagina's uit „$1” invoegen","$1 aantekening(en) doorgestreept – Ctrl+Z haalt ze terug, je lijn blijft dan staan","$1 aantekeningen op alle pagina's worden verwijderd. Ctrl+Z maakt het ongedaan.","$1 bestand(en), $2 pagina's samengevoegd – opslaan met Ctrl+S","Maximaal $1 kleuren. Verwijder er eerst één (rechtsklik op de kleur).","Openen van „$1","Nieuwe pagina (standaard: $1","Nieuwe pagina: $1","Straal $1 mm","Kop $1","$1 – slepen: ordenen · rechtsklik: wijzigen, verwijderen"],
   keys: ["Ctrl","Shift","Del","Spatie","muiswiel","Pg$1"],

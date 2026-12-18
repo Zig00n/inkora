@@ -645,6 +645,7 @@ export default {
     "Mathematische Ausdrücke automatisch berechnen": "Calcular expresiones matemáticas automáticamente",
     "Alle zurücksetzen": "Restablecer todo",
     "Feste Tasten": "Teclas fijas",
+    "Nutzungsbedingungen": "Condiciones de uso",
     "Lizenzen anderer Software": "Licencias de otro software",
     "Design & Einstellungen": "Diseño y ajustes",
     "Taste drücken …": "Pulsa una tecla …",
@@ -884,9 +885,6 @@ export default {
     "Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden": "Configurado – aparece en el Explorador tras tu próximo inicio de sesión",
     "Entfernt": "Quitado",
     "Abgebrochen oder nicht erlaubt": "Cancelado o no permitido",
-    "Sprachen verwalten…": "Gestionar idiomas…",
-    "Sprachen verwalten": "Gestionar idiomas",
-    "Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.": "Los idiomas marcados están disponibles en «Idioma». Al menos uno queda instalado."
   },
   rules: ["Página $1 de $2","Página $1","Girar página $1","pág. $1","Ancho $1","Cámara $1","Insertar después de la página $1","$1 de $2 páginas seleccionadas","Rangos como «1-3, 5, 8-» · $1 páginas","Guardando … página $1/$2","Preparando impresión … $1/$2","«$1» ha cambiado.","Insertar páginas de «$1»","$1 anotación(es) tachada(s) – Ctrl+Z las recupera, tu trazo se queda","Se eliminarán $1 anotaciones de todas las páginas. Ctrl+Z lo deshace.","$1 archivo(s), $2 páginas combinados – guarda con Ctrl+S","Máximo $1 colores. Quita uno primero (clic derecho en el color).","Abriendo «$1","Nueva página (predeterminado: $1","Nueva página: $1","Radio $1 mm","Título $1","$1 – arrastrar: ordenar · clic derecho: cambiar, quitar"],
   keys: ["Ctrl","Mayús","Supr","Espacio","rueda del ratón","Pág$1"],
