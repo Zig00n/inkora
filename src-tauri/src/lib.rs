@@ -144,18 +144,32 @@ fn set_new_template(request: Request<'_>) -> Result<(), String> {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let file = dir.join("Inkora-Notizbuch.pdf");
         std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
-        let key = r"HKCUSoftwareClasses.pdfShellNew";
-        for (name, val) in [("FileName", file.to_string_lossy().to_string()), ("ItemName", "Inkora-Notizbuch".to_string())] {
-            let ok = std::process::Command::new("reg.exe")
-                .args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &val, "/f"])
+        let reg = |args: &[&str]| {
+            std::process::Command::new("reg.exe")
+                .args(args)
                 .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: kein aufblitzendes Konsolenfenster
-                .status()
-                .map_err(|e| e.to_string())?
-                .success();
-            if !ok {
-                return Err("Eintrag in der Registry fehlgeschlagen".into());
+                .output()
+                .map_err(|e| e.to_string())
+        };
+        // „Neu“ liest .pdf\<Dateityp>\ShellNew (wie Office) und bei manchen Systemen .pdf\ShellNew: beide setzen
+        let progid = reg(&["query", r"HKCR\.pdf", "/ve"])
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().find_map(|l| l.split("REG_SZ").nth(1).map(|v| v.trim().to_string())))
+            .filter(|v| !v.is_empty() && !v.contains('\\'));
+        let mut keys = vec![r"HKCU\Software\Classes\.pdf\ShellNew".to_string()];
+        if let Some(p) = progid {
+            keys.push(format!(r"HKCU\Software\Classes\.pdf\{p}\ShellNew"));
+        }
+        let path = file.to_string_lossy().to_string();
+        for key in &keys {
+            for (name, val) in [("FileName", path.as_str()), ("ItemName", "Inkora-Notizbuch")] {
+                if !reg(&["add", key, "/v", name, "/t", "REG_SZ", "/d", val, "/f"])?.status.success() {
+                    return Err("Eintrag in der Registry fehlgeschlagen".into());
+                }
             }
         }
+        // Zwischenspeicher der „Neu“-Liste verwerfen, Windows baut ihn neu auf
+        let _ = reg(&["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Discardable\PostSetup\ShellNew", "/f"]);
     }
     #[cfg(target_os = "linux")]
     {

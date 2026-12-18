@@ -1400,7 +1400,7 @@ class App {
   async syncNewTemplate() {
     if (!platform.isTauri) return;
     const pat = this.settings.defaultPattern === 'same' ? 'lined' : this.settings.defaultPattern;
-    const key = 'v1:' + patternKey(pat);
+    const key = 'v2:' + patternKey(pat);
     if (localStorage.getItem('inkora.newTemplate') === key) return;
     try {
       const doc = Doc.blank(pat, 'A4', 1);
