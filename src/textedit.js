@@ -151,12 +151,14 @@ export class TextEditor {
         if (!ed.isNew) doc.pushUndo(ed.snap);
       } else {
         a.html = cleanHtml(el.innerHTML);
+        const w0 = a.w;
         // Größe an den Text anpassen (Auto-Wachsen oder Button „An Text anpassen“), mit etwas Spielraum
         const fit = !!this.app.toolOpts.text?.fit;
         if (fit && el.style.width !== 'max-content') Object.assign(el.style, { width: 'max-content', maxWidth: a.w + 'px' });
         if (el.style.width === 'max-content') a.w = Math.ceil(el.offsetWidth) + (fit ? 12 : 2);
         a.h = Math.ceil(el.offsetHeight) + (fit ? 4 : 0);
-        if (ed.isNew || a.html !== ed.orig) doc.pushUndo(ed.snap);
+        // auch reine Größenänderung speichern: repariert zu schmal gespeicherte Felder schon durch Rein- und Rausklicken
+        if (ed.isNew || a.html !== ed.orig || a.w !== w0) doc.pushUndo(ed.snap);
       }
     }
     clearGrow();
@@ -174,6 +176,8 @@ export class TextEditor {
     if (!el || !a || !el.textContent.replace(/​/g, '').trim()) return;
     a.html = cleanHtml(el.innerHTML);
     a.h = Math.max(a.h, Math.ceil(el.offsetHeight)); // gewachsener Text wird nicht abgeschnitten
+    // mitwachsendes Feld: Breite mitspeichern, sonst bleibt die Startbreite (40) und der Text bricht nach dem Öffnen nach jeder Silbe um
+    if (el.style.width === 'max-content') a.w = Math.max(a.w, Math.ceil(el.offsetWidth) + 2);
   }
 
   onInput() {
