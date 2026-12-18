@@ -3,10 +3,10 @@ import { h, modal } from './util.js';
 import { CUSTOM_PATTERN, patternShapes, patternLabel, patternKey, patternList } from './draw.js';
 import { PAPER } from './doc.js';
 
-/** Vorschau: obere linke Hälfte der Seite in doppelter Größe, damit Linien und Kästchen erkennbar sind */
-export function patternPreview(pattern, pw = PAPER.A4[0], ph = PAPER.A4[1], box = 100) {
+/** Vorschau: obere linke Hälfte der Seite in doppelter Größe, damit Linien und Kästchen erkennbar sind; whole = ganze Seite */
+export function patternPreview(pattern, pw = PAPER.A4[0], ph = PAPER.A4[1], box = 100, whole = false) {
   const cw = Math.round(pw >= ph ? box : box * pw / ph), chh = Math.round(pw >= ph ? box * ph / pw : box);
-  const dpr = Math.min(3, devicePixelRatio || 1), sc = (cw * dpr) / (pw / 2);
+  const dpr = Math.min(3, devicePixelRatio || 1), sc = (cw * dpr) / (whole ? pw : pw / 2);
   const c = h('canvas', { width: cw * dpr, height: chh * dpr, style: { width: cw + 'px', height: chh + 'px' } });
   const ctx = c.getContext('2d');
   ctx.scale(sc, sc);
@@ -32,7 +32,7 @@ const store = (app, list) => { app.settings.patterns = list; app.saveSettings();
 export async function editPattern(app, base) {
   const p = { ...CUSTOM_PATTERN, ...(base && typeof base === 'object' ? base : {}) };
   const prev = h('div.pattern-edit-prev');
-  const paint = () => prev.replaceChildren(patternPreview(p, undefined, undefined, 220));
+  const paint = () => prev.replaceChildren(patternPreview(p, undefined, undefined, 300, true)) // ganze Seite: auch der untere Rand ist sichtbar;
   const set = (k, v) => { p[k] = v; paint(); };
   const row = (label, ctrl, hint) => h('label.form-row', {}, h('span', {}, label, hint ? h('small', {}, ' ' + hint) : null), ctrl);
   const num = (k, min, max, step) => h('input.mini', { type: 'number', min, max, step, value: p[k], oninput: (e) => set(k, +e.target.value), onkeydown: (e) => e.stopPropagation() });
