@@ -1,26 +1,28 @@
 # Inkora
 
-PDF-Annotations- und Notiz-App für Windows, macOS und Linux (Tauri 2 + PDF.js + pdf-lib).
+**English** · [Deutsch](docs/README.de.md) · [Français](docs/README.fr.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Português (Brasil)](docs/README.pt.md) · [Nederlands](docs/README.nl.md) · [Polski](docs/README.pl.md) · [Türkçe](docs/README.tr.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md) · [中文（简体）](docs/README.zh.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md)
 
-## Herunterladen
+PDF annotation and note-taking app for Windows, macOS and Linux (Tauri 2 + PDF.js + pdf-lib). Available in 14 languages.
 
-Unter [Releases](https://github.com/Zig00n/inkora/releases/latest): `.exe` für Windows, `.dmg` für macOS (Intel und Apple Silicon), `.AppImage` oder `.deb` für Linux (x64).
+## Download
 
-**macOS, beim ersten Start:** Die App ist nicht von Apple beglaubigt. Inkora aus der `.dmg` in „Programme“ ziehen und öffnen; die Warnung schließen.
-Dann Systemeinstellungen → Datenschutz & Sicherheit → ganz unten „Dennoch öffnen“.
+Under [Releases](https://github.com/Zig00n/inkora/releases/latest): `.exe` for Windows, `.dmg` for macOS (Intel and Apple Silicon), `.AppImage` or `.deb` for Linux (x64).
 
-**Linux:** Das `.AppImage` ausführbar machen (`chmod +x Inkora_*.AppImage`) und starten; es aktualisiert sich selbst. Das `.deb` für Ubuntu/Debian mit `sudo apt install ./Inkora_*.deb` installieren; Updates dort durch Installieren der neuen Version.
+**macOS, first start:** The app is not notarized by Apple. Drag Inkora from the `.dmg` into "Applications" and open it; close the warning.
+Then System Settings → Privacy & Security → at the very bottom "Open Anyway".
 
-## Wie Anmerkungen gespeichert werden
+**Linux:** Make the `.AppImage` executable (`chmod +x Inkora_*.AppImage`) and start it; it updates itself. Install the `.deb` on Ubuntu/Debian with `sudo apt install ./Inkora_*.deb`; update there by installing the new version.
 
-Beim Speichern werden die Anmerkungen in eine eigene PDF-Ebene „Inkora-Anmerkungen“ geschrieben –
-jedes PDF-Programm zeigt sie an. Freihand-Striche (Stift, Textmarker, Druckstärke) sind dort echte
-Vektorpfade und bleiben in jedem Zoom scharf; ebenso Linien, Rechtecke und Ellipsen; Text, Stempel und Bilder liegen als Bild darin. Zusätzlich liegt eine Datei
-`inkora-anmerkungen.json` im PDF, aus der Inkora beim Öffnen alles wieder **bearbeitbar** herstellt.
-„Als flache PDF exportieren“ lässt die bearbeitbaren Daten weg (zum Weitergeben).
-Lesezeichen stehen in derselben JSON-Datei (nur Inkora zeigt sie), eigene Anhänge werden als
-normale PDF-Anhänge gespeichert. Ein Dokument kann Seiten aus mehreren PDFs enthalten (`page.src`).
+## How annotations are saved
 
-## Lizenz
+When saving, annotations are written into a separate PDF layer "Inkora-Anmerkungen" –
+every PDF program shows them. Freehand strokes (pen, highlighter, pressure) are real
+vector paths there and stay sharp at any zoom; so are lines, rectangles and ellipses; text, stamps and images are embedded as images. In addition, a file
+`inkora-anmerkungen.json` is stored in the PDF, from which Inkora restores everything as **editable** when opening.
+"Export as flat PDF" leaves out the editable data (for sharing).
+Bookmarks are stored in the same JSON file (only Inkora shows them); your own attachments are saved as
+normal PDF attachments. A document can contain pages from several PDFs (`page.src`).
 
-Inkora darf kostenlos benutzt, aber nicht verändert oder als eigenes Produkt angeboten werden. Es gelten die [Nutzungsbedingungen](LICENSE.md).
+## License
+
+Inkora may be used free of charge, but not modified or offered as your own product. The [terms of use](LICENSE.md) apply ([English translation](docs/LICENSE.en.md); only the German version is legally binding).
