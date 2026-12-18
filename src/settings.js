@@ -3,7 +3,7 @@ import { h, idbGet, idbSet, modal, uiPrefs, isMac, isWindows, keyText, keyCombo,
 import { gtkPen } from './linuxpen.js';
 import { CURSOR_GROUPS, CURSOR_KINDS } from './cursor.js';
 import { FONTS } from './textedit.js';
-import { isTauri, openPenSettings, pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic, pickFolder } from './platform.js';
+import { isTauri, openPenSettings, shellNewMachine, pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic, pickFolder } from './platform.js';
 import * as UP from './update.js';
 import { PAGE_SIZES } from './doc.js';
 import { patternList, patternKey, patternLabel } from './draw.js';
@@ -367,6 +367,8 @@ export function openSettings(app, start = 'Design') {
         return row('Standard für neue Seiten und Notizbücher', 'Auch für „Neu → Inkora-Notizbuch“ im Explorer', h('select.mini', { onchange: (e) => { s.defaultPattern = list[+e.target.value]; save(); } },
           list.map((k, i) => h('option', { value: i, selected: patternKey(k) === patternKey(s.defaultPattern) }, k === 'same' ? 'Wie vorherige Seite' : patternLabel(k)))));
       })(),
+      isWindows && isTauri ? row('Explorer: Rechtsklick → Neu', 'Fehlt der Eintrag „PDF-Dokument“ unter „Neu“, hier einmal einrichten – Windows fragt dafür nach Administratorrechten. Er legt ein Notizbuch mit dem Standard-Hintergrund an.', h('div', { style: { display: 'flex', gap: '6px' } },
+        ...[[true, 'Einrichten…'], [false, 'Entfernen']].map(([on, label]) => h('button.btn', { onclick: () => shellNewMachine(on).then((has) => toast(has === on ? (on ? 'Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden' : 'Entfernt') : 'Abgebrochen oder nicht erlaubt', has !== on)).catch((e) => toast('Hat nicht geklappt: ' + e, true)) }, label)))) : null,
       row('Hintergründe', 'Eigene erstellen, löschen, auf Standard zurücksetzen', h('button.btn', { onclick: () => managePatterns(app).then(() => show('Seiten')) }, 'Hintergründe verwalten…')),
       row('Größe neuer leerer Seiten', 'An die Seite davor anpassen (z. B. Foliengröße) oder feste Größe', h('select.mini', { onchange: (e) => { s.newPageSize = e.target.value; save(); show('Seiten'); } },
         Object.entries(PAGE_SIZES)

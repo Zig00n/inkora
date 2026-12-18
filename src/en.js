@@ -329,4 +329,10 @@ export default {
   'Diese Breite als eigene Größe speichern': 'Save this width as a size',
   'Zuerst eine Breite eintippen.': 'Type a width first.',
   'Ziehen: Größe ändern': 'Drag: resize',
+  'Explorer: Rechtsklick → Neu': 'Explorer: right-click → New',
+  'Fehlt der Eintrag „PDF-Dokument“ unter „Neu“, hier einmal einrichten – Windows fragt dafür nach Administratorrechten. Er legt ein Notizbuch mit dem Standard-Hintergrund an.': 'If “PDF document” is missing under “New”, set it up here once – Windows asks for administrator rights. It creates a notebook with the default background.',
+  'Einrichten…': 'Set up…',
+  'Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden': 'Set up – appears in Explorer after you next sign in',
+  'Entfernt': 'Removed',
+  'Abgebrochen oder nicht erlaubt': 'Cancelled or not allowed',
 };

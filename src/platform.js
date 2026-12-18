@@ -174,3 +174,6 @@ export async function openPenSettings() { await invoke('open_pen_settings'); }
 
 /** Vorlage für „Neu → Inkora-Notizbuch“ im Explorer (Windows) bzw. Vorlagen-Ordner (Linux) setzen */
 export async function setNewTemplate(bytes) { if (isTauri) await invoke('set_new_template', bytes); }
+
+/** „Neu → PDF-Dokument“ systemweit ein-/austragen (Windows, fragt nach Administratorrechten); true = Eintrag vorhanden */
+export async function shellNewMachine(on) { return invoke('shell_new_machine', { on }); }

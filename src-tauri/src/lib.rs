@@ -188,6 +188,36 @@ fn set_new_template(request: Request<'_>) -> Result<(), String> {
     Ok(())
 }
 
+/// „Neu → PDF-Dokument“ systemweit (HKLM) ein- oder austragen: manche Windows-Versionen lesen „Neu“ nur von dort.
+/// Braucht einmal Administratorrechte (Windows fragt per UAC). Liefert, ob der Eintrag danach vorhanden ist.
+#[tauri::command]
+fn shell_new_machine(on: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let run = |exe: &str, args: &[&str]| {
+            std::process::Command::new(exe).args(args).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())
+        };
+        let progid = run("reg.exe", &["query", r"HKCR\.pdf", "/ve"])?
+            .stdout;
+        let progid = String::from_utf8_lossy(&progid).lines().find_map(|l| l.split("REG_SZ").nth(1).map(|v| v.trim().to_string()))
+            .filter(|v| !v.is_empty() && !v.contains(['\\', '\'']))
+            .ok_or("PDF-Dateityp nicht gefunden")?;
+        let key = format!(r"HKLM\Software\Classes\.pdf\{progid}\ShellNew");
+        let file = app_dir().ok_or("Kein AppData-Ordner")?.join("Inkora-Notizbuch.pdf").to_string_lossy().replace('\'', "''");
+        let args = if on { format!("'add','{key}','/v','FileName','/d','{file}','/f'") } else { format!("'delete','{key}','/f'") };
+        // reg.exe mit „Als Administrator ausführen“; -Wait, damit danach geprüft werden kann
+        run("powershell.exe", &["-NoProfile", "-WindowStyle", "Hidden", "-Command",
+            &format!("Start-Process reg.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList {args}")])?;
+        Ok(run("reg.exe", &["query", &key, "/v", "FileName"])?.status.success())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = on;
+        Err("Nur unter Windows".into())
+    }
+}
+
 /// PDF-Pfad, mit dem die App gestartet wurde (Doppelklick im Explorer / "Öffnen mit").
 #[tauri::command]
 fn startup_files(pending: tauri::State<PendingFiles>) -> Vec<String> {
@@ -306,7 +336,7 @@ pub fn run() {
             linux_pen(app);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, haptics::pen_haptic])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, shell_new_machine, haptics::pen_haptic])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
         .run(|_app, _event| {
