@@ -15,10 +15,10 @@ Następnie Ustawienia systemowe → Prywatność i ochrona → na samym dole „
 
 ## Jak zapisywane są adnotacje
 
-Przy zapisie adnotacje trafiają do osobnej warstwy PDF „Inkora-Anmerkungen” –
+Przy zapisie adnotacje trafiają do osobnej warstwy PDF „Inkora-Anmerkungen” (po niemiecku „adnotacje Inkora”) –
 pokazuje je każdy program PDF. Kreski odręczne (pióro, zakreślacz, nacisk) są tam prawdziwymi
 ścieżkami wektorowymi i pozostają ostre przy każdym powiększeniu; podobnie linie, prostokąty i elipsy; tekst, pieczątki i obrazy są osadzone jako obraz. Dodatkowo w PDF zapisywany jest plik
-`inkora-anmerkungen.json`, z którego Inkora przy otwieraniu przywraca wszystko jako **edytowalne**.
+`inkora-anmerkungen.json` (po niemiecku „adnotacje Inkora”), z którego Inkora przy otwieraniu przywraca wszystko jako **edytowalne**.
 „Eksportuj jako spłaszczony PDF” pomija dane do edycji (do udostępniania).
 Zakładki są w tym samym pliku JSON (pokazuje je tylko Inkora); własne załączniki są zapisywane jako
 zwykłe załączniki PDF. Dokument może zawierać strony z kilku plików PDF (`page.src`).

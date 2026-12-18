@@ -15,10 +15,10 @@ Dan Systeeminstellingen → Privacy en beveiliging → helemaal onderaan „Toch
 
 ## Hoe aantekeningen worden opgeslagen
 
-Bij het opslaan worden aantekeningen in een eigen PDF-laag „Inkora-Anmerkungen” geschreven –
+Bij het opslaan worden aantekeningen in een eigen PDF-laag „Inkora-Anmerkungen” (Duits voor „Inkora-aantekeningen”) geschreven –
 elk PDF-programma toont ze. Vrije lijnen (pen, markeerstift, druk) zijn daar echte
 vectorpaden en blijven bij elke zoom scherp; net als lijnen, rechthoeken en ellipsen; tekst, stempels en afbeeldingen zitten er als afbeelding in. Daarnaast staat er een bestand
-`inkora-anmerkungen.json` in de PDF, waarmee Inkora bij het openen alles weer **bewerkbaar** maakt.
+`inkora-anmerkungen.json` (Duits voor „Inkora-aantekeningen”) in de PDF, waarmee Inkora bij het openen alles weer **bewerkbaar** maakt.
 „Exporteren als platte PDF” laat de bewerkbare gegevens weg (om te delen).
 Bladwijzers staan in hetzelfde JSON-bestand (alleen Inkora toont ze); eigen bijlagen worden als
 normale PDF-bijlagen opgeslagen. Een document kan pagina’s uit meerdere PDF’s bevatten (`page.src`).

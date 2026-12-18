@@ -15,10 +15,10 @@ Depois Ajustes do Sistema → Privacidade e Segurança → bem embaixo «Abrir M
 
 ## Como as anotações são salvas
 
-Ao salvar, as anotações são gravadas em uma camada PDF própria «Inkora-Anmerkungen» –
+Ao salvar, as anotações são gravadas em uma camada PDF própria «Inkora-Anmerkungen» («anotações do Inkora» em alemão) –
 qualquer programa de PDF as exibe. Traços à mão livre (caneta, marca-texto, pressão) são ali
 caminhos vetoriais reais e ficam nítidos em qualquer zoom; assim como linhas, retângulos e elipses; texto, carimbos e imagens ficam embutidos como imagem. Além disso, um arquivo
-`inkora-anmerkungen.json` é guardado no PDF, a partir do qual o Inkora torna tudo **editável** de novo ao abrir.
+`inkora-anmerkungen.json` («anotações do Inkora» em alemão) é guardado no PDF, a partir do qual o Inkora torna tudo **editável** de novo ao abrir.
 «Exportar como PDF achatado» deixa de fora os dados editáveis (para compartilhar).
 Os marcadores ficam no mesmo arquivo JSON (só o Inkora os mostra); anexos próprios são salvos como
 anexos PDF normais. Um documento pode conter páginas de vários PDFs (`page.src`).

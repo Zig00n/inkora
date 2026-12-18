@@ -15,10 +15,10 @@ Luego Ajustes del Sistema → Privacidad y seguridad → abajo del todo «Abrir 
 
 ## Cómo se guardan las anotaciones
 
-Al guardar, las anotaciones se escriben en una capa PDF propia «Inkora-Anmerkungen» –
+Al guardar, las anotaciones se escriben en una capa PDF propia «Inkora-Anmerkungen» («anotaciones de Inkora» en alemán) –
 cualquier programa de PDF las muestra. Los trazos a mano alzada (pluma, marcador, presión) son allí
 trazados vectoriales reales y se ven nítidos con cualquier zoom; igual que las líneas, rectángulos y elipses; el texto, los sellos y las imágenes van incrustados como imagen. Además, se guarda en el PDF un archivo
-`inkora-anmerkungen.json` con el que Inkora vuelve a hacer todo **editable** al abrirlo.
+`inkora-anmerkungen.json` («anotaciones de Inkora» en alemán) con el que Inkora vuelve a hacer todo **editable** al abrirlo.
 «Exportar como PDF plano» omite los datos editables (para compartir).
 Los marcadores están en el mismo archivo JSON (solo Inkora los muestra); los adjuntos propios se guardan como
 adjuntos PDF normales. Un documento puede contener páginas de varios PDF (`page.src`).

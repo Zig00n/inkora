@@ -15,10 +15,10 @@ Ardından Sistem Ayarları → Gizlilik ve Güvenlik → en altta “Yine de Aç
 
 ## Notlar nasıl kaydedilir
 
-Kaydederken notlar ayrı bir “Inkora-Anmerkungen” PDF katmanına yazılır –
+Kaydederken notlar ayrı bir “Inkora-Anmerkungen” (Almanca “Inkora notları”) PDF katmanına yazılır –
 her PDF programı bunları gösterir. Serbest çizimler (kalem, fosforlu kalem, basınç) orada gerçek
 vektör yollarıdır ve her yakınlaştırmada keskin kalır; çizgiler, dikdörtgenler ve elipsler de öyle; metin, damgalar ve görüntüler görüntü olarak gömülür. Ayrıca PDF’nin içinde bir
-`inkora-anmerkungen.json` dosyası bulunur; Inkora açarken her şeyi bundan yeniden **düzenlenebilir** hale getirir.
+`inkora-anmerkungen.json` (Almanca “Inkora notları”) dosyası bulunur; Inkora açarken her şeyi bundan yeniden **düzenlenebilir** hale getirir.
 “Düz PDF olarak dışa aktar” düzenlenebilir verileri dışarıda bırakır (paylaşmak için).
 Yer imleri aynı JSON dosyasındadır (yalnızca Inkora gösterir); kendi ekleriniz
 normal PDF ekleri olarak kaydedilir. Bir belge birden çok PDF’nin sayfalarını içerebilir (`page.src`).

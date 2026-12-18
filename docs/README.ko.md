@@ -15,10 +15,10 @@ Windows, macOS, Linux용 PDF 주석 및 노트 앱입니다 (Tauri 2 + PDF.js + 
 
 ## 주석 저장 방식
 
-저장할 때 주석은 별도의 PDF 레이어 "Inkora-Anmerkungen"에 기록됩니다.
+저장할 때 주석은 별도의 PDF 레이어 "Inkora-Anmerkungen" (독일어로 "Inkora 주석")에 기록됩니다.
 모든 PDF 프로그램에서 볼 수 있습니다. 손글씨 선(펜, 형광펜, 필압)은 그 안에서 실제
 벡터 경로이며 어떤 배율에서도 선명합니다. 선, 사각형, 타원도 마찬가지입니다. 텍스트, 스탬프, 이미지는 이미지로 포함됩니다. 또한 PDF 안에
-`inkora-anmerkungen.json` 파일이 저장되어 Inkora가 열 때 모든 것을 다시 **편집 가능**하게 만듭니다.
+`inkora-anmerkungen.json` (독일어로 "Inkora 주석") 파일이 저장되어 Inkora가 열 때 모든 것을 다시 **편집 가능**하게 만듭니다.
 "평면화된 PDF로 내보내기"는 편집용 데이터를 빼고 저장합니다(공유용).
 책갈피는 같은 JSON 파일에 있으며(Inkora만 표시), 직접 첨부한 파일은
 일반 PDF 첨부 파일로 저장됩니다. 한 문서에 여러 PDF의 페이지를 담을 수 있습니다(`page.src`).

@@ -15,10 +15,10 @@ Poi Impostazioni di Sistema → Privacy e sicurezza → in fondo «Apri comunque
 
 ## Come vengono salvate le annotazioni
 
-Al salvataggio, le annotazioni vengono scritte in un livello PDF a parte «Inkora-Anmerkungen» –
+Al salvataggio, le annotazioni vengono scritte in un livello PDF a parte «Inkora-Anmerkungen» («annotazioni Inkora» in tedesco) –
 ogni programma PDF le mostra. I tratti a mano libera (penna, evidenziatore, pressione) sono lì veri
 tracciati vettoriali e restano nitidi a qualsiasi zoom; così anche linee, rettangoli ed ellissi; testo, timbri e immagini sono incorporati come immagine. Inoltre nel PDF è salvato un file
-`inkora-anmerkungen.json`, dal quale Inkora rende tutto di nuovo **modificabile** all’apertura.
+`inkora-anmerkungen.json` («annotazioni Inkora» in tedesco), dal quale Inkora rende tutto di nuovo **modificabile** all’apertura.
 «Esporta come PDF appiattito» tralascia i dati modificabili (per la condivisione).
 I segnalibri stanno nello stesso file JSON (solo Inkora li mostra); gli allegati propri sono salvati come
 normali allegati PDF. Un documento può contenere pagine di più PDF (`page.src`).

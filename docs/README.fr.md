@@ -15,10 +15,10 @@ Puis Réglages Système → Confidentialité et sécurité → tout en bas « Ou
 
 ## Comment les annotations sont enregistrées
 
-À l’enregistrement, les annotations sont écrites dans un calque PDF distinct « Inkora-Anmerkungen » –
+À l’enregistrement, les annotations sont écrites dans un calque PDF distinct « Inkora-Anmerkungen (« annotations Inkora » en allemand) » –
 tout lecteur PDF les affiche. Les traits à main levée (stylo, surligneur, pression) y sont de vrais
 chemins vectoriels et restent nets à tout niveau de zoom ; de même pour les lignes, rectangles et ellipses ; le texte, les tampons et les images y sont intégrés comme images. En plus, un fichier
-`inkora-anmerkungen.json` est stocké dans le PDF, à partir duquel Inkora rend tout de nouveau **modifiable** à l’ouverture.
+`inkora-anmerkungen.json` (« annotations Inkora » en allemand) est stocké dans le PDF, à partir duquel Inkora rend tout de nouveau **modifiable** à l’ouverture.
 « Exporter en PDF aplati » omet les données modifiables (pour le partage).
 Les signets sont dans le même fichier JSON (seul Inkora les affiche) ; vos pièces jointes sont enregistrées comme
 pièces jointes PDF normales. Un document peut contenir des pages de plusieurs PDF (`page.src`).

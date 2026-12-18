@@ -15,10 +15,10 @@
 
 ## 批注如何保存
 
-保存时，批注会写入单独的 PDF 图层“Inkora-Anmerkungen”——
+保存时，批注会写入单独的 PDF 图层“Inkora-Anmerkungen” (德语，意为“Inkora 批注”)——
 任何 PDF 程序都能显示。手绘笔画（钢笔、荧光笔、压感）在其中是真正的
 矢量路径，任何缩放下都保持清晰；直线、矩形和椭圆也是如此；文本、印章和图片以图像形式嵌入。此外，PDF 中还保存了一个
-`inkora-anmerkungen.json` 文件，Inkora 打开时会据此把所有内容恢复为**可编辑**。
+`inkora-anmerkungen.json` (德语，意为“Inkora 批注”) 文件，Inkora 打开时会据此把所有内容恢复为**可编辑**。
 “导出为扁平化 PDF”会省略可编辑数据（用于分享）。
 书签保存在同一个 JSON 文件中（只有 Inkora 显示）；你自己的附件保存为
 普通 PDF 附件。一个文档可以包含来自多个 PDF 的页面（`page.src`）。

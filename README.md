@@ -15,10 +15,10 @@ Then System Settings → Privacy & Security → at the very bottom "Open Anyway"
 
 ## How annotations are saved
 
-When saving, annotations are written into a separate PDF layer "Inkora-Anmerkungen" –
+When saving, annotations are written into a separate PDF layer "Inkora-Anmerkungen" (German for "Inkora annotations") –
 every PDF program shows them. Freehand strokes (pen, highlighter, pressure) are real
 vector paths there and stay sharp at any zoom; so are lines, rectangles and ellipses; text, stamps and images are embedded as images. In addition, a file
-`inkora-anmerkungen.json` is stored in the PDF, from which Inkora restores everything as **editable** when opening.
+`inkora-anmerkungen.json` (German for "Inkora annotations") is stored in the PDF, from which Inkora restores everything as **editable** when opening.
 "Export as flat PDF" leaves out the editable data (for sharing).
 Bookmarks are stored in the same JSON file (only Inkora shows them); your own attachments are saved as
 normal PDF attachments. A document can contain pages from several PDFs (`page.src`).
