@@ -335,4 +335,7 @@ export default {
   'Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden': 'Set up – appears in Explorer after you next sign in',
   'Entfernt': 'Removed',
   'Abgebrochen oder nicht erlaubt': 'Cancelled or not allowed',
+  'Sprachen verwalten…': 'Manage languages…',
+  'Sprachen verwalten': 'Manage languages',
+  'Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.': 'Checked languages are available under “Language”. At least one stays installed.',
 };

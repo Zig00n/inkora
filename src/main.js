@@ -12,7 +12,7 @@ import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
-import { initI18n } from './i18n.js';
+import { initI18n, resolveLang } from './i18n.js';
 import { bbox, unionBox, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
@@ -87,7 +87,12 @@ const DEFAULT_TOOL_OPTS = {
 class App {
   constructor() {
     this.settings = loadSettings();
-    initI18n(this.settings.lang);
+    if (window.__INKORA_INSTALL_LANGS) { // im Installationsprogramm gewählt
+      this.settings.langs = window.__INKORA_INSTALL_LANGS.split(',').filter(Boolean);
+      this.settings.lang = 'auto';
+      this.saveSettings();
+    }
+    initI18n(resolveLang(this.settings));
     this.docs = [];
     this.viewers = new Map();
     this.doc = null;

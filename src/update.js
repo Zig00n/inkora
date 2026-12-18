@@ -14,6 +14,9 @@ export async function checkUpdate() {
   return check();
 }
 
+/** Update-Hinweis in der Sprache der Oberfläche (latest.json: notes_i18n), sonst der Standardtext */
+export const updateNotes = (u) => u?.rawJson?.notes_i18n?.[document.documentElement.lang] || u?.body || '';
+
 /** Lädt herunter; onProgress(0..1). Die Signatur wird dabei geprüft. */
 export async function downloadUpdate(update, onProgress) {
   let total = 0, got = 0;
@@ -71,7 +74,7 @@ export async function autoUpdate(app, atStart = false) {
     await downloadUpdate(u);
     app.updatePrompting = true;
     const ok = await modal('Update verfügbar', h('div', { style: { whiteSpace: 'pre-wrap', maxWidth: '420px' } },
-      `Inkora ${u.version} ist heruntergeladen (installiert: ${u.currentVersion}).${u.body ? '\n\n' + u.body : ''}\n\nJetzt installieren? Inkora startet dafür neu.`),
+      `Inkora ${u.version} ist heruntergeladen (installiert: ${u.currentVersion}).${updateNotes(u) ? '\n\n' + updateNotes(u) : ''}\n\nJetzt installieren? Inkora startet dafür neu.`),
     [{ label: 'Später', value: false }, { label: 'Jetzt installieren', value: true, primary: true }]);
     app.updatePrompting = false;
     if (!ok) return;

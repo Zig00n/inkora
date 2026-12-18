@@ -331,7 +331,17 @@ pub fn run() {
             // Hauptfenster hier statt aus der Konfiguration ("create": false): nur so darf die Seite die
             // Zwischenablage lesen (Rechtsklick → Einfügen von Bildern aus anderen Programmen)
             let cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("Fenster „main“ fehlt in tauri.conf.json");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.enable_clipboard_access().build()?;
+            // Sprachen, die im Installationsprogramm gewählt wurden: einmal an die Oberfläche geben, dann löschen
+            let langs = app_dir().map(|d| d.join("install-langs.txt")).and_then(|f| {
+                let v = std::fs::read_to_string(&f).ok();
+                let _ = std::fs::remove_file(&f);
+                v
+            });
+            let langs: String = langs.unwrap_or_default().chars().filter(|c| c.is_ascii_lowercase() || *c == ',').collect();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+                .enable_clipboard_access()
+                .initialization_script(format!("window.__INKORA_INSTALL_LANGS = '{langs}';"))
+                .build()?;
             #[cfg(target_os = "linux")]
             linux_pen(app);
             Ok(())

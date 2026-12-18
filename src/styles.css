@@ -699,3 +699,5 @@ body.glass #tabbar, body.glass #ribbon { border-bottom-color: transparent; } /* 
 .ruler.k-tri.small .ruler-grip { left: calc(50% + 30px); }
 .ruler.k-circle.small .ruler-angle { font-size: 10px; padding: 1px 5px; }
 .feedback-text { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; border-radius: var(--radius); border: 1px solid var(--bar-border); background: var(--panel-bg); color: inherit; }
+.lang-list { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 6px 18px; margin-top: 8px; }
+.lang-list label { display: flex; align-items: center; gap: 6px; cursor: pointer; }

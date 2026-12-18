@@ -9,6 +9,20 @@ import { PAGE_SIZES } from './doc.js';
 import { patternList, patternKey, patternLabel } from './draw.js';
 import { managePatterns } from './patterns.js';
 import LICENSE from '../LICENSE.md?raw';
+import { LANG_NAMES, installedLangs } from './i18n.js';
+
+/** Sprachen hinzufügen/entfernen (alle stecken in der App; hier wird nur gewählt, welche zur Auswahl stehen). true = geändert */
+async function manageLangs(s) {
+  const on = new Set(installedLangs(s));
+  const list = h('div.lang-list', {}, Object.entries(LANG_NAMES).map(([code, name]) => h('label.notr', {},
+    h('input', { type: 'checkbox', checked: on.has(code), onchange: (e) => { e.target.checked ? on.add(code) : on.size > 1 ? on.delete(code) : (e.target.checked = true); } }), ' ' + name)));
+  const ok = await modal('Sprachen verwalten', h('div', {}, h('p.set-note', {}, 'Angehakte Sprachen stehen unter „Sprache“ zur Auswahl. Mindestens eine bleibt installiert.'), list),
+    [{ label: 'Abbrechen', value: false }, { label: 'Übernehmen', value: true, primary: true }]);
+  if (!ok) return false;
+  s.langs = Object.keys(LANG_NAMES).filter((c) => on.has(c));
+  if (!s.langs.includes(s.lang)) s.lang = 'auto';
+  return true;
+}
 
 export const THEMES = {
   hell: { name: 'Hell', accent: '#7c5cff', barBg: '#ffffff', barFg: '#1f2330', sideBg: '#f6f7fb', workBg: '#e9ebf1', panelBg: '#ffffff' },
@@ -69,7 +83,8 @@ export const DEFAULTS = {
   pageNav: 'bottom', // bottom | bottom-left | bottom-right | top | off
   presentTools: ['prev', 'page', 'next', 'laser', 'pen', 'highlighter', 'eraser', 'colors'],
   presentBarPos: 'bottom', // bottom | top | left | right
-  lang: 'auto', // Sprache der Oberfläche: auto | de | en
+  lang: 'auto', // Sprache der Oberfläche: auto | Sprachcode (i18n.js)
+  langs: null, // installierte Sprachen; null = Englisch + Systemsprache
   presentTool: 'laser', // Werkzeug beim Start der Präsentation; keep = aktuelles behalten
   laserMode: 'press', // press = nur bei gedrückter linker Maustaste / aufgesetztem Stift; always = folgt Maus/Stift immer (alter Wert „hover“ gilt als press)
   backup: false,
@@ -311,7 +326,11 @@ export function openSettings(app, start = 'Design') {
       ];
     },
     'Allgemein': () => [
-      select('lang', 'Sprache', { auto: 'Automatisch (wie das System)', de: 'Deutsch', en: 'English' }, 'Gilt nach einem Neustart von Inkora'),
+      row('Sprache', 'Gilt nach einem Neustart von Inkora', h('div', { style: { display: 'flex', gap: '6px' } },
+        h('select.mini', { onchange: (e) => { s.lang = e.target.value; save(); } },
+          h('option', { value: 'auto', selected: !installedLangs(s).includes(s.lang) }, 'Automatisch (wie das System)'),
+          ...installedLangs(s).map((l) => h('option.notr', { value: l, selected: s.lang === l }, LANG_NAMES[l]))),
+        h('button.btn', { onclick: async () => { if (await manageLangs(s)) { save(); show('Allgemein'); toast('Gilt nach einem Neustart von Inkora'); } } }, 'Sprachen verwalten…'))),
       row(isMac ? 'Beim Anmelden starten' : 'Mit Windows starten', 'Inkora öffnet sich automatisch nach dem Anmelden', h('input', { type: 'checkbox', checked: !!s.autostart, onchange: async (e) => {
         s.autostart = e.target.checked; save();
         try { await UP.setAutostart(s.autostart); } catch (err) { e.target.checked = s.autostart = !s.autostart; save(); alert('Autostart konnte nicht geändert werden: ' + err); }
@@ -448,7 +467,7 @@ export function openSettings(app, start = 'Design') {
         setStatus('Suche nach Updates auf GitHub …');
         try {
           upd = await UP.checkUpdate();
-          if (upd) { setStatus('Neue Version ' + upd.version + ' verfügbar (installiert: ' + upd.currentVersion + ')', upd.body || ''); dl.disabled = false; }
+          if (upd) { setStatus('Neue Version ' + upd.version + ' verfügbar (installiert: ' + upd.currentVersion + ')', UP.updateNotes(upd)); dl.disabled = false; }
           else setStatus('Inkora ist aktuell');
         } catch (err) { setStatus('Prüfen fehlgeschlagen', String(err.message || err)); }
       } }, 'Nach Updates prüfen');

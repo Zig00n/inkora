@@ -1,43 +1,102 @@
-// Sprache der Oberfläche. Der Code bleibt deutsch; für Englisch übersetzt ein MutationObserver alle UI-Texte,
-// die im DOM erscheinen (Text, title, placeholder), per Tabelle in en.js – Dokumentinhalte bleiben unberührt.
-// shortcut: Texte, die nicht in en.js stehen, bleiben deutsch – fehlende einfach dort ergänzen.
+// Sprache der Oberfläche. Der Code bleibt deutsch; für andere Sprachen übersetzt ein MutationObserver alle UI-Texte,
+// die im DOM erscheinen (Text, title, placeholder), per Tabelle (en.js, locales/*.js) – Dokumentinhalte bleiben unberührt.
+// shortcut: Texte, die nicht in der Tabelle stehen, bleiben deutsch – fehlende einfach dort ergänzen.
 import en from './en.js';
+import LOCALES from './locales/index.js';
 
-// Texte mit Zahlen/Namen darin
-const RULES = [
-  [/^Seite (\d+) von (\d+)$/, 'Page $1 of $2'], [/^Seite (\d+)$/, 'Page $1'], [/^Seite (\d+) drehen$/, 'Rotate page $1'], [/^S\. (\d+)/, 'p. $1'],
-  [/^Breite ([\d.,]+)$/, 'Width $1'], [/^Kamera (\d+)$/, 'Camera $1'], [/^Nach Seite (\d+) einfügen$/, 'Insert after page $1'],
-  [/^(\d+) von (\d+) Seiten ausgewählt$/, '$1 of $2 pages selected'], [/^Bereiche wie „1-3, 5, 8-“ · (\d+) Seiten$/, 'Ranges like “1-3, 5, 8-” · $1 pages'],
-  [/^Speichere … Seite (\d+)\/(\d+)$/, 'Saving … page $1/$2'], [/^Bereite Druck vor … (\d+)\/(\d+)$/, 'Preparing print … $1/$2'],
-  [/^„(.+)“ wurde geändert\.$/, '“$1” has been changed.'], [/^Seiten aus „(.+)“ einfügen$/, 'Insert pages from “$1”'],
-  [/^(\d+) Anmerkung\(en\) durchgestrichen – .*$/, '$1 annotation(s) scratched out – Ctrl+Z brings them back, your line then stays'],
-  [/^(\d+) Anmerkungen auf allen Seiten werden entfernt\. .*$/, '$1 annotations on all pages will be removed. Ctrl+Z undoes it.'],
-  [/^(\d+) Datei\(en\), (\d+) Seiten zusammengefasst – .*$/, '$1 file(s), $2 pages merged – save with Ctrl+S'],
-  [/^Höchstens (\d+) Farben\. .*$/, 'At most $1 colors. Remove one first (right-click the color).'],
-  [/^Öffne „(.*)$/, 'Opening “$1'], [/^Neue Seite \(Standard: (.*)$/, 'New page (default: $1'], [/^Neue Seite: (.*)$/, 'New page: $1'],
-  [/^Radius ([\d.,]+) mm$/, 'Radius $1 mm'], [/^Überschrift (\d)$/, 'Heading $1'],
-  [/^(#\w+) – ziehen: anordnen · Rechtsklick: ändern, entfernen$/, '$1 – drag: reorder · right-click: change, remove'],
+/** Alle Sprachen, die Inkora kann – Name in der jeweiligen Sprache */
+export const LANG_NAMES = { de: 'Deutsch', en: 'English', fr: 'Français', es: 'Español', it: 'Italiano', pt: 'Português (Brasil)', nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe', ru: 'Русский', uk: 'Українська', zh: '中文（简体）', ja: '日本語', ko: '한국어' };
+export const SYS_LANG = (navigator.language || 'en').toLowerCase().split('-')[0];
+
+/** Installierte Sprachen (Weg: alle stecken in der App, „installiert“ = in der Auswahl). Ohne Wahl: Englisch + Systemsprache */
+export function installedLangs(s) {
+  if (s.langs?.length) return s.langs.filter((l) => LANG_NAMES[l]);
+  return [...new Set(['en', ...(LANG_NAMES[SYS_LANG] ? [SYS_LANG] : []), ...(LANG_NAMES[s.lang] ? [s.lang] : [])])];
+}
+/** Einstellungen → tatsächliche Sprache */
+export function resolveLang(s) {
+  const l = installedLangs(s);
+  return l.includes(s.lang) ? s.lang : l.includes(SYS_LANG) ? SYS_LANG : l.includes('en') ? 'en' : l[0] || 'en';
+}
+
+// Texte mit Zahlen/Namen darin: Muster (deutsch) – die Ersetzungen stehen je Sprache in derselben Reihenfolge
+export const RULE_PATTERNS = [
+  /^Seite (\d+) von (\d+)$/,
+  /^Seite (\d+)$/,
+  /^Seite (\d+) drehen$/,
+  /^S\. (\d+)/,
+  /^Breite ([\d.,]+)$/,
+  /^Kamera (\d+)$/,
+  /^Nach Seite (\d+) einfügen$/,
+  /^(\d+) von (\d+) Seiten ausgewählt$/,
+  /^Bereiche wie „1-3, 5, 8-“ · (\d+) Seiten$/,
+  /^Speichere … Seite (\d+)\/(\d+)$/,
+  /^Bereite Druck vor … (\d+)\/(\d+)$/,
+  /^„(.+)“ wurde geändert\.$/,
+  /^Seiten aus „(.+)“ einfügen$/,
+  /^(\d+) Anmerkung\(en\) durchgestrichen – .*$/,
+  /^(\d+) Anmerkungen auf allen Seiten werden entfernt\. .*$/,
+  /^(\d+) Datei\(en\), (\d+) Seiten zusammengefasst – .*$/,
+  /^Höchstens (\d+) Farben\. .*$/,
+  /^Öffne „(.*)$/,
+  /^Neue Seite \(Standard: (.*)$/,
+  /^Neue Seite: (.*)$/,
+  /^Radius ([\d.,]+) mm$/,
+  /^Überschrift (\d)$/,
+  /^(#\w+) – ziehen: anordnen · Rechtsklick: ändern, entfernen$/,
 ];
-const KEYS = [[/\bStrg\b/g, 'Ctrl'], [/\bUmschalt\b/g, 'Shift'], [/\bEntf\b/g, 'Del'], [/\bLeertaste\b/g, 'Space'], [/\bMausrad\b/g, 'mouse wheel'], [/\bBild([↑↓])/g, 'Page$1']];
-const SKIP = '.obj-layer, .tb, [contenteditable], .sb-annots, .sb-outline';
+export const KEY_PATTERNS = [/\bStrg\b/g, /\bUmschalt\b/g, /\bEntf\b/g, /\bLeertaste\b/g, /\bMausrad\b/g, /\bBild([↑↓])/g];
+const EN = {
+  strings: en,
+  rules: [
+    'Page $1 of $2',
+    'Page $1',
+    'Rotate page $1',
+    'p. $1',
+    'Width $1',
+    'Camera $1',
+    'Insert after page $1',
+    '$1 of $2 pages selected',
+    'Ranges like “1-3, 5, 8-” · $1 pages',
+    'Saving … page $1/$2',
+    'Preparing print … $1/$2',
+    '“$1” has been changed.',
+    'Insert pages from “$1”',
+    '$1 annotation(s) scratched out – Ctrl+Z brings them back, your line then stays',
+    '$1 annotations on all pages will be removed. Ctrl+Z undoes it.',
+    '$1 file(s), $2 pages merged – save with Ctrl+S',
+    'At most $1 colors. Remove one first (right-click the color).',
+    'Opening “$1',
+    'New page (default: $1',
+    'New page: $1',
+    'Radius $1 mm',
+    'Heading $1',
+    '$1 – drag: reorder · right-click: change, remove',
+  ],
+  keys: ['Ctrl', 'Shift', 'Del', 'Space', 'mouse wheel', 'Page$1'],
+  paste: 'Paste',
+};
+let L = null; // aktive Sprache (null = Deutsch)
+
+const SKIP = '.notr, .obj-layer, .tb, [contenteditable], .sb-annots, .sb-outline';
 
 function tr(s) {
   const t = s.trim();
   if (!t || !/[A-Za-zÄÖÜäöüß]/.test(t)) return s;
-  let r = en[t];
-  if (r == null) for (const [re, to] of RULES) if (re.test(t)) { r = t.replace(re, to); break; }
+  let r = L.strings[t];
+  if (r == null) RULE_PATTERNS.some((re, i) => re.test(t) && L.rules[i] != null && ((r = t.replace(re, L.rules[i])), true));
   if (r == null) { // kurze QuickInfo-Form („Stift“ aus „Stift (P)“) oder nur Tastenkürzel
     if (/^[\w+\-−↑↓ /]+$/.test(t) && /\b(Strg|Umschalt|Entf|Leertaste|Bild[↑↓])\b|Bild[↑↓]/.test(t)) r = t;
     else return s;
   }
-  for (const [re, to] of KEYS) r = r.replace(re, to);
+  KEY_PATTERNS.forEach((re, i) => { r = r.replace(re, L.keys[i] ?? EN.keys[i]); });
   return s.replace(t, r);
 }
 
 function walk(n) {
   if (n.nodeType === 3) {
     if (n.parentElement?.closest(SKIP)) return;
-    const v = n.nodeValue === 'Einfügen' && n.parentElement?.closest('.mi') ? 'Paste' : tr(n.nodeValue); // im Menü = Strg+V, als Reiter = „Insert“
+    const v = n.nodeValue === 'Einfügen' && n.parentElement?.closest('.mi') ? L.paste : tr(n.nodeValue); // im Menü = Strg+V, als Reiter = „Insert“
     if (v !== n.nodeValue) n.nodeValue = v;
   } else if (n.nodeType === 1) {
     if (n.closest(SKIP)) return;
@@ -49,11 +108,11 @@ function walk(n) {
   }
 }
 
-/** lang: 'auto' | 'de' | 'en' → tatsächliche Sprache */
+/** lang: Sprachcode aus resolveLang() */
 export function initI18n(lang) {
-  if (!lang || lang === 'auto') lang = /^de\b/i.test(navigator.language || 'de') ? 'de' : 'en';
   document.documentElement.lang = lang;
-  if (lang !== 'en') return lang;
+  L = lang === 'en' ? EN : LOCALES[lang] || null;
+  if (!L) return lang;
   walk(document.body);
   new MutationObserver((ms) => {
     for (const m of ms) {
@@ -66,4 +125,4 @@ export function initI18n(lang) {
 }
 
 /** Für Stellen außerhalb des DOM (z. B. native Dialoge) */
-export const t = (s) => (document.documentElement.lang === 'en' ? s.replace(/^(\*?)(.+?)( – Inkora)?$/, (m, a, b, c = '') => a + tr(b) + c) : s);
+export const t = (s) => (L ? s.replace(/^(\*?)(.+?)( – Inkora)?$/, (m, a, b, c = '') => a + tr(b) + c) : s);
