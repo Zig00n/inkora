@@ -13,7 +13,8 @@ export function newPageSize(s) {
   const [w, h] = PAPER[k.slice(0, -1)] || PAPER.A4;
   return k.endsWith('L') ? [h, w] : [w, h];
 }
-import { rotateAnnot90, PATTERNS } from './draw.js';
+import { rotateAnnot90, patternLabel, patternKey, patternList } from './draw.js';
+import { editPattern, managePatterns } from './patterns.js';
 
 export class Pages {
   constructor(app) { this.app = app; }
@@ -107,8 +108,12 @@ export class Pages {
     if (x == null) { const r = document.querySelector('.thumb.current')?.getBoundingClientRect() || { left: 200, top: 200 }; x = r.left + 40; y = r.top + 40; }
     const set = (pages, k) => { doc.checkpoint(); for (const q of pages) q.pattern = k; this.done(); };
     const blanks = doc.pages.filter((q) => q.kind === 'blank');
+    const cur = patternKey(p.pattern);
     menu(x, y, [
-      ...Object.entries(PATTERNS).map(([k, label]) => ({ label: (p.pattern === k ? '✓ ' : '') + label, onclick: () => set([p], k) })),
+      ...patternList(this.app.settings).map((k) => ({ label: (cur === patternKey(k) ? '✓ ' : '') + patternLabel(k), onclick: () => set([p], k) })),
+      '-',
+      { label: 'Eigenen Hintergrund erstellen…', icon: 'Plus', onclick: async () => { const r = await editPattern(this.app, typeof p.pattern === 'object' ? p.pattern : null); if (r) set([p], r.pattern); } },
+      { label: 'Hintergründe verwalten…', icon: 'Settings2', onclick: () => managePatterns(this.app) },
       ...(blanks.length > 1 ? ['-', { label: 'Alle Notizbuch-Seiten wie diese', icon: 'Files', onclick: () => set(blanks, p.pattern) }] : []),
     ]);
   }
@@ -235,10 +240,10 @@ export class Pages {
       Object.entries(PAGE_SIZES).map(([v, t]) => h('option', { value: v, selected: (s.newPageSize || 'match') === v }, t))));
     menu(x, y, [
       sizeRow, custom, '-',
-      { label: 'Neue Seite (Standard: ' + (def === 'same' ? 'wie vorherige' : PATTERNS[def] || def) + ')', icon: 'FilePlus', onclick: () => this.insertBlank(at) },
+      { label: 'Neue Seite (Standard: ' + (def === 'same' ? 'wie vorherige' : patternLabel(def)) + ')', icon: 'FilePlus', onclick: () => this.insertBlank(at) },
       { label: 'Leere Seite am Ende anhängen', icon: 'FilePlus2', onclick: () => this.insertBlank(this.doc.pages.length) },
       '-',
-      ...Object.entries(PATTERNS).map(([k, label]) => ({ label: 'Neue Seite: ' + label, icon: 'FilePlus', onclick: () => this.insertBlank(at, k) })),
+      ...patternList(s).map((k) => ({ label: 'Neue Seite: ' + patternLabel(k), icon: 'FilePlus', onclick: () => this.insertBlank(at, k) })),
       '-',
       { label: 'PDF-Datei hier einfügen…', icon: 'FileInput', onclick: () => this.insertPdf(at) },
       { label: 'Einzelne Seiten aus PDF hier einfügen…', icon: 'FileSearch', onclick: () => this.insertPdfPages(at) },

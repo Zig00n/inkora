@@ -168,3 +168,9 @@ export { baseName };
 export async function setCrashReports(on) {
   if (isTauri) await invoke('set_crash_reports', { on }).catch(() => {});
 }
+
+/** Windows-Einstellungen „Stift und Windows Ink“ (obere Stifttaste) öffnen */
+export async function openPenSettings() { await invoke('open_pen_settings'); }
+
+/** Vorlage für „Neu → Inkora-Notizbuch“ im Explorer (Windows) bzw. Vorlagen-Ordner (Linux) setzen */
+export async function setNewTemplate(bytes) { if (isTauri) await invoke('set_new_template', bytes); }

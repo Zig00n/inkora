@@ -11,9 +11,9 @@ import { TextEditor } from './textedit.js';
 import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
-import { loadSettings, storeSettings, applySettings, openSettings } from './settings.js';
+import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
 import { initI18n } from './i18n.js';
-import { bbox, unionBox, transformAnnot, measureStamp, PATTERNS } from './draw.js';
+import { bbox, unionBox, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
 import { BLOCK_CSS } from './rasterize.js';
@@ -161,6 +161,7 @@ class App {
     F.startRecovery(this);
     await T.applyTelemetry(this.settings, true);
     T.askConsent(this);
+    this.syncNewTemplate();
   }
 
   /* ================= Dokumente & Tabs ================= */
@@ -362,12 +363,13 @@ class App {
   scheduleAutosave(doc) {
     clearTimeout(doc.autosaveT);
     const s = this.settings;
-    if (!s.autosave || !doc.dirty || !doc.path || doc.path.startsWith('download:') || !platform.isTauri) return;
+    const mode = autosaveMode(s);
+    if (mode === 'off' || !doc.dirty || !doc.path || doc.path.startsWith('download:') || !platform.isTauri) return;
     doc.autosaveT = setTimeout(() => {
       if (!this.docs.includes(doc) || !doc.dirty) return;
       if (this.input.drag) return this.scheduleAutosave(doc); // nicht mitten im Strich; offene Textfelder speichert save() mit
       this.save(doc, false, false, true);
-    }, (s.autosaveSeconds || 30) * 1000);
+    }, mode === 'instant' ? 400 : (s.autosaveSeconds || 30) * 1000); // sofort: kurz warten, damit zusammenhängende Schritte ein Speichern sind
   }
 
   renderTabs() {
@@ -421,7 +423,7 @@ class App {
       { label: 'Neues Notizbuch…', icon: 'FilePlus2', kbd: 'Strg+N', onclick: () => F.newNotebookDialog(this) },
       { label: 'Dateien zusammenfassen…', icon: 'Combine', onclick: () => F.mergeFiles(this) },
       '-',
-      ...Object.entries(PATTERNS).map(([k, label]) => ({ label: 'Notizbuch: ' + label, icon: 'NotebookPen', onclick: () => this.newNotebook(k) })),
+      ...patternList(this.settings).map((k) => ({ label: 'Notizbuch: ' + patternLabel(k), icon: 'NotebookPen', onclick: () => this.newNotebook(k) })),
     ]);
   }
 
@@ -626,6 +628,17 @@ class App {
       const own = hk['tool:' + k]; // eigenes Tastenkürzel im QuickInfo zeigen
       this.toolBtns[k] = iconBtn(ic, own === undefined ? title : title.replace(/ \(.\)/, own ? ` (${own})` : ''), () => this.setTool(k), { label });
     }
+    // Rechtsklick auf den Laserpointer: immer sichtbar oder nur beim Drücken
+    this.toolBtns.laser.title += ' – Rechtsklick: immer aktiv / nur beim Drücken';
+    this.toolBtns.laser.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const set = (m) => { this.settings.laserMode = m; this.saveSettings(); this.setTool('laser'); };
+      const cur = this.settings.laserMode === 'always' ? 'always' : 'press';
+      menu(e.clientX, e.clientY, [
+        { label: (cur === 'always' ? '✓ ' : '') + 'Immer aktiv (folgt Maus und Stift)', onclick: () => set('always') },
+        { label: (cur === 'press' ? '✓ ' : '') + 'Nur beim Drücken / Aufsetzen des Stifts', onclick: () => set('press') },
+      ]);
+    };
     this.buildPageNav();
     this.favGroup = h('div.group.fav-group');
     this.optsGroup = h('div.group.opts-group');
@@ -762,10 +775,25 @@ class App {
       onfocus: () => inp.select(),
       onchange: () => { if (+inp.value >= 1) go(Math.round(+inp.value) - 1); else this.updateStatus(); },
       onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); viewerOf()?.el.focus({ preventScroll: true }); } } });
-    const nav = h('div.page-nav', {}, iconBtn('ChevronLeft', 'Vorherige Seite (Pfeil links)', () => go((viewerOf()?.current ?? 0) - 1), { small: true }), inp, h('span.total'), iconBtn('ChevronRight', 'Nächste Seite (Pfeil rechts)', () => go((viewerOf()?.current ?? 0) + 1), { small: true }));
+    // Springen zur vorigen / nächsten Seite mit eigenen Anmerkungen (Gezeichnetes, Text …): Stift-Symbol in Akzentfarbe
+    const annotBtn = (dir, title) => {
+      const b = h('button.icon-btn.small.annot-jump', { type: 'button', title, onclick: () => { const i = this.annotPage(viewerOf(), dir); if (i != null) go(i); } },
+        dir < 0 ? icon('ArrowLeft') : null, icon('PenLine'), dir > 0 ? icon('ArrowRight') : null);
+      return b;
+    };
+    const nav = h('div.page-nav', {}, annotBtn(-1, 'Zurück zur letzten Anmerkung'), h('div.sep'),
+      iconBtn('ChevronLeft', 'Vorherige Seite (Pfeil links)', () => go((viewerOf()?.current ?? 0) - 1), { small: true }), inp, h('span.total'), iconBtn('ChevronRight', 'Nächste Seite (Pfeil rechts)', () => go((viewerOf()?.current ?? 0) + 1), { small: true }),
+      h('div.sep'), annotBtn(1, 'Vor zur nächsten Anmerkung'));
     nav.input = inp;
     nav.viewerOf = viewerOf;
     return nav;
+  }
+
+  /** Index der nächsten Seite in Richtung dir (±1) mit eigenen Anmerkungen, sonst null */
+  annotPage(v, dir) {
+    const pages = v?.doc.pages || [];
+    for (let i = (v?.current ?? 0) + dir; i >= 0 && i < pages.length; i += dir) if (pages[i].annots.length) return i;
+    return null;
   }
 
   /** Geteilte Ansicht: zweiter Seitenwechsel unten für die rechte Hälfte */
@@ -1068,7 +1096,7 @@ class App {
           onclick: () => { if (!b.dragged) this.applyColor(c); },
           oncontextmenu: (e) => { e.preventDefault(); this.swatchMenu(e, key, pal.indexOf(c)); },
         });
-        this.dragSwatch(b, key);
+        this.dragSwatch(b, '.swatch:not(.add)', (nodes) => { this.settings[key] = nodes.map((n) => n.title.split(' ')[0]); this.saveSettings(); this.renderToolOpts(); });
         g.append(b);
       }
       const add = (c) => {
@@ -1084,16 +1112,30 @@ class App {
         const m = menu(r.left, r.bottom + 4, [colorPicker(cur || '#1971c2', (c) => { m.close(); add(c); })]);
       } }, '+'));
     }
-    const widthsFor = target === 'sel' ? (sel.find((a) => a.width) ? WIDTHS[sel.find((a) => a.width).hl ? 'highlighter' : sel.find((a) => a.width).type === 'ink' ? 'pen' : 'line'] : null) : WIDTHS[t];
+    const wk = target === 'sel' ? (sel.find((a) => a.width) ? (sel.find((a) => a.width).hl ? 'highlighter' : sel.find((a) => a.width).type === 'ink' ? 'pen' : 'line') : null) : WIDTHS[t] ? t : null;
+    const widthsFor = wk && (this.settings.widths?.[wk] || WIDTHS[wk]);
     if (widthsFor) {
       const curW = target === 'sel' ? sel.find((a) => a.width)?.width : o.width;
+      // eigene Größen: Rechtsklick entfernt, Ziehen ordnet, + speichert die eingetippte Breite
+      const store = (list) => { this.settings.widths = { ...this.settings.widths, [wk]: list }; if (!list) delete this.settings.widths[wk]; this.saveSettings(); this.renderToolOpts(); };
       for (const w of widthsFor) {
         const d = Math.max(3, Math.min(20, t === 'eraser' ? w / 3 : t === 'highlighter' ? w / 2 : w * 2.4));
-        g.append(h('div.width-dot' + (Math.abs((curW || 0) - w) < 0.01 ? '.active' : ''), { title: `Breite ${w}`, onclick: () => this.applyWidth(w) },
-          h('i', { style: { width: d + 'px', height: d + 'px', background: t === 'eraser' ? 'transparent' : undefined, border: t === 'eraser' ? '1.5px solid currentColor' : undefined } })));
+        const b = h('div.width-dot' + (Math.abs((curW || 0) - w) < 0.01 ? '.active' : ''), { title: `Breite ${w} – ziehen: anordnen · Rechtsklick: entfernen`, 'data-w': w,
+          onclick: () => { if (!b.dragged) this.applyWidth(w); },
+          oncontextmenu: (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [
+            { label: 'Größe entfernen', icon: 'Trash2', disabled: widthsFor.length <= 1, onclick: () => store(widthsFor.filter((x) => x !== w)) },
+            { label: 'Standardgrößen wiederherstellen', icon: 'RotateCcw', onclick: () => store(null) },
+          ]); } },
+          h('i', { style: { width: d + 'px', height: d + 'px', background: t === 'eraser' ? 'transparent' : undefined, border: t === 'eraser' ? '1.5px solid currentColor' : undefined } }));
+        this.dragSwatch(b, '.width-dot', (nodes) => store(nodes.map((n) => +n.dataset.w)));
+        g.append(b);
       }
       const num = h('input.mini', { type: 'number', min: 0.2, max: 100, step: 0.2, value: curW ?? '', title: 'Genaue Breite', onchange: (e) => this.applyWidth(+e.target.value), onkeydown: (e) => e.stopPropagation() });
-      g.append(num);
+      g.append(num, iconBtn('Plus', 'Diese Breite als eigene Größe speichern', () => {
+        const w = Math.round(+num.value * 10) / 10;
+        if (!(w > 0)) return toast('Zuerst eine Breite eintippen.', true);
+        if (!widthsFor.some((x) => Math.abs(x - w) < 0.01)) store([...widthsFor, w]);
+      }, { small: true }));
     }
     if (t === 'eraser') {
       g.append(h('select.mini', { title: 'Radiermodus', onchange: (e) => { o.mode = e.target.value; this.saveToolOpts(); this.renderToolOpts(); } },
@@ -1181,7 +1223,7 @@ class App {
   }
 
   /** Farben durch Ziehen anordnen */
-  dragSwatch(b, key) {
+  dragSwatch(b, cls, onOrder) {
     b.onpointerdown = (e) => {
       if (e.button !== 0) return;
       b.dragged = false;
@@ -1191,7 +1233,7 @@ class App {
         if (!b.dragged && Math.abs(ev.clientX - e.clientX) < 6) return;
         b.dragged = true;
         b.classList.add('rk-dragging');
-        const sibs = [...b.parentNode.querySelectorAll('.swatch:not(.add)')].filter((s) => s !== b);
+        const sibs = [...b.parentNode.querySelectorAll(cls)].filter((s) => s !== b);
         const before = sibs.find((s) => { const r = s.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
         if (before) before.before(b); else sibs[sibs.length - 1]?.after(b);
       };
@@ -1202,10 +1244,8 @@ class App {
         removeEventListener('pointercancel', up);
         if (!b.dragged) return;
         // Reihenfolge aus der Leiste übernehmen
-        const order = [...b.parentNode.querySelectorAll('.swatch:not(.add)')].map((s) => s.title.split(' ')[0]);
-        this.settings[key] = order;
-        this.saveSettings();
-        setTimeout(() => this.renderToolOpts()); // nach dem click-Ereignis
+        const nodes = [...b.parentNode.querySelectorAll(cls)];
+        setTimeout(() => onOrder(nodes)); // nach dem click-Ereignis
       };
       addEventListener('pointermove', move);
       addEventListener('pointerup', up);
@@ -1347,12 +1387,27 @@ class App {
   saveSettings() { storeSettings(this.settings); }
   onSettingsChanged() {
     T.applyTelemetry(this.settings);
+    this.syncNewTemplate();
     const rk = JSON.stringify([this.settings.hiddenTools, this.settings.tooltips, this.settings.hotkeys, this.settings.pageNav, this.settings.ribbonTabs, this.settings.docTabs, this.settings.docTabsPos]);
     if (rk !== this.ribbonKey) { this.ribbonKey = rk; this.buildRibbon(); this.updateUndo(); }
     this.updateToolClasses();
     this.renderToolOpts();
     for (const v of this.allViewers()) { v.applyView(); v.renderSelection(); }
     if (this.presenting) this.buildPresentBar();
+  }
+
+  /** Vorlage für „Neu → Inkora-Notizbuch“ im Dateimanager: leere A4-Seite mit dem Standard-Hintergrund, nur bei Änderung neu */
+  async syncNewTemplate() {
+    if (!platform.isTauri) return;
+    const pat = this.settings.defaultPattern === 'same' ? 'lined' : this.settings.defaultPattern;
+    const key = 'v1:' + patternKey(pat);
+    if (localStorage.getItem('inkora.newTemplate') === key) return;
+    try {
+      const doc = Doc.blank(pat, 'A4', 1);
+      doc.name = 'Inkora-Notizbuch.pdf';
+      await platform.setNewTemplate(await buildPdf(doc, { scale: this.settings.exportScale }));
+      localStorage.setItem('inkora.newTemplate', key);
+    } catch (e) { console.warn('Vorlage für „Neu“ nicht gesetzt:', e); }
   }
 
   /* ================= Callbacks vom Viewer ================= */
@@ -1400,6 +1455,8 @@ class App {
       if (document.activeElement !== p.input) p.input.value = w ? w.current + 1 : '';
       p.input.max = w?.doc.pages.length || 1;
       p.querySelector('.total').textContent = w ? '/ ' + w.doc.pages.length : '';
+      const [ap, an] = p.querySelectorAll('.annot-jump');
+      ap.disabled = this.annotPage(w, -1) == null; an.disabled = this.annotPage(w, 1) == null;
       if (this.splitNav) { // unter die Mitte der jeweiligen Hälfte
         const r = w?.el.getBoundingClientRect(), sb = p.parentNode.getBoundingClientRect();
         if (r) p.style.left = r.left + r.width / 2 - sb.left + 'px';

@@ -1,11 +1,13 @@
 // Personalisierung: Designs, Farben, Hintergrundbild, Größen, Verhalten.
-import { h, idbGet, idbSet, modal, uiPrefs, isMac, keyText, keyCombo, iconBtn, toast, isWebKitGTK } from './util.js';
+import { h, idbGet, idbSet, modal, uiPrefs, isMac, isWindows, keyText, keyCombo, iconBtn, toast, isWebKitGTK } from './util.js';
 import { gtkPen } from './linuxpen.js';
 import { CURSOR_GROUPS, CURSOR_KINDS } from './cursor.js';
 import { FONTS } from './textedit.js';
-import { pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic, pickFolder } from './platform.js';
+import { isTauri, openPenSettings, pickImageDataUrl as pickImageDataUrl_, setOpenMode, pickTextFile, saveTextAs, penHaptic, pickFolder } from './platform.js';
 import * as UP from './update.js';
 import { PAGE_SIZES } from './doc.js';
+import { patternList, patternKey, patternLabel } from './draw.js';
+import { managePatterns } from './patterns.js';
 import LICENSE from '../LICENSE.md?raw';
 
 export const THEMES = {
@@ -47,7 +49,12 @@ export const DEFAULTS = {
   lockRatio: false, // Seitenverhältnis sperren: Standard für Elemente ohne eigene Wahl im Auswahlmenü
   textAutoGrow: true, // Textfeld wächst bis zum Seitenrand
   exportScale: 3,
-  defaultPattern: 'lined',
+  defaultPattern: 'lined', // Schlüssel eines vorgefertigten oder Objekt eines eigenen Hintergrunds
+  patterns: null, // Hintergrund-Auswahl (null = vorgefertigte); eigene als Objekt
+  widths: null, // {werkzeug: [Breiten]} eigene Größen; null = vorgefertigte
+  // sonst nur nebenbei gemerkt, aber mit exportiert
+  lastHF: null, lastWM: null, resumePage: true, ribbonTabOrder: null, ribbonTab: 'start', rulerKind: 'ruler', rulerRadius: 40, rulerTri: 160,
+  grammar: false, sideWidth: 0, sideCollapsed: false, sideRail: false, sideFoldMode: 'rail', openDir: 'doc', openDirPath: '', exportDir: 'doc', exportDirPath: '',
   newPageSize: 'match', // match | A4P | A4L | … | custom
   newPageW: 210, // mm
   newPageH: 297,
@@ -111,7 +118,8 @@ export const DEFAULTS = {
   autoLists: true,
   autoMath: true,
   // Speichern
-  autosave: false,
+  autosave: false, // alt; gilt, solange autosaveMode fehlt
+  autosaveMode: '', // off | instant | delay
   autosaveSeconds: 30,
   palette: ['#111111', '#d32f2f', '#1971c2', '#2f9e44', '#f08c00', '#7048e8', '#e64980', '#ffffff'],
   hlPalette: ['#fff176', '#a5f3a1', '#9ad7ff', '#ffb3d9', '#ffcc80'],
@@ -203,6 +211,9 @@ export async function applySettings(s0) {
     document.body.style.background = '';
   }
 }
+
+/** Art des automatischen Speicherns (ältere Einstellungen kennen nur an/aus) */
+export const autosaveMode = (s) => s.autosaveMode || (s.autosave ? 'delay' : 'off');
 
 /* ---------- Dialog ---------- */
 export function openSettings(app, start = 'Design') {
@@ -350,7 +361,13 @@ export function openSettings(app, start = 'Design') {
     'Seiten': () => [
       range('pageGap', 'Abstand zwischen Seiten', 0, 60, 1, 'px'),
       check('pageShadow', 'Schatten unter Seiten'),
-      select('defaultPattern', 'Standard für neue / angehängte leere Seiten', { same: 'Wie vorherige Seite', blank: 'Leer (weiß)', lined: 'Liniert', narrow: 'Liniert (eng)', grid: 'Kariert', grid10: 'Kariert (1 cm)', dots: 'Punktraster', music: 'Notenlinien', cornell: 'Cornell' }),
+      (() => { // eigene Hintergründe zählen mit; Wert ist der Hintergrund selbst
+        const list = ['same', ...patternList(s)];
+        if (!list.some((k) => patternKey(k) === patternKey(s.defaultPattern))) list.push(s.defaultPattern);
+        return row('Standard für neue Seiten und Notizbücher', 'Auch für „Neu → Inkora-Notizbuch“ im Explorer', h('select.mini', { onchange: (e) => { s.defaultPattern = list[+e.target.value]; save(); } },
+          list.map((k, i) => h('option', { value: i, selected: patternKey(k) === patternKey(s.defaultPattern) }, k === 'same' ? 'Wie vorherige Seite' : patternLabel(k)))));
+      })(),
+      row('Hintergründe', 'Eigene erstellen, löschen, auf Standard zurücksetzen', h('button.btn', { onclick: () => managePatterns(app).then(() => show('Seiten')) }, 'Hintergründe verwalten…')),
       row('Größe neuer leerer Seiten', 'An die Seite davor anpassen (z. B. Foliengröße) oder feste Größe', h('select.mini', { onchange: (e) => { s.newPageSize = e.target.value; save(); show('Seiten'); } },
         Object.entries(PAGE_SIZES)
           .map(([v, t]) => h('option', { value: v, selected: (s.newPageSize || 'match') === v }, t)))),
@@ -380,7 +397,8 @@ export function openSettings(app, start = 'Design') {
       h('h4.set-h', {}, 'Stift-Tasten'),
       select('penEraserEnd', 'Stift umgedreht (Radierende)', { eraser: 'Radierer (wie eingestellt)', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', lasso: 'Lasso-Auswahl', select: 'Auswählen', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', none: 'Nichts' }),
       select('penBarrel', 'Seitentaste gedrückt halten', { context: 'Rechtsklick / Kontextmenü (Standard)', lasso: 'Lasso-Auswahl', select: 'Auswählen', 'eraser-stroke': 'Ganze Striche radieren', 'eraser-point': 'Punktgenau radieren', highlighter: 'Textmarker', hand: 'Verschieben (Hand)', undo: 'Rückgängig', redo: 'Wiederholen' }, 'Seitentaste halten und den Stift aufsetzen'),
-      h('p', { style: { color: 'var(--muted)', margin: '6px 0 0', fontSize: '12px' } }, 'Die obere Taste (Klick/Doppelklick) des Slim Pen 2 steuert Windows selbst: Einstellungen → Bluetooth und Geräte → Stift und Windows Ink → Stifttastenverknüpfungen.'),
+      // Obere Taste (Bluetooth, z. B. Surface-Stifte) belegt nur Windows selbst: Knopf öffnet die passende Windows-Seite
+      isWindows && isTauri ? row('Obere Stifttaste', 'Klick, Doppelklick und Halten belegt Windows – falls dein Stift so eine Taste hat', h('button.btn', { onclick: () => openPenSettings().catch((e) => toast('Konnte die Windows-Einstellungen nicht öffnen: ' + e, true)) }, 'In Windows ändern…')) : null,
     ],
     'Cursor': () => [
       h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Aussehen des Mauszeigers je Werkzeug. „Standard“ zeigt beim Radierer einen Kreis in seiner Größe.'),
@@ -451,7 +469,7 @@ export function openSettings(app, start = 'Design') {
       h('p', { style: { color: 'var(--muted)', fontSize: '12px', margin: '8px 0 0' } }, 'Ausschalten wirkt sofort. Einzelheiten stehen in den Nutzungsbedingungen unter „Datenschutz“.'),
     ],
     'Import / Export': () => [
-      h('p', { style: { margin: '0 0 10px' } }, 'Alle persönlichen Einstellungen in einer Datei sichern – z. B. für einen neuen PC oder als Backup: Design, Farben, Werkzeugleiste (Anordnung & ausgeblendete Symbole), Favoriten, Stempel, Stift- und Text-Einstellungen, AutoKorrektur, Werkzeug-Optionen und auf Wunsch das Hintergrundbild.'),
+      h('p', { style: { margin: '0 0 10px' } }, 'Alle persönlichen Einstellungen in einer Datei sichern – z. B. für einen neuen PC oder als Backup: Design, Farben, Werkzeugleiste (Anordnung & ausgeblendete Symbole), Favoriten, Stempel, eigene Seitenhintergründe und Stiftgrößen, Stift- und Text-Einstellungen, AutoKorrektur, Tastenkürzel, Lineal, Seitenleiste, Werkzeug-Optionen und auf Wunsch das Hintergrundbild.'),
       check('exportBg', 'Hintergrundbild mit exportieren', 'Macht die Datei größer'),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', padding: '10px 0' } },
         h('button.btn.primary', { onclick: () => exportAll(app) }, 'Einstellungen exportieren…'),
@@ -462,12 +480,18 @@ export function openSettings(app, start = 'Design') {
         h('button.btn', { onclick: () => importTheme(app, () => { save(); show('Import / Export'); }) }, 'Design importieren…')),
     ],
     'Speichern': () => [
-      check('autosave', 'Automatisch speichern', 'Änderungen werden ohne Strg+S in die Datei geschrieben (nur bereits gespeicherte Dateien)'),
-      range('autosaveSeconds', 'Speichern nach', 5, 300, 5, ' s', 'Wartezeit nach der letzten Änderung'),
-      check('backup', 'Sicherungskopie (.bak) anlegen', 'Vor dem Überschreiben wird die alte Datei als „Name.pdf.bak“ gesichert'),
-      check('recovery', 'Automatisch wiederherstellen', 'Ungespeicherte Änderungen werden regelmäßig gesichert und nach einem Absturz angeboten'),
-      range('recoveryMinutes', 'Sichern alle', 1, 15, 1, ' min'),
-      h('p', { style: { color: 'var(--muted)', margin: '14px 0 6px' } }, 'Ordner, in dem die Datei-Dialoge starten:'),
+      h('h4.set-h', {}, '1. Automatisch in die Datei speichern'),
+      h('p.set-note', {}, 'Schreibt deine Änderungen direkt in die PDF-Datei – wie Strg+S, nur ohne Drücken. Gilt nur für Dateien, die schon einen Speicherort haben (neue Notizbücher zuerst einmal speichern).'),
+      row('Speichern', null, h('select.mini', { onchange: (e) => { s.autosaveMode = e.target.value; s.autosave = e.target.value !== 'off'; save(); show('Speichern'); } },
+        [['off', 'Aus – nur mit Strg+S'], ['instant', 'Sofort nach jeder Änderung'], ['delay', 'Einige Sekunden nach der letzten Änderung']].map(([v, t]) => h('option', { value: v, selected: autosaveMode(s) === v }, t)))),
+      ...(autosaveMode(s) === 'delay' ? [range('autosaveSeconds', 'Speichern nach', 1, 300, 1, ' s', 'Wartezeit nach der letzten Änderung – jede neue Änderung startet sie neu')] : []),
+      h('h4.set-h', {}, '2. Sicherungskopie'),
+      check('backup', 'Alte Fassung als .bak behalten', 'Vor jedem Überschreiben wird die bisherige Datei als „Name.pdf.bak“ daneben abgelegt – falls du zurück willst'),
+      h('h4.set-h', {}, '3. Absturzschutz'),
+      check('recovery', 'Ungespeichertes zwischensichern', 'Unabhängig von der Datei: Inkora legt ungespeicherte Änderungen regelmäßig intern ab und bietet sie nach einem Absturz zum Wiederherstellen an. Die PDF selbst bleibt dabei unverändert.'),
+      range('recoveryMinutes', 'Zwischensichern alle', 1, 15, 1, ' min'),
+      h('h4.set-h', {}, '4. Startordner'),
+      h('p.set-note', {}, 'Ordner, in dem die Datei-Dialoge starten:'),
       ...dirRows('open', 'Öffnen', 'PDF öffnen, PDF einfügen'),
       ...dirRows('export', 'Speichern unter / Export', 'Speichern unter, flache PDF, Seiten extrahieren, Anhänge'),
     ],
@@ -507,6 +531,28 @@ export function openSettings(app, start = 'Design') {
       ...app.hotkeyActions().map((a) => hotkeyRow(app, a, row, () => { save(); show('Tastenkürzel'); })),
       h('h4.set-h', {}, 'Feste Tasten'), shortcutTable(),
     ],
+    'Feedback / Vorschläge': () => {
+      const text = h('textarea.feedback-text', { rows: 8, placeholder: 'Was fehlt dir, was stört, was gefällt dir? Je genauer, desto besser.', onkeydown: (e) => e.stopPropagation() });
+      const mail = h('input.mini', { type: 'email', placeholder: 'name@beispiel.de', style: { width: '240px' }, onkeydown: (e) => e.stopPropagation() });
+      const send = h('button.btn.primary', { onclick: async () => {
+        const msg = text.value.trim();
+        if (msg.length < 3) return toast('Bitte zuerst etwas hineinschreiben.', true);
+        if (mail.value && !mail.checkValidity()) return toast('Die E-Mail-Adresse sieht nicht richtig aus.', true);
+        send.disabled = true; send.textContent = 'Wird gesendet…';
+        try {
+          await (await import('./telemetry.js')).sendFeedback(msg, mail.value.trim());
+          text.value = ''; toast('Danke! Dein Feedback ist angekommen.');
+        } catch (e) { toast('Senden hat nicht geklappt: ' + (e.message || e) + ' – bitte später nochmal versuchen.', true, 6000); }
+        send.disabled = false; send.textContent = 'Absenden';
+      } }, 'Absenden');
+      return [
+        h('p', { style: { margin: '0 0 10px' } }, 'Vorschläge, Wünsche, Lob oder Kritik – schreib einfach drauflos. Gesendet wird nur, wenn du auf „Absenden“ klickst.'),
+        text,
+        row('E-Mail (freiwillig)', 'Nur falls du eine Antwort möchtest', mail),
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '8px 0' } }, send),
+        h('p.set-note', {}, 'Mitgeschickt werden nur dein Text, deine E-Mail (falls angegeben), die Inkora-Version und das Betriebssystem – keine Dokumente, keine IP-Adresse. Empfänger: Sentry (EU).'),
+      ];
+    },
     'Lizenz': () => [
       h('h4.set-h', { style: { marginTop: 0 } }, 'Nutzungsbedingungen'),
       ...LICENSE.split(/\n\s*\n/).map((t) => h('p', { style: { margin: '0 0 10px', whiteSpace: 'pre-line', userSelect: 'text' } }, t.replace(/^#+ /, '').replace(/\*\*/g, ''))),
@@ -627,7 +673,7 @@ export function parseSettingsFile(text) {
   const settings = {};
   for (const [k, v] of Object.entries(d.settings)) {
     if (!(k in DEFAULTS) || NOT_EXPORTED.has(k)) continue;
-    if (DEFAULTS[k] === null || typeof v === typeof DEFAULTS[k]) settings[k] = v; // falscher Typ: Wert verwerfen
+    if (DEFAULTS[k] === null || typeof v === typeof DEFAULTS[k] || (k === 'defaultPattern' && v && typeof v === 'object')) settings[k] = v; // falscher Typ: Wert verwerfen
   }
   const bgOk = typeof d.bgImage === 'string' && d.bgImage.startsWith('data:image/');
   if (!bgOk) delete settings.bgImage; // ohne mitgeliefertes Bild das eigene behalten

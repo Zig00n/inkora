@@ -33,6 +33,18 @@ export class Sidebar {
       this.panels[key] = p;
       this.panelsEl.append(p);
     }
+    // Einklappen: bis auf diesen Knopf (Standard) oder ganz; Rechtsklick wählt die Art
+    this.foldBtn = iconBtn('PanelLeftClose', 'Seitenleiste einklappen – Rechtsklick: Art wählen', () => this.fold(), { small: true });
+    this.foldBtn.classList.add('side-fold');
+    this.foldBtn.oncontextmenu = (e) => {
+      e.preventDefault();
+      const full = app.settings.sideFoldMode === 'full', set = (v) => { app.settings.sideFoldMode = v; app.saveSettings(); };
+      menu(e.clientX, e.clientY, [
+        { label: (full ? '' : '✓ ') + 'Einklappen, Knopf bleibt sichtbar', onclick: () => set('rail') },
+        { label: (full ? '✓ ' : '') + 'Ganz schließen (wieder öffnen: Strg+B oder „Leiste“)', onclick: () => set('full') },
+      ]);
+    };
+    this.tabsEl.append(this.foldBtn);
     this.io = new IntersectionObserver((ents) => {
       for (const e of ents) if (e.isIntersecting) this.renderThumb(e.target);
     }, { root: this.panelsEl, rootMargin: '300px 0px' });
@@ -53,6 +65,7 @@ export class Sidebar {
     });
     if (app.settings.sideWidth) this.el.style.width = app.settings.sideWidth + 'px';
     if (app.settings.sideCollapsed) this.el.classList.add('collapsed');
+    if (app.settings.sideRail) this.setRail(true);
     this.show('pages');
   }
 
@@ -62,11 +75,26 @@ export class Sidebar {
   toggle(force) {
     const c = this.el.classList.toggle('collapsed', force === undefined ? undefined : !force);
     this.app.settings.sideCollapsed = c;
+    if (!c && this.el.classList.contains('rail')) this.setRail(false); // Strg+B öffnet ganz
+    this.app.saveSettings();
+  }
+
+  /** Knopf in der Leiste: einklappen bzw. wieder aufklappen */
+  fold() {
+    if (this.el.classList.contains('rail')) return this.setRail(false);
+    if (this.app.settings.sideFoldMode === 'full') this.toggle(false); else this.setRail(true);
+  }
+  setRail(on) {
+    this.el.classList.toggle('rail', on);
+    this.foldBtn.replaceChildren(icon(on ? 'PanelLeftOpen' : 'PanelLeftClose'));
+    this.foldBtn.title = on ? 'Seitenleiste aufklappen' : 'Seitenleiste einklappen – Rechtsklick: Art wählen';
+    this.app.settings.sideRail = on;
     this.app.saveSettings();
   }
 
   show(key) {
     if (this.el.classList.contains('collapsed')) this.toggle(true);
+    if (this.el.classList.contains('rail')) this.setRail(false);
     this.active = key;
     for (const b of this.tabsEl.children) b.classList.toggle('active', b.dataset.key === key);
     for (const [k, p] of Object.entries(this.panels)) p.classList.toggle('active', k === key);

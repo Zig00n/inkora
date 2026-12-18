@@ -183,6 +183,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       pdfDoc.addPage(page);
     } else {
       page = pdfDoc.addPage([p.w, p.h]);
+      if (p.pattern?.paper && p.pattern.paper.toLowerCase() !== '#ffffff') page.drawRectangle({ x: 0, y: 0, width: p.w, height: p.h, color: hexToRgb(p.pattern.paper) });
       const { lines, dots } = patternShapes(p.pattern, p.w, p.h);
       for (const l of lines) page.drawLine({ start: { x: l.x1, y: p.h - l.y1 }, end: { x: l.x2, y: p.h - l.y2 }, thickness: l.lw, color: hexToRgb(l.c) });
       for (const d of dots) page.drawCircle({ x: d.x, y: p.h - d.y, size: d.r, color: hexToRgb(d.c) });

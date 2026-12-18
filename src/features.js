@@ -3,7 +3,8 @@
 import { h, modal, toast, uid, idbGet, idbSet } from './util.js';
 import * as platform from './platform.js';
 import { Doc, PAPER } from './doc.js';
-import { PATTERNS, patternShapes, measureLabel } from './draw.js';
+import { patternList, patternLabel, patternKey, measureLabel } from './draw.js';
+import { patternPreview, editPattern } from './patterns.js';
 import { buildPdf } from './export.js';
 
 const row = (label, ctrl) => h('label.form-row', {}, h('span', {}, label), ctrl);
@@ -19,26 +20,10 @@ export async function newNotebookDialog(app) {
     // damit Linien und Kästchen erkennbar sind (die ganze Seite wäre zu fein)
     let [pw, ph] = PAPER[size.value] || PAPER.A4;
     if (orient.value === 'l') [pw, ph] = [ph, pw];
-    const box = 100, cw = Math.round(pw >= ph ? box : box * pw / ph), chh = Math.round(pw >= ph ? box * ph / pw : box);
-    const dpr = Math.min(3, devicePixelRatio || 1), sc = (cw * dpr) / (pw / 2);
-    for (const [k, label] of Object.entries(PATTERNS)) {
-      const c = h('canvas', { width: cw * dpr, height: chh * dpr, style: { width: cw + 'px', height: chh + 'px' } });
-      const ctx = c.getContext('2d');
-      ctx.scale(sc, sc);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, pw, ph);
-      const { lines, dots } = patternShapes(k, pw, ph);
-      for (const l of lines) {
-        ctx.strokeStyle = l.c === '#c9d3e3' ? '#94a3bf' : l.c; // Hilfslinien in der kleinen Vorschau kräftiger
-        ctx.lineWidth = Math.max(l.lw, dpr / sc); // mindestens 1 Bildschirmpixel
-        ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke();
-      }
-      for (const d of dots) {
-        ctx.fillStyle = d.c;
-        ctx.beginPath(); ctx.arc(d.x, d.y, Math.max(d.r, dpr / sc), 0, Math.PI * 2); ctx.fill();
-      }
-      grid.append(h('div.pattern' + (k === pattern ? '.active' : ''), { onclick: () => { pattern = k; renderGrid(); }, ondblclick: () => ok.click() }, c, h('span', {}, label)));
+    for (const k of patternList(app.settings)) {
+      grid.append(h('div.pattern' + (patternKey(k) === patternKey(pattern) ? '.active' : ''), { onclick: () => { pattern = k; renderGrid(); }, ondblclick: () => ok.click() }, patternPreview(k, pw, ph), h('span', {}, patternLabel(k))));
     }
+    grid.append(h('div.pattern.pattern-new', { title: 'Eigenen Hintergrund erstellen', onclick: async () => { const r = await editPattern(app); if (r) { pattern = r.pattern; renderGrid(); } } }, h('div.pattern-plus', {}, '+'), h('span', {}, 'Eigener…')));
   };
   const size = h('select.mini', { onchange: () => renderGrid() }, Object.keys(PAPER).map((k) => h('option', { value: k, selected: k === 'A4' }, k)));
   const orient = h('select.mini', { onchange: () => renderGrid() }, h('option', { value: 'p' }, 'Hochformat'), h('option', { value: 'l' }, 'Querformat'));

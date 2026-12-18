@@ -117,6 +117,63 @@ fn write_file(request: Request<'_>) -> Result<(), String> {
     })
 }
 
+/// Windows-Einstellungsseite „Stift und Windows Ink“ (obere Stifttaste wird dort belegt)
+#[tauri::command]
+fn open_pen_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe").arg("ms-settings:pen").spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Nur unter Windows".into())
+    }
+}
+
+/// Vorlage für ein neues Notizbuch direkt aus dem Dateimanager (roher Request-Body = PDF):
+/// Windows: Explorer-Kontextmenü „Neu“ (HKCU, ohne Adminrechte), Linux: Vorlagen-Ordner (GNOME/KDE „Neues Dokument“).
+#[tauri::command]
+fn set_new_template(request: Request<'_>) -> Result<(), String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Ungültige Daten".into());
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let dir = app_dir().ok_or("Kein AppData-Ordner")?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let file = dir.join("Inkora-Notizbuch.pdf");
+        std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+        let key = r"HKCUSoftwareClasses.pdfShellNew";
+        for (name, val) in [("FileName", file.to_string_lossy().to_string()), ("ItemName", "Inkora-Notizbuch".to_string())] {
+            let ok = std::process::Command::new("reg.exe")
+                .args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &val, "/f"])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: kein aufblitzendes Konsolenfenster
+                .status()
+                .map_err(|e| e.to_string())?
+                .success();
+            if !ok {
+                return Err("Eintrag in der Registry fehlgeschlagen".into());
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let out = std::process::Command::new("xdg-user-dir").arg("TEMPLATES").output().map_err(|e| e.to_string())?;
+        let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        // ohne eigenen Vorlagen-Ordner liefert xdg-user-dir das Home-Verzeichnis: dort nichts ablegen
+        if dir.as_os_str().is_empty() || Some(&dir) == home.as_ref() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("Inkora-Notizbuch.pdf"), bytes).map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = bytes; // macOS hat kein „Neu“-Menü im Finder
+    Ok(())
+}
+
 /// PDF-Pfad, mit dem die App gestartet wurde (Doppelklick im Explorer / "Öffnen mit").
 #[tauri::command]
 fn startup_files(pending: tauri::State<PendingFiles>) -> Vec<String> {
@@ -235,7 +292,7 @@ pub fn run() {
             linux_pen(app);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, haptics::pen_haptic])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, haptics::pen_haptic])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
         .run(|_app, _event| {

@@ -672,3 +672,30 @@ body.glass #tabbar, body.glass #ribbon { border-bottom-color: transparent; } /* 
 /* Aufklappknopf in der Textleiste: Symbol + kleiner Pfeil */
 .icon-btn.drop { width: auto; padding: 0 2px 0 6px; gap: 0; }
 .icon-btn.drop > svg:last-child { width: 11px; height: 11px; opacity: .6; }
+.pattern-grid { max-height: 52vh; overflow-y: auto; }
+.pattern-plus { width: 70px; height: 100px; display: grid; place-items: center; font-size: 34px; color: var(--muted); border: 2px dashed currentColor; border-radius: 4px; }
+.pattern-edit { display: flex; gap: 18px; align-items: flex-start; }
+.pattern-edit-prev canvas { box-shadow: 0 1px 6px rgba(0, 0, 0, .25); border-radius: 2px; }
+.pattern-manage { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; min-width: 380px; }
+.pm-row { display: flex; align-items: center; gap: 10px; }
+.pm-row canvas { box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.pm-row > span { flex: 1; }
+/* Seitenleiste bis auf den Einklapp-Knopf eingeklappt */
+#side-tabs .side-fold { flex: 0 0 auto; padding: 0 6px; margin-left: 4px; opacity: .75; }
+#sidebar.rail { width: auto !important; min-width: 0; }
+#sidebar.rail #side-panels, #sidebar.rail #side-tabs > :not(.side-fold) { display: none; }
+#sidebar.rail #side-tabs { border-bottom: none; }
+#sidebar.rail #side-tabs .side-fold { margin: 0; }
+#sidebar.rail + #side-resizer { display: none; }
+/* Sprung zur vorigen/nächsten Anmerkung: Stift + Pfeil in Akzentfarbe, klar anders als ‹ › */
+.page-nav .annot-jump { width: auto; padding: 0 5px; gap: 1px; color: var(--accent); }
+.page-nav .annot-jump svg { width: 14px; height: 14px; }
+.page-nav .annot-jump:disabled { color: var(--muted); opacity: .45; }
+.page-nav .sep { width: 1px; height: 16px; background: var(--bar-border); margin: 0 3px; }
+.set-note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.ruler.k-tri .ruler-radius { display: block; position: absolute; left: 100%; top: 100%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); pointer-events: auto; cursor: nwse-resize; touch-action: none; }
+/* klein gezogen: nur Winkel und Drehgriff, Formwahl und Schließen über den Lineal-Knopf */
+.ruler.small .ruler-kinds, .ruler.small .ruler-close { display: none; }
+.ruler.k-tri.small .ruler-grip { left: calc(50% + 30px); }
+.ruler.k-circle.small .ruler-angle { font-size: 10px; padding: 1px 5px; }
+.feedback-text { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; border-radius: var(--radius); border: 1px solid var(--bar-border); background: var(--panel-bg); color: inherit; }

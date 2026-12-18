@@ -51,6 +51,7 @@
     "licenseFile": "license.txt",
     "windows": {
       "nsis": {
+        "installerHooks": "./windows/hooks.nsh",
         "languages": [
           "German",
           "English"

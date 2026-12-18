@@ -29,7 +29,12 @@ function clean(e) {
 async function syncCrash() {
   const on = !!settings.crashReports;
   platform.setCrashReports(on);
-  if (on && !sentry) {
+  if (on) await loadSentry();
+}
+
+/** Sentry laden; Fehlerberichte filtert clean() trotzdem nach der Einstellung (für Feedback auch ohne Zustimmung zu Absturzberichten) */
+async function loadSentry() {
+  if (!sentry) {
     sentry = await import('@sentry/browser');
     sentry.init({
       dsn: DSN, release: 'inkora@' + VERSION, sendDefaultPii: false,
@@ -37,7 +42,16 @@ async function syncCrash() {
       beforeSend: clean, beforeBreadcrumb: (b) => (b.category === 'ui.click' ? b : null),
       integrations: (all) => all.filter((i) => i.name !== 'BrowserSession'), // keine Start-Meldungen: nur bei Fehlern senden
     });
+    sentry.setUser({ ip_address: '0.0.0.0' }); // keine IP speichern, auch nicht beim Feedback
   }
+  return sentry;
+}
+
+/** Feedback / Vorschlag aus den Einstellungen: geht nur beim Klick auf „Absenden“ an Sentry (User Feedback) */
+export async function sendFeedback(message, email) {
+  const S = await loadSentry();
+  S.captureFeedback({ message: scrub(message), ...(email ? { email } : {}), source: 'settings' }, { includeReplay: false });
+  if (!(await S.flush(8000))) throw new Error('Keine Verbindung zum Server');
 }
 
 async function syncUsage(atStart) {

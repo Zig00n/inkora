@@ -3,7 +3,9 @@
 import { h, iconBtn } from './util.js';
 
 const WIDE = 84, SNAP = 26, BAND = 18, MIN_LEN = 160, MAX_LEN = 4000; // px
-const TRI_MM = 160, R_MIN = 15, R_MAX = 400; // Geodreieck: 16 cm lange Kante; Kreisradius in mm
+const TRI_MAX = 400, R_MAX = 400; // mm
+// Kleinste Größe auf dem Bildschirm (px): je stärker der Zoom, desto kleiner in echten mm
+const TRI_MIN_PX = 200, R_MIN_PX = 36, SMALL_PX = 320;
 const KINDS = { ruler: ['PencilRuler', 'Lineal'], tri: ['Triangle', 'Geodreieck'], circle: ['Circle', 'Kreis'] };
 const FILL = 'rgba(255, 246, 214, .72)';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -15,13 +17,14 @@ export class Ruler {
     this.angle = 0;
     this.kind = KINDS[app.settings.rulerKind] ? app.settings.rulerKind : 'ruler';
     this.len = clamp(+app.settings.rulerLen || 640, MIN_LEN, MAX_LEN);
-    this.rMm = clamp(+app.settings.rulerRadius || 40, R_MIN, R_MAX);
+    this.rMm = clamp(+app.settings.rulerRadius || 40, 1, R_MAX);
+    this.triMm = clamp(+app.settings.rulerTri || 160, 5, TRI_MAX); // lange Kante des Geodreiecks
     this.canvas = h('canvas');
     this.label = h('button.ruler-angle', { title: 'Winkel – Klick: waagrecht/senkrecht', onclick: () => { if (this.kind !== 'circle') this.turn(this.angle % 90 ? Math.round(this.angle / 90) * 90 - this.angle : 90); } });
     this.grip = h('div.ruler-grip', { title: 'Drehen' }, '⟳');
     this.body = h('div.ruler-body', { title: 'Ziehen = verschieben · Mausrad = drehen (Umschalt = 15°)' });
     this.ends = [-1, 1].map((side) => Object.assign(h('div.ruler-end.' + (side < 0 ? 'start' : 'stop'), { title: 'Ziehen: Länge ändern' }), { side }));
-    this.radiusGrip = h('div.ruler-radius', { title: 'Ziehen: Radius ändern' });
+    this.radiusGrip = h('div.ruler-radius', { title: 'Ziehen: Größe ändern' });
     this.kindBtns = Object.entries(KINDS).map(([k, [ic, t]]) => Object.assign(iconBtn(ic, t, () => this.setKind(k), { small: true }), { kind: k }));
     this.el = h('div.ruler', { hidden: true }, this.canvas, this.body, ...this.ends, this.radiusGrip, this.label, this.grip,
       h('div.ruler-kinds', {}, ...this.kindBtns),
@@ -32,10 +35,12 @@ export class Ruler {
 
   get mm() { return ((this.app.viewer?.scale || 1) * 72) / 25.4; } // Bildschirm-px je Seiten-mm
   get R() { return this.rMm * this.mm; }
+  get rMin() { return Math.max(1, R_MIN_PX / this.mm); }
+  get triMin() { return Math.max(5, TRI_MIN_PX / this.mm); }
 
   /** Größe des Kastens (px): Lineal len × WIDE, Geodreieck Kante × halbe Kante, Kreis Durchmesser */
   size() {
-    if (this.kind === 'tri') { const L = TRI_MM * this.mm; return [L, L / 2]; }
+    if (this.kind === 'tri') { const L = this.triMm * this.mm; return [L, L / 2]; }
     if (this.kind === 'circle') return [2 * this.R, 2 * this.R];
     return [this.len, WIDE];
   }
@@ -60,7 +65,7 @@ export class Ruler {
   update() {
     if (!this.on) return;
     const [w, hh] = this.size();
-    this.el.className = 'ruler k-' + this.kind;
+    this.el.className = 'ruler k-' + this.kind + (Math.max(w, hh) < SMALL_PX ? ' small' : '');
     Object.assign(this.el.style, { width: w + 'px', height: hh + 'px', transform: `translate(${this.x - w / 2}px, ${this.y - hh / 2}px) rotate(${this.angle}deg)` });
     for (const b of this.kindBtns) b.classList.toggle('active', b.kind === this.kind);
     this.label.textContent = this.kind === 'circle' ? `r = ${(this.rMm / 10).toFixed(1).replace('.', ',')} cm` : Math.round(this.angle % 180) + '°';
@@ -125,7 +130,7 @@ export class Ruler {
         const l = g % 10 === 0 ? 12 : g % 5 === 0 ? 8 : 4, t = Math.PI - (g * Math.PI) / 180;
         ctx.moveTo(cx + Math.cos(t) * rp, cy - Math.sin(t) * rp);
         ctx.lineTo(cx + Math.cos(t) * (rp - l), cy - Math.sin(t) * (rp - l));
-        if (g % 10 === 0 && g && g < 180 && rp > 90) ctx.fillText(g, cx + Math.cos(t) * (rp - 22), cy - Math.sin(t) * (rp - 22) + 3);
+        if (g % (rp > 200 ? 10 : 30) === 0 && g && g < 180 && rp > 60) ctx.fillText(g, cx + Math.cos(t) * (rp - 22), cy - Math.sin(t) * (rp - 22) + 3);
       }
       ctx.stroke();
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - rp); ctx.stroke(); // 90°-Linie
@@ -209,7 +214,7 @@ export class Ruler {
     this.el.addEventListener('wheel', (e) => {
       e.preventDefault(); e.stopPropagation();
       const s = Math.sign(e.deltaY || e.deltaX);
-      if (this.kind === 'circle') { this.rMm = clamp(this.rMm - s * (e.shiftKey ? 10 : 1), R_MIN, R_MAX); this.app.settings.rulerRadius = this.rMm; this.app.saveSettings(); this.update(); }
+      if (this.kind === 'circle') { this.rMm = clamp(this.rMm - s * (e.shiftKey ? 10 : 1), this.rMin, R_MAX); this.app.settings.rulerRadius = this.rMm; this.app.saveSettings(); this.update(); }
       else this.turn(s * (e.shiftKey ? 15 : 1));
     }, { passive: false });
     for (const end of this.ends) end.addEventListener('pointerdown', (e) => {
@@ -228,16 +233,18 @@ export class Ruler {
       };
       end.onpointerup = end.onpointercancel = () => { end.onpointermove = null; this.app.settings.rulerLen = Math.round(this.len); this.app.saveSettings(); };
     });
-    // Kreis: Radius am Griff rechts ziehen (Mittelpunkt bleibt)
+    // Kreis: Radius am Griff rechts ziehen, Geodreieck: Größe an der rechten Ecke (Mitte bleibt)
     this.radiusGrip.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       this.radiusGrip.setPointerCapture(e.pointerId);
       this.radiusGrip.onpointermove = (ev) => {
         const r = this.app.workspace.getBoundingClientRect();
-        this.rMm = clamp(Math.round(Math.hypot(ev.clientX - r.left - this.x, ev.clientY - r.top - this.y) / this.mm), R_MIN, R_MAX);
+        const d = Math.hypot(ev.clientX - r.left - this.x, ev.clientY - r.top - this.y) / this.mm;
+        if (this.kind === 'tri') this.triMm = clamp(Math.round(d / Math.hypot(0.5, 0.25)), this.triMin, TRI_MAX); // Ecke liegt √(½²+¼²)·L von der Mitte
+        else this.rMm = clamp(Math.round(d * 10) / 10, this.rMin, R_MAX);
         this.update();
       };
-      this.radiusGrip.onpointerup = this.radiusGrip.onpointercancel = () => { this.radiusGrip.onpointermove = null; this.app.settings.rulerRadius = this.rMm; this.app.saveSettings(); };
+      this.radiusGrip.onpointerup = this.radiusGrip.onpointercancel = () => { this.radiusGrip.onpointermove = null; this.app.settings.rulerRadius = this.rMm; this.app.settings.rulerTri = this.triMm; this.app.saveSettings(); };
     });
     this.grip.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();

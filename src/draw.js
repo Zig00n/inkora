@@ -24,11 +24,30 @@ export const PATTERNS = {
   cornell: 'Cornell-Notizen',
 };
 
+/** Eigener Hintergrund: steckt als Objekt direkt in der Seite, damit die Datei überall gleich aussieht */
+export const CUSTOM_PATTERN = { name: 'Eigener Hintergrund', type: 'lines', step: 8, color: '#c9d3e3', lw: 0.6, margin: 0, top: 20, bottom: 12, paper: '#ffffff' };
+export const patternLabel = (p) => (p && typeof p === 'object' ? p.name : PATTERNS[p] || p);
+export const patternKey = (p) => (p && typeof p === 'object' ? JSON.stringify(p) : p || '');
+/** Liste der Hintergründe zur Auswahl (vorgefertigte als Schlüssel, eigene als Objekt) */
+export const patternList = (s) => s.patterns || Object.keys(PATTERNS);
+
 /** Musterlinien in Seiten-Koordinaten (y nach unten) – genutzt für Bildschirm UND PDF-Export. */
 export function patternShapes(pattern, w, h) {
   const lines = [], dots = [];
   const light = '#c9d3e3', red = '#f0a8a8';
   const mm = 72 / 25.4;
+  if (pattern && typeof pattern === 'object') {
+    const c = pattern.color || light, lw = +pattern.lw || 0.6, step = Math.max(2, +pattern.step || 8) * mm;
+    const top = (+pattern.top || 0) * mm, bottom = h - (+pattern.bottom || 0) * mm;
+    if (pattern.type === 'lines') for (let y = top || step; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c, lw });
+    if (pattern.type === 'grid') {
+      for (let x = step; x < w; x += step) lines.push({ x1: x, y1: top, x2: x, y2: bottom, c, lw });
+      for (let y = top || step; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c, lw });
+    }
+    if (pattern.type === 'dots') for (let x = step; x < w; x += step) for (let y = top || step; y <= bottom; y += step) dots.push({ x, y, r: lw, c });
+    if (+pattern.margin > 0) lines.push({ x1: pattern.margin * mm, y1: 0, x2: pattern.margin * mm, y2: h, c: pattern.marginColor || red, lw: 0.9 });
+    return { lines, dots };
+  }
   if (pattern === 'lined' || pattern === 'narrow' || pattern === 'cornell') {
     const step = pattern === 'narrow' ? 7 * mm : 9 * mm;
     const top = pattern === 'cornell' ? 30 * mm : 25 * mm;
@@ -57,7 +76,7 @@ export function patternShapes(pattern, w, h) {
 }
 
 export function drawPattern(ctx, pattern, w, h) {
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = pattern?.paper || '#fff';
   ctx.fillRect(0, 0, w, h);
   const { lines, dots } = patternShapes(pattern, w, h);
   for (const l of lines) {

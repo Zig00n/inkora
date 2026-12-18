@@ -27,6 +27,7 @@ export function h(sel, props = {}, ...kids) {
 }
 
 export const isMac = /Mac/.test(navigator.platform);
+export const isWindows = /Win/.test(navigator.platform);
 /** Linux-Version: WebKitGTK statt Chromium (WebView2) bzw. WebKit von macOS */
 export const isWebKitGTK = /Linux/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent);
 /** Tastenkürzel in der Schreibweise des Systems (macOS: ⌘ ⌥ ⇧) */
@@ -72,6 +73,7 @@ export function modal(title, content, buttons = [{ label: 'OK', value: true, pri
       resolve(v);
     };
     const onKey = (e) => {
+      if (root.lastElementChild !== back) return; // nur das oberste Fenster
       if (e.key === 'Escape') { e.stopPropagation(); close(opts.escValue ?? null); }
       if (e.key === 'Enter' && opts.enterValue !== undefined && e.target.tagName !== 'TEXTAREA') { e.stopPropagation(); close(opts.enterValue); }
     };

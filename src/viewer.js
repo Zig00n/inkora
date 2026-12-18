@@ -2,7 +2,7 @@
 import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
 import { startCrop } from './crop.js';
-import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot } from './draw.js';
+import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot, patternKey } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
  *  Ebene neu aufzubauen – sonst rastert die Grafikkarte bei hohem Zoom jedes Mal alle Striche neu */
@@ -128,7 +128,7 @@ export class Viewer {
     for (const v of this.views.values()) v.el.classList.toggle('off', this.solo && v.id !== cur);
   }
 
-  rotKey(p) { return this.doc.totalRotation(p) + ':' + (p.pattern || ''); }
+  rotKey(p) { return this.doc.totalRotation(p) + ':' + patternKey(p.pattern); }
 
   createView(id) {
     const el = h('div.page.loading', { 'data-id': id });
