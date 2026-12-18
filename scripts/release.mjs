@@ -1,6 +1,7 @@
 // Veröffentlicht Windows sofort und ergänzt Mac und Linux im selben GitHub-Release, sobald GitHub sie gebaut hat (Linux ~5 Min., Mac ~25 Min.).
 // Voraussetzung: gh angemeldet, signierter Windows-Build, alles committet, Schlüssel in ~/.inkora-keys/updater.key
-// Aufruf:  node scripts/release.mjs "Was ist neu"
+// Aufruf:  node scripts/release.mjs notes.json   – {"en": "New in …", "de": "Neu in …", "fr": …} je App-Sprache
+//          (oder nur ein Text: node scripts/release.mjs "Was ist neu")
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -13,7 +14,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const conf = JSON.parse(fs.readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url)));
 const version = conf.version, tag = 'v' + version;
 const repo = conf.plugins.updater.endpoints[0].match(/github\.com\/([^/]+\/[^/]+)\//)[1];
-const notes = process.argv[2] || `Inkora ${version}`;
+// Update-Hinweis: Englisch als Haupttext, alle Sprachen in notes_i18n (die App zeigt ihre Sprache). GitHub: Englisch, Deutsch zum Aufklappen
+const arg = process.argv[2] || `Inkora ${version}`;
+const i18n = arg.endsWith('.json') ? JSON.parse(fs.readFileSync(arg, 'utf8')) : null;
+const notes = i18n ? i18n.en || i18n.de : arg;
+const body = i18n?.de && i18n.en ? `${i18n.en}\n\n<details><summary>Deutsch</summary>\n\n${i18n.de}\n</details>` : notes;
 const nsis = path.join(os.homedir(), '.inkora-build', 'release', 'bundle', 'nsis');
 const exe = path.join(nsis, `Inkora_${version}_x64-setup.exe`);
 for (const f of [exe, exe + '.sig']) if (!fs.existsSync(f)) throw new Error('Fehlt: ' + f);
@@ -26,7 +31,7 @@ if (run('git', 'status', '--porcelain')) throw new Error('Bitte zuerst alles com
 const entry = (f) => ({ signature: fs.readFileSync(f + '.sig', 'utf8').trim(), url: `https://github.com/${repo}/releases/download/${tag}/${path.basename(f)}` });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkora-release-'));
 const latest = path.join(dir, 'latest.json');
-const info = { version, notes, pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe), 'windows-aarch64': entry(arm.length ? armExe : exe) } };
+const info = { version, notes, ...(i18n && { notes_i18n: i18n }), pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': entry(exe), 'windows-aarch64': entry(arm.length ? armExe : exe) } };
 const writeLatest = () => fs.writeFileSync(latest, JSON.stringify(info, null, 2));
 
 // 0. Symbole des Rust-Kerns (.pdb) an Sentry, damit Absturzberichte Funktionsnamen und Zeilen zeigen.
@@ -52,10 +57,12 @@ if (exists) { // erneuter Aufruf nach Abbruch: Windows ist schon online, nur Mac
   const old = JSON.parse(fs.readFileSync(latest, 'utf8'));
   Object.assign(info.platforms, old.platforms);
   info.notes = old.notes; // Update-Hinweis vom ersten Aufruf behalten
+  if (old.notes_i18n) info.notes_i18n = old.notes_i18n;
+  else delete info.notes_i18n;
   console.log('Release gibt es schon – ergänze Mac und Linux.');
 } else {
   writeLatest();
-  show('gh', 'release', 'create', tag, exe, exe + '.sig', ...arm, latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', notes);
+  show('gh', 'release', 'create', tag, exe, exe + '.sig', ...arm, latest, '--repo', repo, '--verify-tag', '--title', `Inkora ${version}`, '--notes', body);
   console.log('Windows ist online.');
 }
 
