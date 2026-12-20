@@ -12,7 +12,7 @@ import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
-import { initI18n, resolveLang } from './i18n.js';
+import { initI18n, resolveLang, fileWord } from './i18n.js';
 import { bbox, unionBox, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
@@ -458,7 +458,7 @@ class App {
     if (this.viewer?.editing) { if (quiet) this.text.flush(doc); else this.text.finish(); } // automatisch: Textfeld bleibt offen
     let path = flatten ? null : doc.path;
     if (!path || saveAs) {
-      const base = doc.name.replace(/\.pdf$/i, '') + (flatten && this.settings.exportNameFlat !== false ? ' (flach)' : '') + '.pdf';
+      const base = doc.name.replace(/\.pdf$/i, '') + (flatten && this.settings.exportNameFlat !== false ? ` (${fileWord('flach')})` : '') + '.pdf';
       path = await platform.pickSavePath(base, 'pdf', 'PDF-Dokument', this.startDir('export'));
       if (!path) return false;
     }

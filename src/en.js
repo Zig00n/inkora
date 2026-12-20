@@ -344,7 +344,10 @@ export default {
   'Bereiche wie „1-3, 5, 8-“': "Ranges like “1-3, 5, 8-”",
   "5. Dateiname beim Export": "5. File name when exporting",
   "Seitenzahlen anhängen": "Add page numbers",
-  "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "When exporting single pages and when extracting, e.g. “Script (Seite 2, 4).pdf”",
-  "„(flach)“ anhängen": "Add “(flach)”",
-  "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "For flat exports, e.g. “Script (flach).pdf”",
+  "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "When exporting single pages and when extracting, e.g. “Script (Pages 2, 4).pdf”",
+  "„(flach)“ anhängen": "Add “(flat)”",
+  "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "For flat exports, e.g. “Script (flat).pdf”",
+  "Dateiname: Seite": "Page",
+  "Dateiname: Seiten": "Pages",
+  "Dateiname: flach": "flat",
 };

@@ -1,11 +1,14 @@
 // ko: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Dateiname: Seite": "페이지",
+    "Dateiname: Seiten": "페이지",
+    "Dateiname: flach": "평면",
     "5. Dateiname beim Export": "5. 내보낼 때 파일 이름",
     "Seitenzahlen anhängen": "페이지 번호 붙이기",
-    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "개별 페이지 내보내기와 추출 시. 예: \"자료 (Seite 2, 4).pdf\"",
-    "„(flach)“ anhängen": "\"(flach)\" 붙이기",
-    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "평면 내보내기 시. 예: \"자료 (flach).pdf\"",
+    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "개별 페이지 내보내기와 추출 시. 예: \"자료 (페이지 2, 4).pdf\"",
+    "„(flach)“ anhängen": "\"(평면)\" 붙이기",
+    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "평면 내보내기 시. 예: \"자료 (평면).pdf\"",
     "Nur bestimmte Seiten exportieren…": "특정 페이지만 내보내기…",
     "Seiten exportieren": "페이지 내보내기",
     "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "일반 (주석은 Inkora에서 계속 편집 가능)",

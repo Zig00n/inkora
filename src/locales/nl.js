@@ -1,11 +1,14 @@
 // nl: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Dateiname: Seite": "Pagina",
+    "Dateiname: Seiten": "Pagina’s",
+    "Dateiname: flach": "plat",
     "5. Dateiname beim Export": "5. Bestandsnaam bij exporteren",
     "Seitenzahlen anhängen": "Paginanummers toevoegen",
-    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "Bij het exporteren van losse pagina’s en bij uitpakken, bijv. „Syllabus (Seite 2, 4).pdf”",
-    "„(flach)“ anhängen": "„(flach)” toevoegen",
-    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "Bij platte exports, bijv. „Syllabus (flach).pdf”",
+    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "Bij het exporteren van losse pagina’s en bij uitpakken, bijv. „Syllabus (Pagina’s 2, 4).pdf”",
+    "„(flach)“ anhängen": "„(plat)” toevoegen",
+    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "Bij platte exports, bijv. „Syllabus (plat).pdf”",
     "Nur bestimmte Seiten exportieren…": "Alleen bepaalde pagina’s exporteren…",
     "Seiten exportieren": "Pagina’s exporteren",
     "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "Normaal (aantekeningen blijven bewerkbaar in Inkora)",

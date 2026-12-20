@@ -1,11 +1,14 @@
 // uk: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Dateiname: Seite": "Сторінка",
+    "Dateiname: Seiten": "Сторінки",
+    "Dateiname: flach": "плаский",
     "5. Dateiname beim Export": "5. Ім’я файлу під час експорту",
     "Seitenzahlen anhängen": "Додавати номери сторінок",
-    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "Під час експорту окремих сторінок і видобування, напр. «Конспект (Seite 2, 4).pdf»",
-    "„(flach)“ anhängen": "Додавати «(flach)»",
-    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "Під час плаского експорту, напр. «Конспект (flach).pdf»",
+    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "Під час експорту окремих сторінок і видобування, напр. «Конспект (Сторінки 2, 4).pdf»",
+    "„(flach)“ anhängen": "Додавати «(плаский)»",
+    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "Під час плаского експорту, напр. «Конспект (плаский).pdf»",
     "Nur bestimmte Seiten exportieren…": "Експортувати лише певні сторінки…",
     "Seiten exportieren": "Експорт сторінок",
     "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "Звичайний (позначки залишаються редагованими в Inkora)",

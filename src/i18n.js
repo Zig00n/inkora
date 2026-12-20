@@ -118,5 +118,8 @@ export function initI18n(lang) {
   return lang;
 }
 
+/** Zusätze im Export-Dateinamen in der App-Sprache (Deutsch: „Seite“, „flach“) */
+export const fileWord = (k) => { const de = { Seite: 'Seite', Seiten: 'Seite', flach: 'flach' }[k], r = t('Dateiname: ' + k); return r === 'Dateiname: ' + k ? de : r; };
+
 /** Für Stellen außerhalb des DOM (z. B. native Dialoge) */
 export const t = (s) => (L ? s.replace(/^(\*?)(.+?)( – Inkora)?$/, (m, a, b, c = '') => a + tr(b) + c) : s);
