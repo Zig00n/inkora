@@ -1,6 +1,11 @@
 // pl: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "5. Dateiname beim Export": "5. Nazwa pliku przy eksporcie",
+    "Seitenzahlen anhängen": "Dodaj numery stron",
+    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "Przy eksporcie wybranych stron i wyodrębnianiu, np. „Skrypt (Seite 2, 4).pdf”",
+    "„(flach)“ anhängen": "Dodaj „(flach)”",
+    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "Przy eksporcie spłaszczonym, np. „Skrypt (flach).pdf”",
     "Nur bestimmte Seiten exportieren…": "Eksportuj tylko wybrane strony…",
     "Seiten exportieren": "Eksportuj strony",
     "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "Normalny (adnotacje pozostają edytowalne w Inkora)",

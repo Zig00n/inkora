@@ -54,6 +54,8 @@ export const DEFAULTS = {
   lockRatio: false, // Seitenverhältnis sperren: Standard für Elemente ohne eigene Wahl im Auswahlmenü
   textAutoGrow: true, // Textfeld wächst bis zum Seitenrand
   exportScale: 3,
+  exportNamePages: true, // Seitenzahlen im Dateinamen beim Seiten-Export
+  exportNameFlat: true, // „(flach)“ im Dateinamen beim flachen Export
   defaultPattern: 'lined', // Schlüssel eines vorgefertigten oder Objekt eines eigenen Hintergrunds
   patterns: null, // Hintergrund-Auswahl (null = vorgefertigte); eigene als Objekt
   widths: null, // {werkzeug: [Breiten]} eigene Größen; null = vorgefertigte
@@ -503,6 +505,9 @@ export function openSettings(app, start = 'Design') {
       h('p.set-note', {}, 'Ordner, in dem die Datei-Dialoge starten:'),
       ...dirRows('open', 'Öffnen', 'PDF öffnen, PDF einfügen'),
       ...dirRows('export', 'Speichern unter / Export', 'Speichern unter, flache PDF, Seiten extrahieren, Anhänge'),
+      h('h4.set-h', {}, '5. Dateiname beim Export'),
+      check('exportNamePages', 'Seitenzahlen anhängen', 'Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“'),
+      check('exportNameFlat', '„(flach)“ anhängen', 'Bei flachen Exporten, z. B. „Skript (flach).pdf“'),
     ],
     'Hilfslinien': () => [
       h('p', { style: { color: 'var(--muted)', margin: '0 0 6px' } }, 'Raster über den Seiten zum genauen Ausrichten (nur Anzeige, wird nicht gespeichert). Ein-/ausschalten: Strg+H'),

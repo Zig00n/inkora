@@ -458,7 +458,7 @@ class App {
     if (this.viewer?.editing) { if (quiet) this.text.flush(doc); else this.text.finish(); } // automatisch: Textfeld bleibt offen
     let path = flatten ? null : doc.path;
     if (!path || saveAs) {
-      const base = doc.name.replace(/\.pdf$/i, '') + (flatten ? ' (flach)' : '') + '.pdf';
+      const base = doc.name.replace(/\.pdf$/i, '') + (flatten && this.settings.exportNameFlat !== false ? ' (flach)' : '') + '.pdf';
       path = await platform.pickSavePath(base, 'pdf', 'PDF-Dokument', this.startDir('export'));
       if (!path) return false;
     }

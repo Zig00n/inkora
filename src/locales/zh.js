@@ -1,6 +1,11 @@
 // zh: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "5. Dateiname beim Export": "5. 导出时的文件名",
+    "Seitenzahlen anhängen": "附加页码",
+    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "导出单独页面和提取页面时，例如“讲义 (Seite 2, 4).pdf”",
+    "„(flach)“ anhängen": "附加“(flach)”",
+    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "扁平导出时，例如“讲义 (flach).pdf”",
     "Nur bestimmte Seiten exportieren…": "仅导出部分页面…",
     "Seiten exportieren": "导出页面",
     "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "普通（批注在 Inkora 中仍可编辑）",

@@ -1,6 +1,11 @@
 // ja: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "5. Dateiname beim Export": "5. エクスポート時のファイル名",
+    "Seitenzahlen anhängen": "ページ番号を付ける",
+    "Beim Export einzelner Seiten und beim Extrahieren, z. B. „Skript (Seite 2, 4).pdf“": "個別ページのエクスポートと抽出時。例：「資料 (Seite 2, 4).pdf」",
+    "„(flach)“ anhängen": "「(flach)」を付ける",
+    "Bei flachen Exporten, z. B. „Skript (flach).pdf“": "フラットエクスポート時。例：「資料 (flach).pdf」",
     "Nur bestimmte Seiten exportieren…": "特定のページのみエクスポート…",
     "Seiten exportieren": "ページをエクスポート",
     "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "通常（注釈は Inkora で編集可能なまま）",
