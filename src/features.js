@@ -6,6 +6,8 @@ import { Doc, PAPER } from './doc.js';
 import { patternList, patternLabel, patternKey, measureLabel } from './draw.js';
 import { patternPreview, editPattern } from './patterns.js';
 import { buildPdf, renderFullPage } from './export.js';
+import { fillPlaceholders, placeholderDefaults, placeholderHint } from './placeholders.js';
+import { t as tr } from './i18n.js';
 
 const row = (label, ctrl) => h('label.form-row', {}, h('span', {}, label), ctrl);
 const btns = (okLabel = 'OK') => [{ label: 'Abbrechen', value: false }, { label: okLabel, value: true, primary: true }];
@@ -151,8 +153,8 @@ export async function exportPagesDialog(app) {
 /* ---------- Kopf-/Fußzeilen, Seitenzahlen, Wasserzeichen ---------- */
 function fillVars(t, i, n, doc) {
   const now = new Date();
-  return t.replaceAll('{seite}', i + 1).replaceAll('{seiten}', n).replaceAll('{datum}', now.toLocaleDateString(document.documentElement.lang || 'de'))
-    .replaceAll('{zeit}', now.toLocaleTimeString(document.documentElement.lang || 'de', { hour: '2-digit', minute: '2-digit' })).replaceAll('{datei}', doc.name.replace(/\.pdf$/i, ''));
+  const loc = document.documentElement.lang || 'de';
+  return fillPlaceholders(t, { seite: i + 1, seiten: n, datum: now.toLocaleDateString(loc), zeit: now.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }), datei: doc.name.replace(/\.pdf$/i, '') });
 }
 
 function applyLabels(app, tag, make, range) {
@@ -186,10 +188,11 @@ export async function headerFooterDialog(app, mode = 'header') {
   if (!doc) return;
   const s = app.settings;
   const last = s.lastHF || {};
-  const f = (k, def) => h('input.mini', { value: last[k] ?? def, style: { width: '160px' } });
+  const f = (k, def) => h('input.mini.notr', { value: last[k] ?? def, style: { width: '160px' } });
+  const D = placeholderDefaults(); // Vorgaben in der App-Sprache; zuletzt benutzte eigene Texte bleiben
   const fields = mode === 'pagenum'
-    ? { fl: f('pfl', ''), fc: f('pfc', 'Seite {seite} von {seiten}'), fr: f('pfr', '') }
-    : { hl: f('hl', ''), hc: f('hc', '{datei}'), hr: f('hr', '{datum}'), fl: f('fl', ''), fc: f('fc', ''), fr: f('fr', 'Seite {seite} / {seiten}') };
+    ? { fl: f('pfl', ''), fc: f('pfc', D.pagenum), fr: f('pfr', '') }
+    : { hl: f('hl', ''), hc: f('hc', D.header), hr: f('hr', D.date), fl: f('fl', ''), fc: f('fc', ''), fr: f('fr', D.footer) };
   const size = h('input.mini', { type: 'number', min: 6, max: 48, value: last.size ?? 10 });
   const color = h('input', { type: 'color', value: last.color ?? '#555555' });
   const margin = h('input.mini', { type: 'number', min: 2, max: 60, value: last.margin ?? 12, title: 'Abstand zum Rand in mm' });
@@ -199,7 +202,7 @@ export async function headerFooterDialog(app, mode = 'header') {
     : h('div.hf-grid', {}, h('span'), h('small', {}, 'links'), h('small', {}, 'Mitte'), h('small', {}, 'rechts'),
       h('b', {}, 'Kopfzeile'), fields.hl, fields.hc, fields.hr, h('b', {}, 'Fußzeile'), fields.fl, fields.fc, fields.fr);
   const body = h('div', {}, grid,
-    h('small', { style: { color: 'var(--muted)', display: 'block', margin: '6px 0 10px' } }, 'Platzhalter: {seite} {seiten} {datum} {zeit} {datei}'),
+    h('small.notr', { style: { color: 'var(--muted)', display: 'block', margin: '6px 0 10px' } }, placeholderHint()),
     h('div.form-grid', {}, row('Schriftgröße', size), row('Farbe', color), row('Randabstand (mm)', margin), row('Seiten', range)));
   const tag = mode === 'pagenum' ? 'pagenum' : 'headfoot';
   const r = await modal(mode === 'pagenum' ? 'Seitenzahlen' : 'Kopf- & Fußzeilen', body, [
@@ -225,7 +228,7 @@ export async function watermarkDialog(app) {
   const doc = app.doc;
   if (!doc) return;
   const last = app.settings.lastWM || {};
-  const text = h('input.mini', { value: last.text ?? 'ENTWURF', style: { width: '220px' } });
+  const text = h('input.mini', { value: last.text ?? tr('Entwurf').toLocaleUpperCase(), style: { width: '220px' } });
   const color = h('input', { type: 'color', value: last.color ?? '#d32f2f' });
   const size = h('input.mini', { type: 'number', min: 10, max: 300, value: last.size ?? 90 });
   const angle = h('input.mini', { type: 'number', min: -90, max: 90, value: last.angle ?? -45 });
