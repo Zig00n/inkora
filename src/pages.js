@@ -191,16 +191,16 @@ export class Pages {
   }
 
   /** Seiten als neue PDF speichern */
-  async extract(indices) {
+  async extract(indices, flatten = false) {
     const doc = this.doc;
     if (!doc || !indices.length) return;
     const sub = Object.create(Object.getPrototypeOf(doc));
-    Object.assign(sub, doc, { pages: indices.map((i) => doc.pages[i]), attachments: [], bookmarks: [] });
-    const name = doc.name.replace(/\.pdf$/i, '') + ` (Seite ${indices.map((i) => i + 1).join(', ')}).pdf`;
+    Object.assign(sub, doc, { pages: indices.map((i) => doc.pages[i]), attachments: [] }); // Lesezeichen der gewählten Seiten bleiben
+    const name = doc.name.replace(/\.pdf$/i, '') + ` (Seite ${indices.map((i) => i + 1).join(', ')})${flatten ? ' (flach)' : ''}.pdf`;
     const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
     if (!path) return;
-    await platform.saveBytes(path, await buildPdf(sub, { scale: this.app.settings.exportScale }));
-    toast('Seiten extrahiert ✓');
+    await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale }));
+    toast(flatten ? 'Exportiert ✓' : 'Seiten extrahiert ✓');
   }
 
   copyPages(indices) {

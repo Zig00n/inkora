@@ -1,6 +1,13 @@
 // pt: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Nur bestimmte Seiten exportieren…": "Exportar apenas certas páginas…",
+    "Seiten exportieren": "Exportar páginas",
+    "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "Normal (as anotações continuam editáveis no Inkora)",
+    "Flach (zum Weitergeben, nicht mehr bearbeitbar)": "Plano (para compartilhar, não editável)",
+    "Exportieren…": "Exportar…",
+    "Art": "Tipo",
+    "Bereiche wie „1-3, 5, 8-“": "Intervalos como “1-3, 5, 8-”",
     "Auswählen (V)": "Selecionar (V)",
     "Auswahl": "Seleção",
     "Hand": "Mão",

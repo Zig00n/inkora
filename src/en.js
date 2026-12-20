@@ -335,4 +335,11 @@ export default {
   'Eingerichtet – erscheint im Explorer nach dem nächsten Anmelden': 'Set up – appears in Explorer after you next sign in',
   'Entfernt': 'Removed',
   'Abgebrochen oder nicht erlaubt': 'Cancelled or not allowed',
+  'Nur bestimmte Seiten exportieren…': "Export only certain pages…",
+  'Seiten exportieren': "Export pages",
+  'Normal (Anmerkungen bleiben in Inkora bearbeitbar)': "Normal (annotations stay editable in Inkora)",
+  'Flach (zum Weitergeben, nicht mehr bearbeitbar)': "Flat (for sharing, no longer editable)",
+  'Exportieren…': "Export…",
+  'Art': "Type",
+  'Bereiche wie „1-3, 5, 8-“': "Ranges like “1-3, 5, 8-”",
 };

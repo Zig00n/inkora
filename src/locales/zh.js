@@ -1,6 +1,13 @@
 // zh: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Nur bestimmte Seiten exportieren…": "仅导出部分页面…",
+    "Seiten exportieren": "导出页面",
+    "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "普通（批注在 Inkora 中仍可编辑）",
+    "Flach (zum Weitergeben, nicht mehr bearbeitbar)": "扁平（用于分享，不再可编辑）",
+    "Exportieren…": "导出…",
+    "Art": "类型",
+    "Bereiche wie „1-3, 5, 8-“": "范围如“1-3, 5, 8-”",
     "Auswählen (V)": "选择 (V)",
     "Auswahl": "选择",
     "Hand": "抓手",

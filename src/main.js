@@ -583,6 +583,7 @@ class App {
     add('file:export', 'g:file', B('FileDown', 'Speichern unter / Exportieren', menuAt((x, y) => menu(x, y, [
       { label: 'Speichern unter…', icon: 'SaveAll', kbd: 'Strg+Umschalt+S', onclick: () => this.save(this.doc, true) },
       { label: 'Als flache PDF exportieren (zum Weitergeben)', icon: 'FileOutput', onclick: () => this.save(this.doc, true, true) },
+      { label: 'Nur bestimmte Seiten exportieren…', icon: 'Files', onclick: () => F.exportPagesDialog(this) },
     ])), 'Export'));
     add('undo', 'g:undo', this.undoBtn);
     add('redo', 'g:undo', this.redoBtn);

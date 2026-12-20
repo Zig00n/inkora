@@ -1,6 +1,13 @@
 // ko: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Nur bestimmte Seiten exportieren…": "특정 페이지만 내보내기…",
+    "Seiten exportieren": "페이지 내보내기",
+    "Normal (Anmerkungen bleiben in Inkora bearbeitbar)": "일반 (주석은 Inkora에서 계속 편집 가능)",
+    "Flach (zum Weitergeben, nicht mehr bearbeitbar)": "평면 (공유용, 더 이상 편집 불가)",
+    "Exportieren…": "내보내기…",
+    "Art": "종류",
+    "Bereiche wie „1-3, 5, 8-“": "\"1-3, 5, 8-\" 같은 범위",
     "Auswählen (V)": "선택 (V)",
     "Auswahl": "선택",
     "Hand": "손",

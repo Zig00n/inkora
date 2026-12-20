@@ -73,11 +73,33 @@ export async function extractDialog(app) {
   if (!doc) return;
   const inp = h('input.mini', { value: String(app.viewer.current + 1), style: { width: '200px' }, placeholder: 'z. B. 1-3, 5' });
   setTimeout(() => inp.select(), 50);
-  const ok = await modal('Seiten extrahieren', h('div', {}, row('Seiten', inp), h('small', { style: { color: 'var(--muted)' } }, `Bereiche wie „1-3, 5, 8-“ · ${doc.pages.length} Seiten`)), btns('Speichern…'), { enterValue: true });
+  const ok = await modal('Seiten extrahieren', h('div', {}, row('Seiten', inp), h('small', { style: { color: 'var(--muted)' } }, h('span', {}, 'Bereiche wie „1-3, 5, 8-“'), ` · ${doc.pages.length} `, h('span', {}, 'Seiten'))), btns('Speichern…'), { enterValue: true });
   if (!ok) return;
   const idx = parseRange(inp.value, doc.pages.length);
   if (!idx.length) return toast('Keine gültigen Seiten angegeben', true);
   app.pages.extract(idx);
+}
+
+/** Export: nur bestimmte Seiten, wahlweise normal (bearbeitbar) oder flach */
+export async function exportPagesDialog(app) {
+  const doc = app.doc;
+  if (!doc) return;
+  const n = doc.pages.length, cur = String(app.viewer.current + 1);
+  const inp = h('input.mini', { value: cur, style: { width: '200px' }, placeholder: 'z. B. 1-3, 5' });
+  const quick = (label, v) => h('button.btn', { type: 'button', onclick: () => { inp.value = v; inp.focus(); } }, label);
+  const mode = h('select.mini', {},
+    h('option', { value: 'normal' }, 'Normal (Anmerkungen bleiben in Inkora bearbeitbar)'),
+    h('option', { value: 'flat' }, 'Flach (zum Weitergeben, nicht mehr bearbeitbar)'));
+  setTimeout(() => inp.select(), 50);
+  const ok = await modal('Seiten exportieren', h('div', {},
+    row('Seiten', inp),
+    h('div', { style: { display: 'flex', gap: '6px', margin: '4px 0 8px' } }, quick('Aktuelle Seite', cur), quick('Alle', '1-' + n)),
+    h('small', { style: { color: 'var(--muted)', display: 'block', marginBottom: '10px' } }, h('span', {}, 'Bereiche wie „1-3, 5, 8-“'), ` · ${n} `, h('span', {}, 'Seiten')),
+    row('Art', mode)), btns('Exportieren…'), { enterValue: true });
+  if (!ok) return;
+  const idx = parseRange(inp.value, n);
+  if (!idx.length) return toast('Keine gültigen Seiten angegeben', true);
+  app.pages.extract(idx, mode.value === 'flat');
 }
 
 /* ---------- Kopf-/Fußzeilen, Seitenzahlen, Wasserzeichen ---------- */
