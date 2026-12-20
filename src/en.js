@@ -350,4 +350,5 @@ export default {
   "Dateiname: Seite": "Page",
   "Dateiname: Seiten": "Pages",
   "Dateiname: flach": "flat",
+  "Keine": "None",
 };

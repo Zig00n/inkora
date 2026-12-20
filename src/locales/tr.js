@@ -1,6 +1,7 @@
 // tr: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Keine": "Hiçbiri",
     "Dateiname: Seite": "Sayfa",
     "Dateiname: Seiten": "Sayfalar",
     "Dateiname: flach": "düz",

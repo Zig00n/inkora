@@ -5,7 +5,7 @@ import * as platform from './platform.js';
 import { Doc, PAPER } from './doc.js';
 import { patternList, patternLabel, patternKey, measureLabel } from './draw.js';
 import { patternPreview, editPattern } from './patterns.js';
-import { buildPdf } from './export.js';
+import { buildPdf, renderFullPage } from './export.js';
 
 const row = (label, ctrl) => h('label.form-row', {}, h('span', {}, label), ctrl);
 const btns = (okLabel = 'OK') => [{ label: 'Abbrechen', value: false }, { label: okLabel, value: true, primary: true }];
@@ -81,23 +81,69 @@ export async function extractDialog(app) {
 }
 
 /** Export: nur bestimmte Seiten, wahlweise normal (bearbeitbar) oder flach */
+/** "1, 2, 3, 5" → "1-3, 5" */
+function compactRange(idx) {
+  const out = [];
+  for (let i = 0; i < idx.length; i++) {
+    let j = i;
+    while (j + 1 < idx.length && idx[j + 1] === idx[j] + 1) j++;
+    out.push(j > i ? `${idx[i] + 1}-${idx[j] + 1}` : String(idx[i] + 1));
+    i = j;
+  }
+  return out.join(', ');
+}
+
+/** Export: nur bestimmte Seiten, wahlweise normal (bearbeitbar) oder flach – Auswahl per Text oder Vorschau */
 export async function exportPagesDialog(app) {
   const doc = app.doc;
   if (!doc) return;
-  const n = doc.pages.length, cur = String(app.viewer.current + 1);
-  const inp = h('input.mini', { value: cur, style: { width: '200px' }, placeholder: 'z. B. 1-3, 5' });
-  const quick = (label, v) => h('button.btn', { type: 'button', onclick: () => { inp.value = v; inp.focus(); } }, label);
+  const n = doc.pages.length, cur = app.viewer.current;
+  const chosen = new Set([cur]);
+  let last = null; // für Umschalt+Klick (Bereich)
+  const inp = h('input.mini', { value: String(cur + 1), style: { width: '200px' }, placeholder: 'z. B. 1-3, 5',
+    oninput: () => { chosen.clear(); parseRange(inp.value, n).forEach((i) => chosen.add(i)); sync(false); } });
+  const count = h('span.pick-count');
+  const tiles = doc.pages.map((p, i) => h('button.pick-page', { type: 'button', title: `Seite ${i + 1}`, onclick: (e) => {
+    const range = e.shiftKey && last != null ? [Math.min(last, i), Math.max(last, i)] : [i, i];
+    const on = !chosen.has(i);
+    for (let k = range[0]; k <= range[1]; k++) on ? chosen.add(k) : chosen.delete(k);
+    last = i;
+    sync(true);
+  } }, h('div.pick-thumb'), h('span', {}, i + 1)));
+  const sync = (toText) => {
+    tiles.forEach((t, i) => t.classList.toggle('on', chosen.has(i)));
+    count.textContent = chosen.size ? `${chosen.size} von ${n} Seiten ausgewählt` : 'Seiten anklicken (Umschalt+Klick = Bereich)';
+    if (toText) inp.value = compactRange([...chosen].sort((x, y) => x - y));
+  };
+  const set = (list) => { chosen.clear(); list.forEach((i) => chosen.add(i)); sync(true); };
+  sync(false);
   const mode = h('select.mini', {},
     h('option', { value: 'normal' }, 'Normal (Anmerkungen bleiben in Inkora bearbeitbar)'),
     h('option', { value: 'flat' }, 'Flach (zum Weitergeben, nicht mehr bearbeitbar)'));
-  setTimeout(() => inp.select(), 50);
-  const ok = await modal('Seiten exportieren', h('div', {},
+  setTimeout(() => { inp.select(); tiles[cur]?.scrollIntoView({ block: 'nearest' }); }, 50);
+  // Vorschaubilder (mit Anmerkungen) nach und nach, die aktuelle Seite zuerst, solange der Dialog offen ist
+  (async () => {
+    for (const i of [cur, ...doc.pages.keys()].filter((k, j, arr) => arr.indexOf(k) === j)) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (!tiles[i].isConnected) return;
+      try {
+        const c = await renderFullPage(doc, doc.pages[i], (110 / doc.pageSize(doc.pages[i]).w) * Math.min(2, devicePixelRatio || 1));
+        c.style.width = '100%';
+        tiles[i].firstChild.append(c);
+      } catch { /* Vorschau ist nur Hilfe */ }
+    }
+  })();
+  const ok = await modal('Seiten exportieren', h('div.pick', {},
     row('Seiten', inp),
-    h('div', { style: { display: 'flex', gap: '6px', margin: '4px 0 8px' } }, quick('Aktuelle Seite', cur), quick('Alle', '1-' + n)),
-    h('small', { style: { color: 'var(--muted)', display: 'block', marginBottom: '10px' } }, h('span', {}, 'Bereiche wie „1-3, 5, 8-“'), ` · ${n} `, h('span', {}, 'Seiten')),
-    row('Art', mode)), btns('Exportieren…'), { enterValue: true });
+    h('small', { style: { color: 'var(--muted)', display: 'block', margin: '2px 0 10px' } }, h('span', {}, 'Bereiche wie „1-3, 5, 8-“'), ` · ${n} `, h('span', {}, 'Seiten')),
+    row('Art', mode),
+    h('div.pick-bar', { style: { marginTop: '10px' } }, count, h('div.spacer'),
+      h('button.btn', { type: 'button', onclick: () => set([cur]) }, 'Aktuelle Seite'),
+      h('button.btn', { type: 'button', onclick: () => set([...doc.pages.keys()]) }, 'Alle'),
+      h('button.btn', { type: 'button', onclick: () => set([]) }, 'Keine')),
+    h('div.pick-grid', { style: { maxHeight: '45vh' } }, tiles)), btns('Exportieren…'), { enterValue: true });
   if (!ok) return;
-  const idx = parseRange(inp.value, n);
+  const idx = [...chosen].sort((x, y) => x - y);
   if (!idx.length) return toast('Keine gültigen Seiten angegeben', true);
   app.pages.extract(idx, mode.value === 'flat');
 }
