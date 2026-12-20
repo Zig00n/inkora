@@ -151,8 +151,8 @@ export async function exportPagesDialog(app) {
 /* ---------- Kopf-/Fußzeilen, Seitenzahlen, Wasserzeichen ---------- */
 function fillVars(t, i, n, doc) {
   const now = new Date();
-  return t.replaceAll('{seite}', i + 1).replaceAll('{seiten}', n).replaceAll('{datum}', now.toLocaleDateString('de-DE'))
-    .replaceAll('{zeit}', now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })).replaceAll('{datei}', doc.name.replace(/\.pdf$/i, ''));
+  return t.replaceAll('{seite}', i + 1).replaceAll('{seiten}', n).replaceAll('{datum}', now.toLocaleDateString(document.documentElement.lang || 'de'))
+    .replaceAll('{zeit}', now.toLocaleTimeString(document.documentElement.lang || 'de', { hour: '2-digit', minute: '2-digit' })).replaceAll('{datei}', doc.name.replace(/\.pdf$/i, ''));
 }
 
 function applyLabels(app, tag, make, range) {
@@ -401,7 +401,7 @@ export async function offerRecovery(app) {
   const store = await idbGet(REC);
   const items = Object.values(store || {});
   if (!items.length) return;
-  const list = h('ul', {}, items.map((it) => h('li', {}, `${it.name} – ${new Date(it.t).toLocaleString('de-DE')}`)));
+  const list = h('ul', {}, items.map((it) => h('li', {}, `${it.name} – ${new Date(it.t).toLocaleString(document.documentElement.lang || 'de')}`)));
   const r = await modal('Ungespeicherte Änderungen gefunden', h('div', {}, h('p', {}, items.every((it) => it.restart) ? 'Vor dem Update waren diese Dokumente nicht gespeichert:' : 'Inkora wurde nicht ordnungsgemäß beendet. Diese Dokumente können wiederhergestellt werden:'), list), [
     { label: 'Verwerfen', value: false, danger: true }, { label: 'Wiederherstellen', value: true, primary: true },
   ]);

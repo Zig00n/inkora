@@ -262,7 +262,7 @@ export function openSettings(app, start = 'Design') {
     const names = { mouse: 'Maus', pen: 'Stift', touch: 'Finger' };
     const on = (e) => {
       if (!out.isConnected) return window.removeEventListener('pointermove', on);
-      out.textContent = `${names[e.pointerType] || e.pointerType}${e.pointerType === 'pen' ? `, Druck ${e.pressure.toFixed(2)}${e.buttons & 32 ? ', Radierer-Ende' : ''}` : ''}${gtkPen.seen ? '' : ' (noch kein Stift von GTK gemeldet)'}`;
+      out.replaceChildren(h('span', {}, names[e.pointerType] || e.pointerType), ...(e.pointerType === 'pen' ? [', ', h('span', {}, 'Druck'), ' ' + e.pressure.toFixed(2), ...(e.buttons & 32 ? [', ', h('span', {}, 'Radierer-Ende')] : [])] : []), ...(gtkPen.seen ? [] : [' ', h('span', {}, '(noch kein Stift von GTK gemeldet)')]));
     };
     window.addEventListener('pointermove', on);
     return row('Erkannte Eingabe', 'Auf dem Stift aufsetzen zeigt den Druck', out);
@@ -469,7 +469,7 @@ export function openSettings(app, start = 'Design') {
         status,
         check('autoUpdate', 'Automatische Updates', 'Auf GitHub nach Updates suchen, herunterladen und zum Installieren nachfragen'),
         select('updateInterval', 'Nach Updates suchen', { 0: 'Bei jedem Start', 1: 'Täglich', 7: 'Alle 7 Tage', 14: 'Alle 14 Tage', 30: 'Alle 30 Tage' },
-          s.lastUpdateCheck ? 'Zuletzt geprüft: ' + new Date(s.lastUpdateCheck).toLocaleString('de-DE') : 'Noch nie automatisch geprüft'),
+          s.lastUpdateCheck ? 'Zuletzt geprüft: ' + new Date(s.lastUpdateCheck).toLocaleString(document.documentElement.lang || 'de') : 'Noch nie automatisch geprüft'),
         h('p', { style: { color: 'var(--muted)', fontSize: '12px', margin: '8px 0 0' } }, 'Updates kommen aus den GitHub-Releases von Inkora und sind digital signiert – veränderte Dateien werden abgelehnt.'),
       ];
     },

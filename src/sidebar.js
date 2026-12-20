@@ -345,7 +345,7 @@ export class Sidebar {
             v.setSelection(pg.id, [a.id]);
             this.app.setTool('select');
           },
-        }, sw, TYPE_NAMES[a.type] || a.type, a.type === 'ink' && a.hl ? ' (Marker)' : '', txt ? h('small', {}, ' – ' + txt) : null));
+        }, sw, TYPE_NAMES[a.type] || a.type, a.type === 'ink' && a.hl ? ' (Marker)' : '', txt ? h('small.notr', {}, ' – ' + txt) : null)); // Inhalt der Anmerkung nicht übersetzen
       }
     });
     if (!count) p.append(h('div.empty-hint', {}, 'Noch keine Anmerkungen.'));

@@ -1,5 +1,6 @@
 // Zeiger-Eingabe für alle Werkzeuge.
 import { uid, menu, toast, ratioLocked } from './util.js';
+import { t as tr } from './i18n.js';
 import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
@@ -7,8 +8,8 @@ import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, cleanCuts, chunk
 import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
-/** Platzhalter in Stempeln: {datum}, {zeit} */
-export const stampText = (t) => t.replace(/\{datum\}/gi, new Date().toLocaleDateString('de-DE')).replace(/\{zeit\}/gi, new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+/** Stempeltext beim Einfügen: Standard-Stempel in der App-Sprache, {datum}/{zeit} im passenden Format */
+export const stampText = (x) => tr(x).replace(/\{datum\}/gi, new Date().toLocaleDateString(document.documentElement.lang || 'de')).replace(/\{zeit\}/gi, new Date().toLocaleTimeString(document.documentElement.lang || 'de', { hour: '2-digit', minute: '2-digit' }));
 import { handlePositions } from './viewer.js';
 
 // Strich-Vereinfachung beim Absetzen: höchstens ~0,2 Bildschirmpixel Abweichung, sonst springt

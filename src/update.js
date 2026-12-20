@@ -74,7 +74,9 @@ export async function autoUpdate(app, atStart = false) {
     await downloadUpdate(u);
     app.updatePrompting = true;
     const ok = await modal('Update verfügbar', h('div', { style: { whiteSpace: 'pre-wrap', maxWidth: '420px' } },
-      `Inkora ${u.version} ist heruntergeladen (installiert: ${u.currentVersion}).${updateNotes(u) ? '\n\n' + updateNotes(u) : ''}\n\nJetzt installieren? Inkora startet dafür neu.`),
+      h('div', {}, `Inkora ${u.version} ist heruntergeladen (installiert: ${u.currentVersion}).`),
+      updateNotes(u) ? h('div.notr', { style: { margin: '12px 0' } }, updateNotes(u)) : null,
+      h('div', { style: { marginTop: '12px' } }, 'Jetzt installieren? Inkora startet dafür neu.')),
     [{ label: 'Später', value: false }, { label: 'Jetzt installieren', value: true, primary: true }]);
     app.updatePrompting = false;
     if (!ok) return;

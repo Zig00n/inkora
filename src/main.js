@@ -1690,7 +1690,7 @@ class App {
     })));
     const pop = h('div.note-pop', { style: { left: Math.min(innerWidth - 280, r.right + 8) + 'px', top: Math.min(innerHeight - 240, r.top) + 'px', background: shade(a.color) } },
       ta,
-      h('div.row', {}, colors, h('div.spacer'), h('span', {}, a.created ? new Date(a.created).toLocaleString('de-DE') : ''),
+      h('div.row', {}, colors, h('div.spacer'), h('span', {}, a.created ? new Date(a.created).toLocaleString(document.documentElement.lang || 'de') : ''),
         iconBtn('Trash2', 'Notiz löschen', () => { page.annots = page.annots.filter((q) => q.id !== id); viewer.doc.pushUndo(snap); close(true); }, { small: true }),
         iconBtn('Check', 'Schließen', () => close(), { small: true })));
     const close = (deleted = false) => {

@@ -553,8 +553,8 @@ export class TextEditor {
     this.onInput();
   }
 
-  insertDate() { this.exec('insertText', new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })); }
-  insertTime() { this.exec('insertText', new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })); }
+  insertDate() { this.exec('insertText', new Date().toLocaleDateString(document.documentElement.lang || 'de', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })); }
+  insertTime() { this.exec('insertText', new Date().toLocaleTimeString(document.documentElement.lang || 'de', { hour: '2-digit', minute: '2-digit' })); }
 
   setBoxBg(c) {
     const a = this.annot();

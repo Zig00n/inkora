@@ -354,9 +354,9 @@ function drawInkPlain(ctx, a) {
 /** Länge in pt → Anzeige (mm/cm/m), mit Maßstab 1:scale */
 export function formatLength(pt, scale = 1) {
   const mm = (pt * 25.4) / 72 * scale;
-  if (mm >= 1000) return (mm / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' m';
-  if (mm >= 10) return (mm / 10).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' cm';
-  return mm.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' mm';
+  if (mm >= 1000) return (mm / 1000).toLocaleString(document.documentElement.lang || 'de', { maximumFractionDigits: 2 }) + ' m';
+  if (mm >= 10) return (mm / 10).toLocaleString(document.documentElement.lang || 'de', { maximumFractionDigits: 1 }) + ' cm';
+  return mm.toLocaleString(document.documentElement.lang || 'de', { maximumFractionDigits: 1 }) + ' mm';
 }
 
 function drawMeasure(ctx, a) {

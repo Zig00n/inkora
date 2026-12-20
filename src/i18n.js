@@ -38,6 +38,27 @@ export const RULE_PATTERNS = [
   /^Radius ([\d.,]+) mm$/,
   /^Überschrift (\d)$/,
   /^(#\w+) – ziehen: anordnen · Rechtsklick: ändern, entfernen$/,
+  /^(\d+) Anhang\/Anhänge hinzugefügt$/,
+  /^Breite (.+) – ziehen: anordnen · Rechtsklick: entfernen$/,
+  /^Zeichen „(.+)“ verstehe ich nicht$/,
+  /^Variable „(.+)“ fehlt oben$/,
+  /^Feld (.+) gibt es bei (\d+) Variablen nicht$/,
+  /^Bitte (\d+) bis (\d+) Variablen angeben\.$/,
+  /^(\d+) Seiten gelöscht – Strg\+Z macht es rückgängig$/,
+  /^„(.+)“ konnte nicht eingefügt werden: (.*)$/,
+  /^(\d+) Seite\(n\) eingefügt$/,
+  /^„(.+)“ konnte nicht geöffnet werden: (.*)$/,
+  /^(\d+) Seite\(n\) kopiert$/,
+  /^Inkora enthält (\d+) Bestandteile anderer Urheber\. Sie stehen unter den folgenden Lizenzen:$/,
+  /^(\d+) Einstellungen werden übernommen\. Deine aktuellen Einstellungen werden dabei ersetzt\.$/,
+  /^(\d+) Einstellungen und ein Hintergrundbild werden übernommen\. Deine aktuellen Einstellungen werden dabei ersetzt\.$/,
+  /^(\d+) Treffer$/,
+  /^Neue Version (.+) verfügbar \(installiert: (.+)\)$/,
+  /^Update (.+) heruntergeladen$/,
+  /^Senden hat nicht geklappt: (.*) – bitte später nochmal versuchen\.$/,
+  /^„(.+)“ war bisher „(.+)“ und wurde dort entfernt\.$/,
+  /^Favorit: (.+) – Rechtsklick = entfernen$/,
+  /^Inkora (.+) ist heruntergeladen \(installiert: (.+)\)\.$/,
 ];
 export const KEY_PATTERNS = [/\bStrg\b/g, /\bUmschalt\b/g, /\bEntf\b/g, /\bLeertaste\b/g, /\bMausrad\b/g, /\bBild([↑↓])/g];
 const EN = {
@@ -66,21 +87,59 @@ const EN = {
     'Radius $1 mm',
     'Heading $1',
     '$1 – drag: reorder · right-click: change, remove',
+    "$1 attachment(s) added",
+    "Width $1 – drag: reorder · right-click: remove",
+    "I don’t understand the character “$1”",
+    "Variable “$1” is missing above",
+    "Cell $1 doesn’t exist with $2 variables",
+    "Please enter $1 to $2 variables.",
+    "$1 pages deleted – Ctrl+Z undoes it",
+    "Could not insert “$1”: $2",
+    "$1 page(s) inserted",
+    "Could not open “$1”: $2",
+    "$1 page(s) copied",
+    "Inkora contains $1 components by other authors. They are under the following licenses:",
+    "$1 settings will be applied. Your current settings will be replaced.",
+    "$1 settings and a background image will be applied. Your current settings will be replaced.",
+    "$1 results",
+    "New version $1 available (installed: $2)",
+    "Update $1 downloaded",
+    "Sending didn’t work: $1 – please try again later.",
+    "“$1” was previously “$2” and was removed there.",
+    "Favorite: $1 – right-click = remove",
+    "Inkora $1 has been downloaded (installed: $2).",
   ],
   keys: ['Ctrl', 'Shift', 'Del', 'Space', 'mouse wheel', 'Page$1'],
   paste: 'Paste',
 };
 let L = null; // aktive Sprache (null = Deutsch)
 
-const SKIP = '.notr, .obj-layer, .tb, [contenteditable], .sb-annots, .sb-outline';
+const SKIP = '.notr, .obj-layer, .tb, [contenteditable], .sb-outline';
+
+/** Teil eines zusammengesetzten Textes (Platzhalter, Rest nach einem Präfix) – nur bekannte Texte */
+const part = (x) => { const r = lookup(x.trim()); return r == null ? x : x.replace(x.trim(), r); };
+
+/** Genauer Text, Regel (mit übersetzten Platzhaltern) oder Präfix/Suffix wie „Speichern fehlgeschlagen: …“ */
+function lookup(t) {
+  let r = L.strings[t];
+  if (r == null) RULE_PATTERNS.some((re, i) => re.test(t) && L.rules[i] != null && ((r = t.replace(re, (...m) => L.rules[i].replace(/\$(\d)/g, (_, k) => part(m[k] ?? '')))), true));
+  if (r == null) {
+    const p = L.pre.find((k) => t.startsWith(k) && t.length > k.length);
+    if (p) r = L.strings[p].trimEnd() + p.slice(p.trimEnd().length) + part(t.slice(p.length));
+  }
+  if (r == null) {
+    const q = L.suf.find((k) => t.endsWith(k) && t.length > k.length);
+    if (q) r = part(t.slice(0, -q.length)) + q.slice(0, q.length - q.trimStart().length) + L.strings[q].trimStart();
+  }
+  return r;
+}
 
 function tr(s) {
   const t = s.trim();
   if (!t || !/[A-Za-zÄÖÜäöüß]/.test(t)) return s;
-  let r = L.strings[t];
-  if (r == null) RULE_PATTERNS.some((re, i) => re.test(t) && L.rules[i] != null && ((r = t.replace(re, L.rules[i])), true));
+  let r = lookup(t);
   if (r == null) { // kurze QuickInfo-Form („Stift“ aus „Stift (P)“) oder nur Tastenkürzel
-    if (/^[\w+\-−↑↓ /]+$/.test(t) && /\b(Strg|Umschalt|Entf|Leertaste|Bild[↑↓])\b|Bild[↑↓]/.test(t)) r = t;
+    if (/^[\w+\-−↑↓ /=<>]+$/.test(t) && /\b(Strg|Umschalt|Entf|Leertaste|Bild[↑↓])\b|Bild[↑↓]/.test(t)) r = t;
     else return s;
   }
   KEY_PATTERNS.forEach((re, i) => { r = r.replace(re, L.keys[i] ?? EN.keys[i]); });
@@ -107,6 +166,11 @@ export function initI18n(lang) {
   document.documentElement.lang = lang;
   L = lang === 'en' ? EN : LOCALES[lang] || null;
   if (!L) return lang;
+  // Schlüssel mit Leerzeichen am Rand: auch ohne finden; als Präfix („Fehler: “) bzw. Suffix („ Zacken“) für zusammengesetzte Texte
+  const strings = { ...L.strings }, keys = Object.keys(L.strings).filter((k) => k !== k.trim() && k.trim());
+  for (const k of keys) strings[k.trim()] ??= L.strings[k].trim();
+  const byLen = (a, b) => b.length - a.length;
+  L = { ...L, strings, pre: keys.filter((k) => /\s$/.test(k)).sort(byLen), suf: keys.filter((k) => /^\s/.test(k)).sort(byLen) };
   walk(document.body);
   new MutationObserver((ms) => {
     for (const m of ms) {
