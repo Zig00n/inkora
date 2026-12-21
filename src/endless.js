@@ -69,12 +69,12 @@ export function thumbBox(doc, p) {
 }
 
 /** Bereiche [von, bis, Art], die nicht zerschnitten werden sollen. Text zählt zeilenweise, damit lange Felder umbrechen können */
-function spans(annots, axis) {
+function spans(annots) {
   const out = [];
   for (const a of annots) {
     const b = visibleBox(a);
-    if (a.type === 'text' && axis === 'y') for (const [t, e] of textMetrics(a).lines) out.push([a.y + t, a.y + e, 'text']);
-    else { const kind = ['line', 'rect', 'ellipse'].includes(a.type) ? 'shape' : a.type; out.push(axis === 'y' ? [b.y, b.y + b.h, kind] : [b.x, b.x + b.w, kind]); }
+    if (a.type === 'text') for (const [t, e] of textMetrics(a).lines) out.push([a.y + t, a.y + e, 'text']);
+    else out.push([b.y, b.y + b.h, ['line', 'rect', 'ellipse'].includes(a.type) ? 'shape' : a.type]);
   }
   return out;
 }
@@ -130,7 +130,7 @@ export function sheetsFor(p, [pw, ph]) {
   const W = pw / k, H = ph / k, m = MARGIN / k, side = EDGE / k;
   if (!c) return [{ k, x: x0, y: y0, w: W, h: H, clip: { x: x0, y: y0, w: W, h: H }, runs: [] }];
   const x = Math.min(Math.max(x0, c.r + side - W), c.l - side), top = Math.min(y0, c.t - m);
-  const cuts = findCuts(spans(p.annots, 'y').map(([a, b, f]) => [a - top, b - top, f]), c.b - top, (first) => H - (first ? m : 2 * m)).map((q) => q + top);
+  const cuts = findCuts(spans(p.annots).map(([a, b, f]) => [a - top, b - top, f]), c.b - top, (first) => H - (first ? m : 2 * m)).map((q) => q + top);
   const sheets = cuts.slice(0, -1).map((y, i) => {
     const sy = y - (i ? m : 0), end = i + 2 === cuts.length ? sy + H : cuts[i + 1];
     return { k, x, y: sy, w: W, h: H, clip: { x, y, w: W, h: end - y }, runs: [] };
@@ -172,7 +172,7 @@ export function rasterRegions(annots, size, scale) {
     const x = Math.max(0, r.x), y = Math.max(0, r.y), w = Math.min(size.w, r.x + r.w) - x, h = Math.min(size.h, r.y + r.h) - y;
     if (w <= 0 || h <= 0) continue;
     const band = Math.max(300, Math.min(2000, PIX / (w * scale * scale)));
-    const ys = h > band ? findCuts(spans(annots, 'y').map(([a, b, f]) => [a - y, b - y, f]), h, () => band) : [0, h];
+    const ys = h > band ? findCuts(spans(annots).map(([a, b, f]) => [a - y, b - y, f]), h, () => band) : [0, h];
     for (let i = 0; i + 1 < ys.length; i++) {
       const q = { x, y: y + ys[i], w, h: ys[i + 1] - ys[i] };
       out.push({ ...q, scale: Math.min(scale, Math.sqrt(PIX / (q.w * q.h)), 16000 / Math.max(q.w, q.h)) });

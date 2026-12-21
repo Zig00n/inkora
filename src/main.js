@@ -227,8 +227,10 @@ class App {
     doc.listeners.add(() => this.onDocDirty(doc));
     this.activate(doc);
     requestAnimationFrame(() => {
+      const top = v.el.scrollTop < 1;
       v.fitWidth(true);
       if (v.zoom > 1.6) v.setZoom(1.6);
+      if (top) v.el.scrollTop = 0; // der Zoom hält die Fenstermitte fest, ein frisch geöffnetes Dokument beginnt aber oben
     });
   }
 
