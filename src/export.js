@@ -408,7 +408,11 @@ async function addOverview(pdfDoc, p, sheets, area, [pw, ph], write, form) {
   // Namen so groß, wie die Kästchen es zulassen; bei sehr vielen Blättern sieht man sie erst beim Hineinzoomen
   const size = Math.min(10, 0.3 * Math.min(...sheets.map((s) => s.tile.core.w * k)), 0.4 * Math.min(...sheets.map((s) => s.tile.core.h * k)));
   ops += `q 0.427 0.29 1 RG 0.427 0.29 1 rg ${f5(size * 0.11)} w [${f5(size * 0.5)} ${f5(size * 0.3)}] 0 d\n`;
-  for (const { tile: { core: c } } of sheets) ops += `${f5(X(c.x))} ${f5(Y(c.y + c.h))} ${f5(c.w * k)} ${f5(c.h * k)} re S\n`;
+  const edge = (x0, y0, x1, y1) => `${f5(X(x0))} ${f5(Y(y0))} m ${f5(X(x1))} ${f5(Y(y1))} l S\n`;
+  for (const { tile: { core: c, left, up } } of sheets) { // gemeinsame Kanten nur einmal, sonst füllen sich die Lücken der Strichelung
+    const r = c.x + c.w, u = c.y + c.h;
+    ops += (up ? '' : edge(c.x, c.y, r, c.y)) + (left ? '' : edge(c.x, c.y, c.x, u)) + edge(r, c.y, r, u) + edge(c.x, u, r, u);
+  }
   ops += 'Q\n' + await write(page, t('Übersicht'), 28, 44, 16, '#1b1b1f', { bold: true }) + await write(page, t('So liegen die Blätter nebeneinander.'), 28, 61, 10, '#6b7080');
   setContent(pdfDoc, page, ops);
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
