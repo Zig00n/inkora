@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "Página infinita (cresce ao escrever)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Cresce para a direita e para baixo. Só a parte usada é salva, no mínimo um A4.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Cresce em todas as direções ao escrever. Só a parte usada é salva, no mínimo um A4.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "Inserir página infinita (cresce ao escrever)",
     "Neue endlose Seite…": "Nova página infinita…",
     "Eine durchgehende Seite": "Uma única página contínua",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Com um formato de papel, a página é dividida entre linhas e desenhos para que nada seja cortado.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "Com um formato de papel, toda a largura é reduzida para caber em uma folha. Para baixo, continua entre as linhas na folha seguinte.",
     "Endlose Seite exportieren": "Exportar página infinita",
     "Ausgeben als": "Formato de saída",
     "Endlose Seite ausgeben als": "Formato da página infinita",

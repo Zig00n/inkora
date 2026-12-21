@@ -32,15 +32,16 @@ export const patternKey = (p) => (p && typeof p === 'object' ? JSON.stringify(p)
 export const patternList = (s) => s.patterns || Object.keys(PATTERNS);
 
 /** Musterlinien in Seiten-Koordinaten (y nach unten) – genutzt für Bildschirm UND PDF-Export. */
-/** endless: läuft unten ohne Rand weiter (endlose Seite); clip: Punkte nur in diesem Ausschnitt erzeugen */
-export function patternShapes(pattern, w, h, { endless = false, clip = null } = {}) {
+/** endless: endlose Seite (siehe endlessShapes); clip: Punkte nur in diesem Ausschnitt erzeugen */
+export function patternShapes(pattern, w, h, { endless = false, clip = null, at, gap } = {}) {
+  if (endless) return endlessShapes(pattern, clip || { x: 0, y: 0, w, h }, at, gap);
   const lines = [], dots = [];
   const light = '#c9d3e3', red = '#f0a8a8';
   const mm = 72 / 25.4;
   const inX = (x) => !clip || (x > clip.x - 5 && x < clip.x + clip.w + 5), inY = (y) => !clip || (y > clip.y - 5 && y < clip.y + clip.h + 5);
   if (pattern && typeof pattern === 'object') {
     const c = pattern.color || light, lw = +pattern.lw || 0.6, step = Math.max(2, +pattern.step || 8) * mm;
-    const top = (+pattern.top || 0) * mm, bottom = h - (endless ? 0 : (+pattern.bottom || 0) * mm);
+    const top = (+pattern.top || 0) * mm, bottom = h - (+pattern.bottom || 0) * mm;
     if (pattern.type === 'lines') for (let y = top || step; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c, lw });
     if (pattern.type === 'grid') {
       for (let x = step; x < w; x += step) lines.push({ x1: x, y1: top, x2: x, y2: bottom, c, lw });
@@ -53,11 +54,11 @@ export function patternShapes(pattern, w, h, { endless = false, clip = null } = 
   if (pattern === 'lined' || pattern === 'narrow' || pattern === 'cornell') {
     const step = pattern === 'narrow' ? 7 * mm : 9 * mm;
     const top = pattern === 'cornell' ? 30 * mm : 25 * mm;
-    const bottom = endless ? h : pattern === 'cornell' ? h - 45 * mm : h - 12 * mm;
+    const bottom = pattern === 'cornell' ? h - 45 * mm : h - 12 * mm;
     for (let y = top; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c: light, lw: 0.7 });
     if (pattern === 'cornell') {
       lines.push({ x1: 62 * mm, y1: top - step, x2: 62 * mm, y2: bottom, c: red, lw: 1 });
-      if (!endless) lines.push({ x1: 0, y1: bottom + 4 * mm, x2: w, y2: bottom + 4 * mm, c: red, lw: 1 });
+      lines.push({ x1: 0, y1: bottom + 4 * mm, x2: w, y2: bottom + 4 * mm, c: red, lw: 1 });
     } else {
       lines.push({ x1: 25 * mm, y1: 0, x2: 25 * mm, y2: h, c: red, lw: 0.9 });
     }
@@ -69,17 +70,55 @@ export function patternShapes(pattern, w, h, { endless = false, clip = null } = 
     const step = 5 * mm;
     for (let x = step; x < w; x += step) if (inX(x)) for (let y = step; y < h; y += step) if (inY(y)) dots.push({ x, y, r: 0.7, c: '#a9b4c6' });
   } else if (pattern === 'music') {
-    const gap = 2 * mm, staffGap = 14 * mm;
-    for (let y = 22 * mm; y + 4 * gap < h - (endless ? 0 : 15 * mm); y += 4 * gap + staffGap) {
-      for (let k = 0; k < 5; k++) lines.push({ x1: 15 * mm, y1: y + k * gap, x2: w - 15 * mm, y2: y + k * gap, c: '#8892a3', lw: 0.6 });
+    const space = 2 * mm, staffGap = 14 * mm;
+    for (let y = 22 * mm; y + 4 * space < h - 15 * mm; y += 4 * space + staffGap) {
+      for (let k = 0; k < 5; k++) lines.push({ x1: 15 * mm, y1: y + k * space, x2: w - 15 * mm, y2: y + k * space, c: '#8892a3', lw: 0.6 });
     }
+  }
+  return { lines, dots };
+}
+
+/** Hintergrund einer endlosen Seite: läuft in alle Richtungen weiter, ohne Kopf- und Fußbereich, und wird nur für den
+ *  Bereich B berechnet. at: ursprüngliche Lage der Ecke (0, 0), wenn die Seite zum Speichern verschoben wurde – sonst
+ *  rutschte das Gitter unter der Schrift weg. gap: sind die Linien enger (weit herausgezoomt), nur jede 2., 5., 10. … */
+function endlessShapes(pattern, B, [ax, ay] = [0, 0], gap = 0) {
+  const lines = [], dots = [], mm = 72 / 25.4, light = '#c9d3e3', red = '#f0a8a8';
+  const steps = (first, step, from, size) => {
+    step *= [1, 2, 5, 10, 20, 50, 100].find((n) => step * n >= gap) || 200;
+    const out = [];
+    for (let i = Math.ceil((from - first) / step); first + i * step <= from + size; i++) out.push(first + i * step);
+    return out;
+  };
+  const xs = (first, step) => steps(first - ax, step, B.x, B.w), ys = (first, step) => steps(first - ay, step, B.y, B.h);
+  const row = (y, c, lw) => lines.push({ x1: B.x, y1: y, x2: B.x + B.w, y2: y, c, lw });
+  const col = (x, c, lw) => lines.push({ x1: x, y1: B.y, x2: x, y2: B.y + B.h, c, lw });
+  const edge = (x, c, lw) => { if (x - ax >= B.x && x - ax <= B.x + B.w) col(x - ax, c, lw); }; // Randlinie
+  const grid = (sx, sy, r, c) => { const Y = ys(sy, sx); for (const x of xs(sx, sx)) for (const y of Y) dots.push({ x, y, r, c }); };
+  if (pattern && typeof pattern === 'object') {
+    const c = pattern.color || light, lw = +pattern.lw || 0.6, step = Math.max(2, +pattern.step || 8) * mm, first = (+pattern.top || 0) * mm || step;
+    if (pattern.type === 'grid') for (const x of xs(step, step)) col(x, c, lw);
+    if (pattern.type === 'lines' || pattern.type === 'grid') for (const y of ys(first, step)) row(y, c, lw);
+    if (pattern.type === 'dots') grid(step, first, lw, c);
+    if (+pattern.margin > 0) edge(pattern.margin * mm, pattern.marginColor || red, 0.9);
+  } else if (pattern === 'lined' || pattern === 'narrow' || pattern === 'cornell') {
+    for (const y of ys((pattern === 'cornell' ? 30 : 25) * mm, (pattern === 'narrow' ? 7 : 9) * mm)) row(y, light, 0.7);
+    if (pattern === 'cornell') edge(62 * mm, red, 1); else edge(25 * mm, red, 0.9);
+  } else if (pattern === 'grid' || pattern === 'grid10') {
+    const step = (pattern === 'grid10' ? 10 : 5) * mm;
+    for (const x of xs(step, step)) col(x, light, 0.5);
+    for (const y of ys(step, step)) row(y, light, 0.5);
+  } else if (pattern === 'dots') grid(5 * mm, 5 * mm, 0.7, '#a9b4c6');
+  else if (pattern === 'music') {
+    const space = 2 * mm, all = 4 * space;
+    for (const y of steps(22 * mm - ay, all + 14 * mm, B.y - all, B.h + all)) for (let k = 0; k < 5; k++) if (y + k * space >= B.y && y + k * space <= B.y + B.h) row(y + k * space, '#8892a3', 0.6);
   }
   return { lines, dots };
 }
 
 export function drawPattern(ctx, pattern, w, h, opts) {
   ctx.fillStyle = pattern?.paper || '#fff';
-  ctx.fillRect(0, 0, w, h);
+  const f = opts?.clip || { x: 0, y: 0, w, h };
+  ctx.fillRect(f.x, f.y, f.w, f.h);
   const { lines, dots } = patternShapes(pattern, w, h, opts);
   for (const l of lines) {
     ctx.strokeStyle = l.c;

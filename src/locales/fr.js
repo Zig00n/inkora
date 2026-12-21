@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "Page sans fin (s’agrandit en écrivant)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "S’agrandit vers la droite et vers le bas. Seule la partie utilisée est enregistrée, au minimum un A4.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "S’agrandit dans toutes les directions en écrivant. Seule la partie utilisée est enregistrée, au minimum un A4.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "Insérer une page sans fin (s’agrandit en écrivant)",
     "Neue endlose Seite…": "Nouvelle page sans fin…",
     "Eine durchgehende Seite": "Une seule page continue",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Avec un format de papier, la page est divisée entre les lignes et les dessins afin que rien ne soit coupé.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "Avec un format de papier, toute la largeur est réduite pour tenir sur une feuille. Vers le bas, la suite continue entre les lignes sur la feuille suivante.",
     "Endlose Seite exportieren": "Exporter la page sans fin",
     "Ausgeben als": "Format de sortie",
     "Endlose Seite ausgeben als": "Format de la page sans fin",

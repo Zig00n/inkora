@@ -2,6 +2,7 @@
 import { h, icon, iconBtn, menu, modal, uid, debounce, escapeHtml } from './util.js';
 import { addAttachment, saveAttachment } from './features.js';
 import { renderFullPage } from './export.js';
+import { thumbBox } from './endless.js';
 import { pdfjs } from './doc.js';
 
 const TYPE_NAMES = { ink: 'Freihand', line: 'Linie', rect: 'Rechteck', ellipse: 'Ellipse', text: 'Text', note: 'Notiz', stamp: 'Stempel', image: 'Bild', markup: 'Textmarkierung', label: 'Beschriftung' };
@@ -189,9 +190,9 @@ export class Sidebar {
     if (!doc) return p.append(h('div.empty-hint', {}, 'Kein Dokument geöffnet'));
     const W = Math.max(80, this.el.clientWidth - 60);
     doc.pages.forEach((pg, i) => {
-      const size = doc.fitSize(pg);
-      const tw = Math.round(Math.min(W, (W * 1.8 * size.w) / size.h)); // sehr hohe (endlose) Seiten schmaler statt endlos lang
-      const holder = h('div', { style: { width: tw + 'px', margin: '0 auto', aspectRatio: size.w + ' / ' + size.h, background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.2)' } });
+      const size = thumbBox(doc, pg);
+      const tw = Math.round(Math.min(W, (W * 1.8 * size.w) / size.h)); // sehr hohe Seiten schmaler statt endlos lang
+      const holder = h('div' + (size.more ? '.more' : ''), { style: { width: tw + 'px', margin: '0 auto', aspectRatio: size.w + ' / ' + size.h, background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.2)' } });
       const cached = this.thumbCache.get(pg.id);
       if (cached && !this.dirtyThumbs.has(pg.id) && cached.w === tw) holder.append(cached.canvas);
       const t = h('div.thumb', {
@@ -235,10 +236,10 @@ export class Sidebar {
     t._rendering = true;
     this.dirtyThumbs.delete(pg.id);
     try {
-      const size = doc.fitSize(pg);
+      const size = thumbBox(doc, pg);
       // endlose Seite: Seitenverhältnis (und damit die Breite) ändert sich beim Schreiben
-      if (pg.grow) { const W = Math.max(80, this.el.clientWidth - 60); t._w = Math.round(Math.min(W, (W * 1.8 * size.w) / size.h)); holder.style.width = t._w + 'px'; holder.style.aspectRatio = size.w + ' / ' + size.h; }
-      const c = await renderFullPage(doc, pg, (t._w / size.w) * Math.min(2, devicePixelRatio || 1));
+      if (pg.grow) { holder.classList.toggle('more', !!size.more); const W = Math.max(80, this.el.clientWidth - 60); t._w = Math.round(Math.min(W, (W * 1.8 * size.w) / size.h)); holder.style.width = t._w + 'px'; holder.style.aspectRatio = size.w + ' / ' + size.h; }
+      const c = await renderFullPage(doc, pg, (t._w / size.w) * Math.min(2, devicePixelRatio || 1), size.clip);
       c.style.width = t._w + 'px';
       this.thumbCache.set(pg.id, { canvas: c, w: t._w });
       holder.innerHTML = '';

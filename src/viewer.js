@@ -2,7 +2,7 @@
 import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
 import { startCrop } from './crop.js';
-import { contentEnd } from './endless.js';
+import { contentBox } from './endless.js';
 import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot, patternKey } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
@@ -67,7 +67,7 @@ export class Viewer {
     this.el.addEventListener('pointerleave', () => this.el.classList.remove('sb-hover'));
     this.pagesEl = h('div.pages');
     this.el.append(this.pagesEl);
-    this.ro = new ResizeObserver(() => { for (const v of this.views.values()) { this.makeRoom(v); this.coverView(v); } });
+    this.ro = new ResizeObserver(() => { for (const v of this.views.values()) { if (this.hasGrow) this.layoutView(v); this.makeRoom(v, true); this.coverView(v); } });
     this.ro.observe(this.el);
     this.io = new IntersectionObserver((ents) => this.onIntersect(ents), { root: this.el, rootMargin: '120% 0px' });
     this.visible = new Set();
@@ -87,6 +87,7 @@ export class Viewer {
   /* ---------- Seiten-DOM mit Modell abgleichen ---------- */
   sync() {
     const seen = new Set();
+    this.hasGrow = this.doc.pages.some((p) => p.grow);
     this.doc.pages.forEach((p, i) => {
       seen.add(p.id);
       let v = this.views.get(p.id);
@@ -170,15 +171,26 @@ export class Viewer {
 
   layoutView(v) {
     const p = this.doc.pageById(v.id);
-    const { w, h: hh } = this.doc.pageSize(p);
-    v.w = w; v.h = hh;
-    v.el.style.width = Math.round(w * this.scale) + 'px';
-    v.el.style.height = Math.round(hh * this.scale) + 'px';
+    const { w, h: hh } = this.doc.pageSize(p), s = this.scale, x = p.x || 0, y = p.y || 0;
+    // endlose Seite links/oben gewachsen (oder wieder kleiner): mitscrollen, damit der Inhalt auf dem Bildschirm stehen bleibt
+    const dx = v.w ? (v.x - x) * s : 0, dy = v.w ? (v.y - y) * s : 0;
+    v.x = x; v.y = y; v.w = w; v.h = hh;
+    v.el.style.width = Math.round(w * s) + 'px';
+    v.el.style.height = Math.round(hh * s) + 'px';
+    v.el.classList.toggle('endless', !!p.grow);
+    // Endlose Seiten beginnen links; was daneben schmaler ist als das Fenster, bleibt beim seitlichen Scrollen in der Mitte stehen
+    const pin = this.hasGrow && Math.round(w * s) <= this.el.clientWidth;
+    Object.assign(v.el.style, { position: pin ? 'sticky' : '', left: pin ? `calc(50% - ${Math.round(w * s) / 2}px)` : '', alignSelf: pin || p.grow ? 'flex-start' : '' });
+    // Ebenen mit px-Lage: ihr Nullpunkt liegt auf dem Nullpunkt der Seite, nicht auf ihrer Ecke
+    for (const l of [v.objL, v.selL]) { const k = l === v.objL && isWebKitGTK ? 1 : s; l.style.left = x ? -x * k + 'px' : ''; l.style.top = y ? -y * k + 'px' : ''; }
+    v.el.style.setProperty('--guide-at', `${-x * s}px ${-y * s}px`);
     v.objL.style.width = w + 'px';
     v.objL.style.height = hh + 'px';
     // WebKitGTK malt skalierte Ebenen nur in Ausgangsgröße und vergrößert dann das Bild (unscharfer Text): dort zoom, das neu setzt
     if (isWebKitGTK) v.objL.style.zoom = this.scale; else v.objL.style.transform = `scale(${this.scale})`;
     this.placeLayers(v);
+    if (dx) this.el.scrollLeft += dx;
+    if (dy) this.el.scrollTop += dy;
   }
 
   /* ---------- Endlose und sehr große Seiten ---------- */
@@ -187,26 +199,31 @@ export class Viewer {
     const r = v.el.getBoundingClientRect(), R = this.el.getBoundingClientRect(), s = this.scale;
     const x = Math.max(0, (R.left - r.left) / s), y = Math.max(0, (R.top - r.top) / s);
     const w = Math.min(v.w, (R.right - r.left) / s) - x, h = Math.min(v.h, (R.bottom - r.top) / s) - y;
-    return w > 0 && h > 0 ? { x, y, w, h } : null;
+    return w > 0 && h > 0 ? { x: x + v.x, y: y + v.y, w, h } : null;
   }
 
-  /** Endlose Seite: rechts und unten immer Platz lassen. extra: Ende des Textfelds, in dem gerade getippt wird;
-   *  shrink: überflüssigen Vorrat wieder abgeben. Der Vorrat ist nur Ansicht, gespeichert wird bis zum Inhalt. */
+  /** Endlose Seite wie in OneNote: Sie füllt immer das Fenster, rechts und unten bleibt hinter dem Inhalt gut eine
+   *  Bildschirmgröße zum Weiterschreiben, links und oben ein schmaler Rand, der mitwächst. Das ist nur Ansicht, gespeichert
+   *  wird bis zum Inhalt. shrink: Überflüssiges wieder abgeben, aber nie, was gerade zu sehen ist ('fit': auch das);
+   *  extra: Ende des Textfelds, in dem gerade getippt wird */
   makeRoom(v, shrink = false, extra = null) {
     const p = this.doc.pageById(v.id);
     if (!p?.grow) return;
-    const cw = (this.el.clientWidth || 1000) / this.scale, ch = (this.el.clientHeight || 800) / this.scale;
-    const c = contentEnd(p), s = this.seen(v);
-    const r = Math.max(c.r, extra?.r || 0), b = Math.max(c.b, extra?.b || 0);
-    // nach unten zum Weiterscrollen nur, wenn keine Seite folgt – sonst käme man nie zu ihr
-    const last = this.doc.pages[this.doc.pages.length - 1] === p;
-    const need = (have, base, end, view, room) => {
-      const min = Math.max(base, end + 0.4 * room, view + 0.15 * room), aim = Math.max(base, end + 1.2 * room, view + 0.8 * room);
-      return have < min || (shrink && have > aim + 1.5 * room) ? Math.ceil(aim) : have;
+    const px = 1 / this.scale, cw = (this.el.clientWidth || 1000) * px, ch = (this.el.clientHeight || 800) * px;
+    const none = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }, c = contentBox(p) || none, s = shrink === true ? this.seen(v) : null;
+    const X = p.x || 0, Y = p.y || 0, r = Math.max(c.r, extra?.r ?? c.r), b = Math.max(c.b, extra?.b ?? c.b);
+    const low = (have, end, view) => {
+      const aim = Math.min(0, Math.floor(end - Math.max(24, 32 * px)));
+      return have > Math.min(0, end - 12 * px) ? aim : shrink && have < aim - 1 ? Math.max(have, Math.min(aim, view)) : have;
     };
-    const w = need(p.w, p.base[0], r, s ? s.x + cw : cw, cw), h = need(p.h, p.base[1], b, s && last ? s.y + s.h : 0, ch);
-    if (w === p.w && h === p.h) return;
-    p.w = w; p.h = h;
+    const high = (have, base, end, from, view, room) => {
+      const fill = Math.max(base, from + room), aim = Math.max(fill, Math.ceil(end + 1.1 * room));
+      return have < Math.max(fill, end + 0.8 * room) - 0.01 ? aim : shrink && have > aim + 1 ? Math.min(have, Math.max(aim, view)) : have;
+    };
+    const x = low(X, c.l, s ? s.x : 0), y = low(Y, c.t, s ? s.y : 0);
+    const w = high(X + p.w, p.base[0], r, x, s ? s.x + s.w : 0, cw) - x, h = high(Y + p.h, p.base[1], b, y, s ? s.y + s.h : 0, ch) - y;
+    if (x === X && y === Y && Math.abs(w - p.w) < 0.01 && Math.abs(h - p.h) < 0.01) return;
+    Object.assign(p, { x, y, w, h });
     this.layoutView(v);
     this.coverView(v);
     // geteilte Ansicht: dieselbe Seite in der anderen Hälfte
@@ -218,10 +235,10 @@ export class Viewer {
   /** Ausschnitt, den die Zeichenflächen und Strich-Ebenen abdecken: das Sichtbare und etwas drumherum */
   windowFor(v) {
     if (!this.windowed(v)) return null;
-    const s = this.seen(v) || { x: 0, y: 0, w: Math.min(v.w, 900), h: Math.min(v.h, 900) };
+    const s = this.seen(v) || { x: v.x, y: v.y, w: Math.min(v.w, 900), h: Math.min(v.h, 900) };
     const cw = this.el.clientWidth / this.scale || s.w, ch = this.el.clientHeight / this.scale || s.h;
-    const x = Math.max(0, s.x - 0.15 * cw), y = Math.max(0, s.y - 0.3 * ch);
-    return { x, y, w: Math.min(v.w, s.x + s.w + 0.15 * cw) - x, h: Math.min(v.h, s.y + s.h + 0.3 * ch) - y };
+    const x = Math.max(v.x, s.x - 0.15 * cw), y = Math.max(v.y, s.y - 0.3 * ch);
+    return { x, y, w: Math.min(v.x + v.w, s.x + s.w + 0.15 * cw) - x, h: Math.min(v.y + v.h, s.y + s.h + 0.3 * ch) - y };
   }
   /** Zeigt der Ausschnitt noch alles Sichtbare? Sonst neu zeichnen */
   coverView(v) {
@@ -229,17 +246,17 @@ export class Viewer {
     const s = this.seen(v), q = v.win;
     if (!s) return;
     const mx = 0.03 * s.w, my = 0.08 * s.h; // etwas früher, damit beim Scrollen kein leerer Streifen aufblitzt
-    if (q && Math.max(0, s.x - mx) >= q.x && Math.max(0, s.y - my) >= q.y && Math.min(v.w, s.x + s.w + mx) <= q.x + q.w + 0.01 && Math.min(v.h, s.y + s.h + my) <= q.y + q.h + 0.01) return;
+    if (q && Math.max(v.x, s.x - mx) >= q.x - 0.01 && Math.max(v.y, s.y - my) >= q.y - 0.01 && Math.min(v.x + v.w, s.x + s.w + mx) <= q.x + q.w + 0.01 && Math.min(v.y + v.h, s.y + s.h + my) <= q.y + q.h + 0.01) return;
     this.renderPage(v);
   }
   placeLayers(v, pdfC = v.pdfC) {
     const q = v.win, a = this.area(v), svgs = [v.hlS, v.inkS, v.hlL, v.inkL];
-    const st = q ? { left: (q.x / v.w) * 100 + '%', top: (q.y / v.h) * 100 + '%', width: (q.w / v.w) * 100 + '%', height: (q.h / v.h) * 100 + '%' } : { left: '', top: '', width: '', height: '' };
+    const st = q ? { left: ((q.x - v.x) / v.w) * 100 + '%', top: ((q.y - v.y) / v.h) * 100 + '%', width: (q.w / v.w) * 100 + '%', height: (q.h / v.h) * 100 + '%' } : { left: '', top: '', width: '', height: '' };
     for (const c of [pdfC, v.hlC, v.inkC, ...svgs]) Object.assign(c.style, st);
     for (const s of svgs) s.setAttribute('viewBox', `${a.x} ${a.y} ${a.w} ${a.h}`);
   }
   /** Maße der Zeichenflächen in pt samt Lage auf der Seite */
-  area(v) { return v.win || { x: 0, y: 0, w: v.w, h: v.h }; }
+  area(v) { return v.win || { x: v.x, y: v.y, w: v.w, h: v.h }; }
 
   /* ---------- Rendering ---------- */
   onIntersect(ents) {
@@ -304,7 +321,7 @@ export class Viewer {
       } else {
         const ctx = canvas.getContext('2d');
         ctx.setTransform(s, 0, 0, s, -q.x * s, -q.y * s);
-        drawPattern(ctx, p.pattern, v.w, v.h, { endless: p.grow, clip: v.win });
+        drawPattern(ctx, p.pattern, v.w, v.h, { endless: p.grow, clip: v.win, gap: 4 / this.scale });
       }
     } catch (e) {
       if (e?.name !== 'RenderingCancelledException') console.error(e);
@@ -522,11 +539,11 @@ export class Viewer {
       B('BringToFront', 'In den Vordergrund', 'front'), B('SendToBack', 'In den Hintergrund', 'back'), B('Trash2', 'Löschen (Entf)', 'delete'));
     v.selL.append(m);
     // über der Auswahl, sonst darunter; nie außerhalb der Seite
-    const W = v.w * s, H = v.h * s, mw = m.offsetWidth, mh = m.offsetHeight;
+    const X = v.x * s, Y = v.y * s, W = X + v.w * s, H = Y + v.h * s, mw = m.offsetWidth, mh = m.offsetHeight;
     let top = u.y * s - mh - 14;
-    if (top < 2) top = (u.y + u.h) * s + 14;
-    if (top + mh > H - 2) top = Math.max(2, u.y * s + 8);
-    m.style.left = clamp((u.x + u.w / 2) * s - mw / 2, 2, Math.max(2, W - mw - 2)) + 'px';
+    if (top < Y + 2) top = (u.y + u.h) * s + 14;
+    if (top + mh > H - 2) top = Math.max(Y + 2, u.y * s + 8);
+    m.style.left = clamp((u.x + u.w / 2) * s - mw / 2, X + 2, Math.max(X + 2, W - mw - 2)) + 'px';
     m.style.top = top + 'px';
   }
 
@@ -542,7 +559,7 @@ export class Viewer {
     for (const v of this.views.values()) {
       const r = v.el.getBoundingClientRect();
       if (rect.top + ay >= r.top - 10 && rect.top + ay <= r.bottom + 10) {
-        ref = { v, px: (rect.left + ax - r.left) / this.scale, py: (rect.top + ay - r.top) / this.scale };
+        ref = { v, px: (rect.left + ax - r.left) / this.scale + v.x, py: (rect.top + ay - r.top) / this.scale + v.y };
         break;
       }
     }
@@ -554,8 +571,8 @@ export class Viewer {
     }
     if (ref) {
       const r = ref.v.el.getBoundingClientRect();
-      this.el.scrollLeft += r.left + ref.px * this.scale - (rect.left + ax);
-      this.el.scrollTop += r.top + ref.py * this.scale - (rect.top + ay);
+      this.el.scrollLeft += r.left + (ref.px - ref.v.x) * this.scale - (rect.left + ax);
+      this.el.scrollTop += r.top + (ref.py - ref.v.y) * this.scale - (rect.top + ay);
     }
     this.renderSelection();
     this.updateGuides();
@@ -570,9 +587,10 @@ export class Viewer {
     this.app.onZoomChanged?.(this);
   }
 
-  fitWidth() {
+  /** open: gerade geöffnet – eine breit beschriebene endlose Seite dann lesbar groß statt ganz im Bild */
+  fitWidth(open = false) {
     const two = this.el.classList.contains('two-up') && this.doc.pages.length > 1;
-    const maxW = Math.max(...this.doc.pages.map((p) => this.doc.fitSize(p).w)) * (two ? 2 : 1);
+    const maxW = Math.max(...this.doc.pages.map((p) => (open && p.grow ? p.base[0] : this.doc.fitSize(p).w))) * (two ? 2 : 1);
     const avail = this.el.clientWidth - (two ? 3 : 2) * this.gap() - 4;
     this.setZoom(avail / (maxW * CSS_UNIT));
     this.toLeftEdge();
@@ -580,7 +598,9 @@ export class Viewer {
   /** Endlose Seite ist breiter als das Fenster: an ihren linken Rand, dort beginnt der Inhalt */
   toLeftEdge() {
     const p = this.doc.pages[this.current], v = p?.grow && this.views.get(p.id);
-    if (v) this.el.scrollLeft += v.el.getBoundingClientRect().left - this.el.getBoundingClientRect().left - this.gap();
+    if (!v) return;
+    this.makeRoom(v, 'fit');
+    this.el.scrollLeft += v.el.getBoundingClientRect().left - this.el.getBoundingClientRect().left - (this.el.classList.contains('two-up') ? this.gap() : 0);
   }
   fitPage() {
     const p = this.doc.pages[this.current] || this.doc.pages[0];
@@ -623,7 +643,7 @@ export class Viewer {
     if (this.scrollRaf) return;
     this.scrollRaf = requestAnimationFrame(() => {
       this.scrollRaf = 0;
-      for (const id of this.visible) { const v = this.views.get(id); if (v) { this.makeRoom(v); this.coverView(v); } }
+      for (const id of this.visible) { const v = this.views.get(id); if (v) this.coverView(v); }
       if (this.solo) return;
       const r = this.el.getBoundingClientRect();
       const mid = r.top + r.height * 0.4;
@@ -655,6 +675,8 @@ export class Viewer {
     const top = v.el.offsetTop - this.pad().top + (block === 'center' ? -(this.el.clientHeight - v.el.offsetHeight) / 2 : 0);
     this.el.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
     this.current = this.doc.pageIndex(p.id);
+    const r = v.el.getBoundingClientRect(), R = this.el.getBoundingClientRect();
+    if (p.grow && (r.right <= R.left || r.left >= R.right)) this.toLeftEdge(); // von einer breiteren Seite kommend: lag seitlich außerhalb
     this.app.onCurrentPageChanged?.(this);
   }
 
@@ -662,7 +684,7 @@ export class Viewer {
   scrollToPoint(pageId, x, y) {
     const v = this.views.get(pageId);
     if (!v) return;
-    this.el.scrollTo({ top: v.el.offsetTop + y * this.scale - this.el.clientHeight / 3, left: v.el.offsetLeft + x * this.scale - this.el.clientWidth / 2 });
+    this.el.scrollTo({ top: v.el.offsetTop + (y - v.y) * this.scale - this.el.clientHeight / 3, left: v.el.offsetLeft + (x - v.x) * this.scale - this.el.clientWidth / 2 });
   }
 
   flashRect(pageId, r) {
@@ -677,7 +699,7 @@ export class Viewer {
   /** Bildschirmposition → Seitenkoordinaten */
   toPage(v, clientX, clientY) {
     const r = v.el.getBoundingClientRect();
-    return [(clientX - r.left) / this.scale, (clientY - r.top) / this.scale];
+    return [(clientX - r.left) / this.scale + v.x, (clientY - r.top) / this.scale + v.y];
   }
   viewAt(clientX, clientY) {
     const el = document.elementFromPoint(clientX, clientY)?.closest('.page');

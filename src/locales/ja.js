@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "無限ページ（書くと広がる）",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "右と下に広がります。保存されるのは使用した部分だけですが、最小でも A4 です。",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "書くとあらゆる方向に広がります。保存されるのは使用した部分だけですが、最小でも A4 です。",
     "Endlose Seite einfügen (wächst beim Schreiben)": "無限ページを挿入（書くと広がる）",
     "Neue endlose Seite…": "新しい無限ページ…",
     "Eine durchgehende Seite": "1 枚の連続ページ",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "用紙サイズを選ぶと、何も途切れないように行や図の間でページが分割されます。",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "用紙サイズを選ぶと、横幅全体が 1 枚に収まるように縮小されます。下方向は行の間で区切られ、次の用紙に続きます。",
     "Endlose Seite exportieren": "無限ページをエクスポート",
     "Ausgeben als": "出力形式",
     "Endlose Seite ausgeben als": "無限ページの出力形式",

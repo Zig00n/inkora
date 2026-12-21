@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "Eindeloze pagina (groeit tijdens het schrijven)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Groeit naar rechts en naar beneden mee. Alleen het gebruikte deel wordt opgeslagen, maar minstens A4.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Groeit tijdens het schrijven in alle richtingen mee. Alleen het gebruikte deel wordt opgeslagen, maar minstens A4.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "Eindeloze pagina invoegen (groeit tijdens het schrijven)",
     "Neue endlose Seite…": "Nieuwe eindeloze pagina…",
     "Eine durchgehende Seite": "Eén doorlopende pagina",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Bij een papierformaat wordt de pagina tussen regels en tekeningen opgesplitst, zodat er niets wordt doorgesneden.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "Bij een papierformaat wordt de hele breedte verkleind tot één vel. Naar beneden gaat het tussen de regels verder op het volgende vel.",
     "Endlose Seite exportieren": "Eindeloze pagina exporteren",
     "Ausgeben als": "Uitvoeren als",
     "Endlose Seite ausgeben als": "Eindeloze pagina uitvoeren als",

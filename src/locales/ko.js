@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "무한 페이지 (쓰는 만큼 커짐)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "오른쪽과 아래로 커집니다. 사용한 부분만 저장되며 최소 크기는 A4입니다.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "쓰는 만큼 모든 방향으로 커집니다. 사용한 부분만 저장되며 최소 크기는 A4입니다.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "무한 페이지 삽입 (쓰는 만큼 커짐)",
     "Neue endlose Seite…": "새 무한 페이지…",
     "Eine durchgehende Seite": "하나로 이어진 페이지",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "용지 크기를 선택하면 아무것도 잘리지 않도록 줄과 그림 사이에서 페이지가 나뉩니다.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "용지 크기를 선택하면 전체 너비가 한 장에 맞게 축소됩니다. 아래쪽은 줄 사이에서 나뉘어 다음 장으로 이어집니다.",
     "Endlose Seite exportieren": "무한 페이지 내보내기",
     "Ausgeben als": "출력 형식",
     "Endlose Seite ausgeben als": "무한 페이지 출력 형식",

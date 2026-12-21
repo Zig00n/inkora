@@ -20,11 +20,11 @@ function isClosed(a) {
 }
 
 /** Umschlossene Fläche um (x, y) → Vieleck in Seitenkoordinaten; null = offen; 'line' = auf einem Strich */
-export function enclosedArea(page, full, x, y) {
+export function enclosedArea(page, full, x, y) { // full: Fläche der Seite { x, y, w, h }
   // sehr große Seiten: nur die Umgebung absuchen, sonst wird das Bild zu grob
   const R = 900, big = full.w * full.h > 4 * R * R;
-  const ox = big ? Math.max(0, x - R) : 0, oy = big ? Math.max(0, y - R) : 0;
-  const size = big ? { w: Math.min(full.w, x + R) - ox, h: Math.min(full.h, y + R) - oy } : full;
+  const ox = big ? Math.max(full.x, x - R) : full.x, oy = big ? Math.max(full.y, y - R) : full.y;
+  const size = big ? { w: Math.min(full.x + full.w, x + R) - ox, h: Math.min(full.y + full.h, y + R) - oy } : full;
   const k = Math.min(PX, Math.sqrt(6e6 / (size.w * size.h)));
   const W = Math.ceil(size.w * k), H = Math.ceil(size.h * k);
   const c = document.createElement('canvas');
@@ -97,7 +97,7 @@ export function fillAt(app, viewer, pageId, x, y) {
   };
   const closed = inside.find(isClosed);
   if (closed) return paint(closed);
-  const region = enclosedArea(page, doc.pageSize(page), x, y);
+  const region = enclosedArea(page, { x: page.x || 0, y: page.y || 0, ...doc.pageSize(page) }, x, y);
   if (Array.isArray(region)) {
     doc.checkpoint();
     page.annots.unshift({ id: uid(), type: 'ink', straight: true, closed: true, points: region, color: o.color, width: 0, fill: o.color, fillOp: o.opacity });

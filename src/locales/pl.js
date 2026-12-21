@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "Strona bez końca (rośnie podczas pisania)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Rośnie w prawo i w dół. Zapisywana jest tylko wykorzystana część, ale co najmniej A4.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Rośnie podczas pisania we wszystkich kierunkach. Zapisywana jest tylko wykorzystana część, ale co najmniej A4.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "Wstaw stronę bez końca (rośnie podczas pisania)",
     "Neue endlose Seite…": "Nowa strona bez końca…",
     "Eine durchgehende Seite": "Jedna ciągła strona",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Przy formacie papieru strona jest dzielona między wierszami i rysunkami, aby nic nie zostało przecięte.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "Przy wyborze formatu papieru cała szerokość jest pomniejszana do jednego arkusza. W dół strona przechodzi między wierszami na następny arkusz.",
     "Endlose Seite exportieren": "Eksportuj stronę bez końca",
     "Ausgeben als": "Zapisz jako",
     "Endlose Seite ausgeben als": "Stronę bez końca zapisz jako",

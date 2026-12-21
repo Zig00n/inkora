@@ -67,7 +67,7 @@ export const DEFAULTS = {
   newPageH: 297,
   newDocW: 210, // mm, „Eigene Maße“ im Fenster „Neues Notizbuch“
   newDocH: 297,
-  endlessExport: 'one', // endlose Seite flach exportieren: one = eine große Seite, sonst Papier (A4P, A4L …)
+  endlessExport: 'A4P', // endlose Seite flach exportieren: wie OneNote auf Papier (A4P, A4L …), one = eine große Seite
   gesturePinch: true,
   gestureStrike: true,
   strikeTurns: 6, // Kehrtwenden, ab denen Zickzack löscht

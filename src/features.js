@@ -6,7 +6,7 @@ import { Doc, PAPER, PAGE_SIZES } from './doc.js';
 import { patternList, patternLabel, patternKey, measureLabel } from './draw.js';
 import { patternPreview, editPattern } from './patterns.js';
 import { buildPdf, renderFullPage } from './export.js';
-import { contentEnd } from './endless.js';
+import { contentBox, thumbBox } from './endless.js';
 import { fillPlaceholders, placeholderDefaults, placeholderHint } from './placeholders.js';
 import { t as tr } from './i18n.js';
 
@@ -38,7 +38,7 @@ export async function newNotebookDialog(app, endless = false) {
   const orient = h('select.mini', { onchange: () => renderGrid() }, h('option', { value: 'p' }, 'Hochformat'), h('option', { value: 'l' }, 'Querformat'));
   const count = h('input.mini', { type: 'number', min: 1, max: 500, value: 1 });
   const rows = { custom: row('Eigene Maße (Breite × Höhe in mm)', h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, cw, '×', ch, 'mm')), orient: row('Seitenausrichtung', orient), count: row('Seiten', count) };
-  const hint = h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '520px' } }, 'Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.');
+  const hint = h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '520px' } }, 'Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.');
   const sync = () => {
     const show = (el, on) => { el.style.display = on ? '' : 'none'; };
     show(rows.custom, size.value === 'custom');
@@ -72,7 +72,7 @@ function endlessSelect(app, pages) {
     h('option', { value: 'one' }, 'Eine durchgehende Seite'),
     Object.entries(papers).map(([v, t]) => h('option', { value: v, selected: s.endlessExport === v }, t)));
 }
-const endlessHint = () => h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '420px' } }, 'Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.');
+const endlessHint = () => h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '420px' } }, 'Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.');
 export const endlessSplit = (app) => (app.settings.endlessExport === 'one' ? null : app.settings.endlessExport);
 
 /** Vor dem flachen Export fragen, wie endlose Seiten ausgegeben werden. false = abgebrochen */
@@ -170,7 +170,7 @@ export async function exportPagesDialog(app) {
       await new Promise((r) => requestAnimationFrame(r));
       if (!tiles[i].isConnected) return;
       try {
-        const c = await renderFullPage(doc, doc.pages[i], (110 / doc.fitSize(doc.pages[i]).w) * Math.min(2, devicePixelRatio || 1));
+        const t = thumbBox(doc, doc.pages[i]), c = await renderFullPage(doc, doc.pages[i], (110 / t.w) * Math.min(2, devicePixelRatio || 1), t.clip);
         c.style.width = '100%';
         tiles[i].firstChild.append(c);
       } catch { /* Vorschau ist nur Hilfe */ }
@@ -256,10 +256,14 @@ export async function headerFooterDialog(app, mode = 'header') {
   app.saveSettings();
   const m = (+margin.value * 72) / 25.4, fs = +size.value;
   applyLabels(app, tag, (p, i, n) => {
-    let { w, h: hh } = doc.fitSize(p);
-    if (p.grow) hh = Math.max(hh, contentEnd(p, true).b + 2 * m + fs); // Fußzeile unter den Inhalt, nicht darauf
+    let { x: x0, y: y0, w, h: hh } = doc.fitBox(p);
+    if (p.grow) { // über und unter den Inhalt, nicht darauf
+      const c = contentBox(p, true);
+      if (c && mode !== 'pagenum' && [vals.hl, vals.hc, vals.hr].some(Boolean) && c.t < y0 + m + fs) { const up = y0 + m + fs - c.t; y0 -= up; hh += up; }
+      if (c) hh = Math.max(hh, c.b - y0 + 2 * m + fs);
+    }
     const out = [];
-    const put = (t, x, y, al) => t && out.push(textLabel(fillVars(t, i, n, doc), fs, color.value, x, y, al, p));
+    const put = (t, x, y, al) => t && out.push(textLabel(fillVars(t, i, n, doc), fs, color.value, x0 + x, y0 + y, al, p));
     if (mode !== 'pagenum') { put(vals.hl, m, m, 'left'); put(vals.hc, w / 2, m, 'center'); put(vals.hr, w - m, m, 'right'); }
     put(vals.fl, m, hh - m, 'left'); put(vals.fc, w / 2, hh - m, 'center'); put(vals.fr, w - m, hh - m, 'right');
     return out;
@@ -285,8 +289,8 @@ export async function watermarkDialog(app) {
   app.settings.lastWM = { text: text.value, color: color.value, size: +size.value, angle: +angle.value, opacity: +opacity.value };
   app.saveSettings();
   applyLabels(app, 'watermark', (p) => {
-    const { w, h: hh } = doc.fitSize(p);
-    return [textLabel(text.value, +size.value, color.value, w / 2, hh / 2, 'center', p, { angle: +angle.value, opacity: +opacity.value, bold: true })];
+    const { x, y, w, h: hh } = doc.fitBox(p);
+    return [textLabel(text.value, +size.value, color.value, x + w / 2, y + hh / 2, 'center', p, { angle: +angle.value, opacity: +opacity.value, bold: true })];
   }, parseRange(range.value, doc.pages.length));
 }
 

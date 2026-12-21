@@ -201,7 +201,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     } else {
       page = pdfDoc.addPage([p.w / unit, p.h / unit]);
       if (unit > 1) page.node.set(PDFName.of('UserUnit'), ctx.obj(unit));
-      setContent(pdfDoc, page, `q ${f5(1 / unit)} 0 0 ${f5(-1 / unit)} 0 ${f5(p.h / unit)} cm\n${patternOps(p.pattern, p.w, p.h, { endless: p.grow })}Q\n`);
+      setContent(pdfDoc, page, `q ${f5(1 / unit)} 0 0 ${f5(-1 / unit)} 0 ${f5(p.h / unit)} cm\n${patternOps(p.pattern, p.w, p.h, { endless: p.grow, at: p.fit })}Q\n`);
     }
     const totalRot = doc.totalRotation(p);
     page.node.set(PDFName.of('Rotate'), ctx.obj(totalRot));
@@ -270,7 +270,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     const idx = new Map(pages.map((p, i) => [p.id, i]));
     const data = {
       app: 'Inkora', version: 1,
-      pages: pages.map((p) => ({ annots: p.annots, ...(p.grow ? { endless: { pattern: p.pattern, w: p.w, h: p.h, base: p.base } } : {}) })),
+      pages: pages.map((p) => ({ annots: p.annots, ...(p.grow ? { endless: { pattern: p.pattern, w: p.w, h: p.h, base: p.base, x: p.fit[0], y: p.fit[1] } } : {}) })),
       assets: usedAssets(doc),
       bookmarks: (doc.bookmarks || []).filter((b) => idx.has(b.pageId)).map((b) => ({ title: b.title, page: idx.get(b.pageId) })),
     };
@@ -310,17 +310,28 @@ function patternOps(pattern, w, h, opts) {
   return o;
 }
 
-/** Endlose Seite auf Papierseiten verteilt: der Inhalt liegt einmal in der Datei, jedes Blatt zeigt seinen Ausschnitt.
- *  Der Hintergrund läuft über das ganze Blatt, damit es wie eine normale Notizbuch-Seite aussieht */
+const SHEET_GAP = 5; // Linien des Hintergrunds auf dem Papier mindestens so weit auseinander (pt), sonst wird stark Verkleinertes grau
+
+/** Endlose Seite auf Papierseiten verteilt: jedes Blatt bekommt seine Anmerkungen, was über mehrere läuft (langes Textfeld),
+ *  liegt nur einmal in der Datei. Der Hintergrund läuft über das ganze Blatt, damit es wie eine normale Notizbuch-Seite aussieht */
 async function addSheets(pdfDoc, doc, p, split, scale) {
-  const one = Object.assign(Object.create(Object.getPrototypeOf(doc)), doc, { bytes: null, sources: new Map(), attachments: [], bookmarks: [], pages: [{ ...p, grow: false, pattern: null }] });
-  const [form] = await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity }));
+  const forms = new Map();
+  const formOf = async (annots) => {
+    const key = annots.map((a) => a.id).join();
+    if (!forms.has(key)) {
+      const one = Object.assign(Object.create(Object.getPrototypeOf(doc)), doc, { bytes: null, sources: new Map(), attachments: [], bookmarks: [], pages: [{ ...p, annots, grow: false, pattern: null }] });
+      forms.set(key, (await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity })))[0]);
+    }
+    return forms.get(key);
+  };
   for (const s of sheetsFor(p, paperSize(split))) {
-    const page = pdfDoc.addPage([s.w * s.k, s.h * s.k]);
-    const { clip } = s, W = Math.max(p.w, s.x + s.w), H = Math.max(p.h, s.y + s.h);
-    setContent(pdfDoc, page, `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, W, H, { endless: true, clip: s })}` +
-      `${f2(clip.x)} ${f2(clip.y)} ${f2(clip.w)} ${f2(clip.h)} re W n 1 0 0 -1 0 ${f2(p.h)} cm /InkoraPage Do Q\n`);
-    page.node.setXObject(PDFName.of('InkoraPage'), form.ref);
+    const page = pdfDoc.addPage([s.w * s.k, s.h * s.k]), { clip: c } = s;
+    let ops = `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, s.w, s.h, { endless: true, clip: s, at: p.fit, gap: SHEET_GAP / s.k })}`;
+    for (const [i, r] of s.runs.entries()) {
+      page.node.setXObject(PDFName.of('InkoraPage' + i), (await formOf(r.annots)).ref);
+      ops += `q ${r.whole ? '' : `${f2(c.x)} ${f2(c.y)} ${f2(c.w)} ${f2(c.h)} re W n `}1 0 0 -1 0 ${f2(p.h)} cm /InkoraPage${i} Do Q\n`;
+    }
+    setContent(pdfDoc, page, ops + 'Q\n');
   }
 }
 
@@ -398,7 +409,7 @@ function usedAssets(doc) {
   return out;
 }
 
-/** Rendert eine Seite komplett (PDF + Anmerkungen) auf ein Canvas. clip: nur dieser Ausschnitt (nur Notizbuch-Seiten);
+/** Rendert eine Seite komplett (PDF + Anmerkungen) auf ein Canvas. clip: nur dieser Ausschnitt (nur Notizbuch-Seiten, Lage wie in der Ansicht);
  *  endlose Seiten ohne clip auf den Inhalt zugeschnitten */
 export async function renderFullPage(doc, p, scale, clip = null) {
   if (!clip) p = fittedPage(p);
@@ -416,7 +427,7 @@ export async function renderFullPage(doc, p, scale, clip = null) {
   } else {
     const full = doc.pageSize(p);
     ctx.setTransform(scale, 0, 0, scale, -(clip?.x || 0) * scale, -(clip?.y || 0) * scale);
-    drawPattern(ctx, p.pattern, full.w, full.h, { endless: p.grow, clip });
+    drawPattern(ctx, p.pattern, full.w, full.h, { endless: p.grow, clip, at: p.fit, gap: 2.5 / scale });
   }
   await drawContent(ctx, doc, p, scale, { x: 0, y: 0, ...size });
   return c;
@@ -452,8 +463,8 @@ async function* printImages(doc, p, scale) {
     c.width = Math.ceil(s.w * k); c.height = Math.ceil(s.h * k);
     const ctx = c.getContext('2d');
     ctx.setTransform(k, 0, 0, k, -s.x * k, -s.y * k);
-    drawPattern(ctx, p.pattern, Math.max(p.w, s.x + s.w), Math.max(p.h, s.y + s.h), { endless: true, clip: s });
-    await drawContent(ctx, doc, p, k, s.clip, (s.clip.x - s.x) * k, (s.clip.y - s.y) * k);
+    drawPattern(ctx, p.pattern, s.w, s.h, { endless: true, clip: s, at: p.fit, gap: SHEET_GAP / s.k });
+    for (const r of s.runs) { const q = r.whole ? s : s.clip; await drawContent(ctx, doc, { ...p, annots: r.annots }, k, q, (q.x - s.x) * k, (q.y - s.y) * k); }
     yield c;
   }
 }

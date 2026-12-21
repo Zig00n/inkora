@@ -494,8 +494,8 @@ export class Input {
     // sichtbare Seiten mit ihrer Lage relativ zur aktuellen (in pt) und der Überdeckung mit der Auswahl
     const near = [...new Set([d.v.id, ...viewer.visible])].map((id) => viewer.views.get(id)).filter(Boolean).map((v) => {
       const r = v.el.getBoundingClientRect();
-      const ox = (r.left - r0.left) / viewer.scale, oy = (r.top - r0.top) / viewer.scale;
-      const w = Math.min(to.x + to.w, ox + v.w) - Math.max(to.x, ox), h = Math.min(to.y + to.h, oy + v.h) - Math.max(to.y, oy);
+      const ox = (r.left - r0.left) / viewer.scale - v.x + d.v.x, oy = (r.top - r0.top) / viewer.scale - v.y + d.v.y; // Abstand der Nullpunkte
+      const w = Math.min(to.x + to.w, ox + v.x + v.w) - Math.max(to.x, ox + v.x), h = Math.min(to.y + to.h, oy + v.y + v.h) - Math.max(to.y, oy + v.y);
       return { v, ox, oy, hit: r.width > 0 && w > 0 && h > 0, area: Math.max(w, 0.01) * Math.max(h, 0.01) };
     });
     let best = near[0]; // bei Gleichstand (und zwischen den Seiten) bleibt die aktuelle Seite
@@ -522,7 +522,8 @@ export class Input {
     // Seiten stoßen hier ohne Spalt aneinander, sonst fehlte dem geteilten Element ein Streifen
     const flush = (o, own, other) => (o >= own ? own : o <= -other ? -other : o);
     for (const n of near) {
-      const ox = flush(n.ox, d.v.w, n.v.w), oy = flush(n.oy, d.v.h, n.v.h);
+      const bx = n.v.x - d.v.x, by = n.v.y - d.v.y; // von den Nullpunkten zu den Seitenecken
+      const ox = flush(n.ox + bx, d.v.w, n.v.w) - bx, oy = flush(n.oy + by, d.v.h, n.v.h) - by;
       const guests = n.v !== d.v && n.hit ? moved.map((a) => {
         const id = ((d.guestIds ||= {})[n.v.id + a.id] ||= uid()); // gleich bleibend, sonst würde je Bewegung alles neu angelegt
         const c = { ...structuredClone(a), id, split: { ox, oy, of: a.id } };
@@ -542,7 +543,7 @@ export class Input {
       const parts = [];
       for (const v of viewer.views.values()) {
         const g = v.guests?.find((q) => q.split.of === a.id);
-        if (g && boxIntersects(g, { x: 0, y: 0, w: v.w, h: v.h })) parts.push([v, g]);
+        if (g && boxIntersects(g, v)) parts.push([v, g]);
       }
       if (!parts.length) continue;
       const ids = [a.id, ...parts.map(([, g]) => g.id)];
@@ -697,8 +698,8 @@ export class Input {
           const z = Math.min(viewer.el.clientWidth / (d.r.w * viewer.scale / viewer.zoom), viewer.el.clientHeight / (d.r.h * viewer.scale / viewer.zoom)) * 0.95;
           viewer.setZoom(z);
           requestAnimationFrame(() => {
-            viewer.el.scrollLeft = d.v.el.offsetLeft + (d.r.x + d.r.w / 2) * viewer.scale - viewer.el.clientWidth / 2;
-            viewer.el.scrollTop = d.v.el.offsetTop + (d.r.y + d.r.h / 2) * viewer.scale - viewer.el.clientHeight / 2;
+            viewer.el.scrollLeft = d.v.el.offsetLeft + (d.r.x - d.v.x + d.r.w / 2) * viewer.scale - viewer.el.clientWidth / 2;
+            viewer.el.scrollTop = d.v.el.offsetTop + (d.r.y - d.v.y + d.r.h / 2) * viewer.scale - viewer.el.clientHeight / 2;
           });
         }
         break;

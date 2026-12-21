@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "Sonsuz sayfa (yazdıkça büyür)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Sağa ve aşağıya doğru büyür. Yalnızca kullanılan kısım kaydedilir, ancak en az A4 boyutunda.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Yazdıkça her yöne büyür. Yalnızca kullanılan kısım kaydedilir, ancak en az A4 boyutunda.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "Sonsuz sayfa ekle (yazdıkça büyür)",
     "Neue endlose Seite…": "Yeni sonsuz sayfa…",
     "Eine durchgehende Seite": "Tek kesintisiz sayfa",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Kâğıt boyutu seçildiğinde sayfa, hiçbir şey kesilmesin diye satırların ve çizimlerin arasından bölünür.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "Kâğıt boyutu seçildiğinde tüm genişlik tek bir yaprağa sığacak şekilde küçültülür. Aşağıya doğru, satır aralarından bir sonraki yaprakta devam eder.",
     "Endlose Seite exportieren": "Sonsuz sayfayı dışa aktar",
     "Ausgeben als": "Çıktı biçimi",
     "Endlose Seite ausgeben als": "Sonsuz sayfanın çıktı biçimi",

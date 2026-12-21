@@ -58,8 +58,9 @@ export class TextEditor {
     const size = this.lastSize || s.textSize || 14; // zuletzt gewählte Größe gilt auch für das nächste neue Feld
     const auto = s.textAutoGrow !== false;
     // Rahmen 1 + Innenabstand 6/4 (siehe .tb), Zeile mittig auf dem Cursor
-    x = Math.max(0, x - 7);
-    y = Math.max(0, y - 5 - (size * 1.35) / 2);
+    x -= 7;
+    y -= 5 + (size * 1.35) / 2;
+    if (!doc.pageById(pageId).grow) { x = Math.max(0, x); y = Math.max(0, y); }
     const a = { id: uid(), type: 'text', x, y, w: auto ? 40 : s.textWidth || 320, h: 24, ...(auto ? { auto: true } : {}), html: '', font: s.textFont, size, ...(s.textColor && s.textColor !== '#000000' ? { fg: s.textColor } : {}) };
     doc.pageById(pageId).annots.push(a);
     viewer.renderObjects(viewer.views.get(pageId));

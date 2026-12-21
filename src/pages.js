@@ -5,6 +5,7 @@ import { fileWord } from './i18n.js';
 import { buildPdf, renderFullPage } from './export.js';
 import { Doc, PAPER, PAGE_SIZES } from './doc.js';
 import { endlessSplit } from './features.js';
+import { shiftAnnot, thumbBox } from './endless.js';
 
 const MM = 72 / 25.4;
 /** Größe neuer leerer Seiten laut Einstellung; null = wie die benachbarte Seite */
@@ -32,11 +33,13 @@ export class Pages {
     doc.checkpoint();
     for (const i of indices) {
       const p = doc.pages[i];
-      if (p.grow) { // endlose Seite: nur den Inhalt drehen, die Seite wächst weiter nach rechts und unten
+      if (p.grow) { // endlose Seite: nur den Inhalt drehen, danach beginnt sie wieder bei (0, 0)
         for (let k = 0; k < deg / 90; k++) {
-          const { w, h } = doc.fitSize(p);
+          const { x, y, w, h } = doc.fitBox(p);
+          p.annots = p.annots.map((a) => shiftAnnot(a, -x, -y));
           for (const a of p.annots) rotateAnnot90(a, h);
-          p.base.reverse(); p.w = h; p.h = w;
+          p.base = [p.base[1], p.base[0]];
+          Object.assign(p, { x: 0, y: 0, w: h, h: w });
         }
         continue;
       }
@@ -179,7 +182,7 @@ export class Pages {
         await new Promise((r) => requestAnimationFrame(r));
         if (!tiles[i].isConnected) return; // Dialog geschlossen
         try {
-          const c = await renderFullPage(doc, pages[i], (110 / doc.fitSize(pages[i]).w) * Math.min(2, devicePixelRatio || 1));
+          const t = thumbBox(doc, pages[i]), c = await renderFullPage(doc, pages[i], (110 / t.w) * Math.min(2, devicePixelRatio || 1), t.clip);
           c.style.width = '100%';
           tiles[i].firstChild.append(c);
         } catch { /* Vorschau ist nur Hilfe */ }

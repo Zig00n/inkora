@@ -1,10 +1,11 @@
-// Endlose Seite (wie in OneNote): wächst nach rechts und unten mit dem Inhalt. Hier: Grenzen des Inhalts,
-// Zuschnitt für Speichern/Export und das Aufteilen auf Papierseiten, ohne etwas zu zerschneiden.
+// Endlose Seite (wie in OneNote): wächst mit dem Inhalt in alle Richtungen. Koordinaten bleiben dabei, wie sie sind –
+// links und oberhalb des Anfangs werden sie negativ, p.x/p.y (≤ 0) ist die linke obere Ecke der Seite. Hier: Grenzen des
+// Inhalts, Zuschnitt für Speichern/Export und das Aufteilen auf Papierseiten, ohne etwas zu zerschneiden.
 import { bbox } from './draw.js';
 import { textMetrics } from './rasterize.js';
 
-const EDGE = 28; // Rand um den Inhalt beim Speichern (≈ 1 cm)
-const MARGIN = 34; // Rand oben/unten auf aufgeteilten Seiten (≈ 12 mm)
+const EDGE = 28; // Rand um den Inhalt beim Speichern (≈ 1 cm), bei breitem Inhalt anteilig mehr
+const MARGIN = 34; // Rand oben/unten auf aufgeteilten Seiten (≈ 12 mm auf dem Papier, egal wie stark verkleinert wird)
 
 /** Rechteck einer Anmerkung mit allem, was sichtbar ist: Druckstärke des Stifts, Text, der über sein Feld hinausragt */
 export function visibleBox(a) {
@@ -17,37 +18,70 @@ export function visibleBox(a) {
   return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m };
 }
 
-/** Rechte und untere Grenze des Inhalts. exact: Textfelder ausmessen (für Export), sonst schnell mit gespeicherter Größe */
-export function contentEnd(p, exact = false) {
-  let r = 0, b = 0;
+/** Grenzen des Inhalts { l, t, r, b }, null ohne Inhalt. exact: Textfelder ausmessen (für Export), sonst schnell mit gespeicherter Größe */
+export function contentBox(p, exact = false) {
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
   for (const a of p.annots) {
     const q = exact ? visibleBox(a) : bbox(a);
+    if (q.x < l) l = q.x;
+    if (q.y < t) t = q.y;
     if (q.x + q.w > r) r = q.x + q.w;
     if (q.y + q.h > b) b = q.y + q.h;
   }
-  return { r, b };
+  return l <= r && t <= b ? { l, t, r, b } : null;
 }
 
-/** Endlose Seite auf den Inhalt zugeschnitten (mindestens die Grundgröße) – so wird sie gespeichert und exportiert */
+/** Endlose Seite auf den Inhalt zugeschnitten, mindestens die Grundgröße. Zum Rand bleibt immer Abstand: bei breitem
+ *  Inhalt anteilig, sonst wäre er auf dem Bildschirm (an die Fensterbreite angepasst) nicht mehr zu sehen */
+export function fitBox(p) {
+  const [bw, bh] = p.base, c = contentBox(p, true);
+  if (!c) return { x: 0, y: 0, w: bw, h: bh };
+  const e = Math.max(EDGE, 0.045 * (c.r - c.l)), near = 0.6 * e;
+  const x = c.l < near ? Math.min(0, Math.floor(c.l - e)) : 0, y = c.t < near ? Math.min(0, Math.floor(c.t - e)) : 0;
+  const r = c.r > bw - near ? Math.max(bw, Math.ceil(c.r + e)) : bw, b = c.b > bh - near ? Math.max(bh, Math.ceil(c.b + e)) : bh;
+  return { x, y, w: r - x, h: b - y };
+}
+
+/** Anmerkung verschieben (Kopie). Radierspuren wandern mit und behalten ihre Gruppe */
+export function shiftAnnot(a, dx, dy) {
+  if (!dx && !dy) return a;
+  const X = (n) => Math.round((n + dx) * 1000) / 1000, Y = (n) => Math.round((n + dy) * 1000) / 1000;
+  if (a.type === 'ink') return { ...a, points: a.points.map(([x, y, ...q]) => [X(x), Y(y), ...q]), ...(a.cut ? { cut: a.cut.map((c) => ({ ...c, pts: c.pts.map(([x, y]) => [X(x), Y(y)]) })) } : {}) };
+  if (a.type === 'line') return { ...a, x1: X(a.x1), y1: Y(a.y1), x2: X(a.x2), y2: Y(a.y2) };
+  if (a.type === 'markup') return { ...a, rects: a.rects.map((r) => ({ ...r, x: X(r.x), y: Y(r.y) })) };
+  return { ...a, x: X(a.x), y: Y(a.y) };
+}
+
+/** So wird eine endlose Seite gespeichert und exportiert: zugeschnitten und so verschoben, dass sie bei (0, 0) beginnt
+ *  wie jede andere Seite. fit = wo diese Ecke vorher lag (für den Hintergrund und zum Zurückrechnen beim Öffnen) */
 export function fittedPage(p) {
-  if (!p.grow) return p;
-  const { r, b } = contentEnd(p, true);
-  return { ...p, w: Math.max(p.base[0], Math.ceil(r + EDGE)), h: Math.max(p.base[1], Math.ceil(b + EDGE)) };
+  if (!p.grow || p.fit) return p;
+  const { x, y, w, h } = fitBox(p);
+  return { ...p, x: 0, y: 0, w, h, fit: [x, y], annots: x || y ? p.annots.map((a) => shiftAnnot(a, -x, -y)) : p.annots };
 }
 
-/** Bereiche [von, bis, Form?], die nicht zerschnitten werden sollen. Text zählt zeilenweise, damit lange Felder umbrechen können */
+/** Ausschnitt fürs Vorschaubild: von sehr hohen endlosen Seiten nur der Anfang, die ganze wäre ein unlesbarer Strich */
+export function thumbBox(doc, p) {
+  if (!p.grow) return { ...doc.pageSize(p), clip: null };
+  const b = fitBox(p), more = b.h > b.w * 1.8;
+  if (more) b.h = b.w * 1.8;
+  return { w: b.w, h: b.h, clip: b, more };
+}
+
+/** Bereiche [von, bis, Art], die nicht zerschnitten werden sollen. Text zählt zeilenweise, damit lange Felder umbrechen können */
 function spans(annots, axis) {
   const out = [];
   for (const a of annots) {
     const b = visibleBox(a);
-    if (a.type === 'text' && axis === 'y') for (const [t, e] of textMetrics(a).lines) out.push([a.y + t, a.y + e]);
-    else { const shape = ['line', 'rect', 'ellipse'].includes(a.type); out.push(axis === 'y' ? [b.y, b.y + b.h, shape] : [b.x, b.x + b.w, shape]); }
+    if (a.type === 'text' && axis === 'y') for (const [t, e] of textMetrics(a).lines) out.push([a.y + t, a.y + e, 'text']);
+    else { const kind = ['line', 'rect', 'ellipse'].includes(a.type) ? 'shape' : a.type; out.push(axis === 'y' ? [b.y, b.y + b.h, kind] : [b.x, b.x + b.w, kind]); }
   }
   return out;
 }
 
 /** Schnittstellen zwischen 0 und total, höchstens max(ob erstes Stück) auseinander. Bevorzugt Lücken im Inhalt, möglichst weit hinten.
- *  Durch lange Linien und große Rahmen darf es gehen, sonst bliebe das halbe Blatt leer – die laufen auf dem nächsten weiter. */
+ *  Durch lange Linien und große Rahmen darf es gehen, sonst bliebe das halbe Blatt leer – die laufen auf dem nächsten weiter.
+ *  Ragen zwischen zwei Zeilen Handschrift nur einzelne Ober- und Unterlängen herein, ist das auch gut: sheetsFor lässt sie ganz. */
 export function findCuts(list, total, max) {
   const cuts = [0];
   let pos = 0;
@@ -55,9 +89,15 @@ export function findCuts(list, total, max) {
     const m = max(cuts.length === 1), limit = pos + m, lo = pos + m * 0.15;
     const near = list.filter(([a, b]) => b > lo && a < limit);
     let best = limit, bestCost = Infinity;
-    for (const c of [limit, ...near.flatMap(([, b]) => [b, b + 1]).filter((c) => c > lo && c < limit)]) {
-      let cost = (limit - c) / m;
-      for (const [a, b, shape] of near) if (a < c - 0.01 && b > c + 0.01) cost += shape && b - a > m / 2 ? 0.3 : 100;
+    const reach = 0.05 * m;
+    for (const c of new Set([limit, ...near.flatMap(([, b, kind]) => (kind === 'ink' ? [Math.ceil(b * 2) / 2] : [b, b + 1])).filter((c) => c > lo && c < limit)])) {
+      let cost = (limit - c) / m, cut = 0, whole = 0; // cut/whole: Striche an dieser Stelle, die sie kreuzen / die ganz bleiben
+      for (const [a, b, kind] of near) {
+        const small = kind === 'ink' && b - a < 0.4 * m;
+        if (a < c - 0.01 && b > c + 0.01) { if (small) cut++; else cost += kind === 'shape' && b - a > m / 2 ? 0.3 : 100; }
+        else if (small && a < c + reach && b > c - reach) whole++;
+      }
+      if (cut) cost += (1.5 * cut) / (cut + whole);
       if (cost < bestCost) { bestCost = cost; best = c; }
     }
     cuts.push(best);
@@ -67,28 +107,46 @@ export function findCuts(list, total, max) {
   return cuts;
 }
 
-/** Zugeschnittene endlose Seite auf Papier verteilen.
- *  Liefert je Blatt { k: Maßstab, x, y: Lage der Blattecke auf der endlosen Seite, clip: gezeigter Ausschnitt } */
-export function sheetsFor(p, [pw, ph]) {
-  const hits = (b, r) => b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
-  // passt die Breite nicht, wird verkleinert – aber höchstens auf die Hälfte, darüber hinaus mehrere Spalten
-  const cols = Math.max(1, Math.ceil((p.w * 0.5) / pw - 0.01));
-  const k = cols > 1 ? 0.5 : Math.min(1, pw / p.w);
-  const W = pw / k, H = ph / k, m = MARGIN / k;
-  const xs = cols > 1 ? findCuts(spans(p.annots, 'x'), p.w, (first) => W - (first ? m : 2 * m)) : [0, p.w];
-  const out = [];
-  for (let c = 0; c + 1 < xs.length; c++) {
-    const col = { x: xs[c], y: 0, w: xs[c + 1] - xs[c], h: p.h };
-    const inCol = p.annots.filter((a) => hits(visibleBox(a), col));
-    if (!inCol.length && out.length) continue;
-    const ys = findCuts(spans(inCol, 'y'), p.h, (first) => H - (first ? m : 2 * m));
-    for (let r = 0; r + 1 < ys.length; r++) {
-      const clip = { ...col, y: ys[r], h: ys[r + 1] - ys[r] };
-      if (out.length && !inCol.some((a) => hits(visibleBox(a), clip))) continue; // leere Blätter auslassen
-      out.push({ k, x: clip.x - (c ? m : 0), y: clip.y - (r ? m : 0), w: W, h: H, clip });
-    }
+/** b ragt über die Schnittkante y: gehört es noch nach oben? Handschrift greift mit g, y, p in die nächste Zeile (und mit
+ *  l, t, h in die vorige) – es zählt, neben den Strichen welcher Zeile es steht. rest: Kleines in der Nähe, das nicht kreuzt */
+function belongsUp(b, y, rest, reach) {
+  let up = 0, down = 0;
+  for (const n of rest) {
+    if (Math.abs(n.x - b.x) > 8 * reach) continue;
+    const o = Math.min(n.y + n.h, b.y + b.h) - Math.max(n.y, b.y);
+    if (o > 0) { if (n.y >= y) down += o; else up += o; }
   }
-  return out;
+  return up === down ? b.y + b.h / 2 < y : up > down;
+}
+
+/** Zugeschnittene endlose Seite auf Papier verteilen, wie OneNote: die ganze Breite passt auf ein Blatt (dafür wird
+ *  verkleinert), nach unten geht es auf dem nächsten Blatt weiter. Auf allen Seiten bleibt Rand.
+ *  Liefert je Blatt { k: Maßstab, x, y: Lage der Blattecke auf der endlosen Seite, clip, runs }. runs: die Anmerkungen des
+ *  Blatts der Reihe nach, { annots, whole }. Was höchstens in den Rand ragt, steht ganz auf einem Blatt (whole), nur
+ *  Größeres läuft über mehrere Blätter und wird auf jedem auf clip begrenzt */
+export function sheetsFor(p, [pw, ph]) {
+  const c = contentBox(p, true), [ox, oy] = p.fit, x0 = 0 - ox, y0 = 0 - oy; // Anfang der Grundseite
+  const k = Math.min(1, pw / p.base[0], c ? (pw - 2 * EDGE) / (c.r - c.l) : 1);
+  const W = pw / k, H = ph / k, m = MARGIN / k, side = EDGE / k;
+  if (!c) return [{ k, x: x0, y: y0, w: W, h: H, clip: { x: x0, y: y0, w: W, h: H }, runs: [] }];
+  const x = Math.min(Math.max(x0, c.r + side - W), c.l - side), top = Math.min(y0, c.t - m);
+  const cuts = findCuts(spans(p.annots, 'y').map(([a, b, f]) => [a - top, b - top, f]), c.b - top, (first) => H - (first ? m : 2 * m)).map((q) => q + top);
+  const sheets = cuts.slice(0, -1).map((y, i) => {
+    const sy = y - (i ? m : 0), end = i + 2 === cuts.length ? sy + H : cuts[i + 1];
+    return { k, x, y: sy, w: W, h: H, clip: { x, y, w: W, h: end - y }, runs: [] };
+  });
+  const boxes = p.annots.map(visibleBox);
+  const rests = cuts.map((y) => boxes.filter((b) => b.h < 0.4 * H && b.y < y + m && b.y + b.h > y - m && !(b.y < y && b.y + b.h > y)));
+  const put = (s, a, whole) => { const r = s.runs[s.runs.length - 1]; if (r?.whole === whole) r.annots.push(a); else s.runs.push({ annots: [a], whole }); };
+  p.annots.forEach((a, i) => {
+    const b = boxes[i], hit = sheets.map((_, j) => j).filter((j) => b.y < sheets[j].clip.y + sheets[j].clip.h - 0.01 && b.y + b.h > sheets[j].clip.y + 0.01);
+    if (hit.length === 2) {
+      const [f, g] = hit, y = cuts[g], up = b.y + b.h - y <= 0.9 * m, down = y - b.y <= 0.9 * m;
+      if (up || down) { put(sheets[up && (!down || belongsUp(b, y, rests[g], m)) ? f : g], a, true); return; }
+    }
+    for (const j of hit) put(sheets[j], a, hit.length === 1);
+  });
+  return sheets.filter((s) => s.runs.length); // leere Blätter auslassen
 }
 
 const PIX = 16e6; // so viele Pixel darf ein Bild haben

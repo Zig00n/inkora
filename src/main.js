@@ -227,7 +227,7 @@ class App {
     doc.listeners.add(() => this.onDocDirty(doc));
     this.activate(doc);
     requestAnimationFrame(() => {
-      v.fitWidth();
+      v.fitWidth(true);
       if (v.zoom > 1.6) v.setZoom(1.6);
     });
   }
@@ -1600,7 +1600,7 @@ class App {
       if (d < bd) { bd = d; best = q; }
     }
     const [x, y] = v.toPage(best, cx, cy);
-    return { page: v.doc.pageById(best.id), x: clamp(x - w / 2, 0, Math.max(0, best.w - w)), y: clamp(y - hh / 2, 0, Math.max(0, best.h - hh)) };
+    return { page: v.doc.pageById(best.id), x: clamp(x - w / 2, best.x, Math.max(best.x, best.x + best.w - w)), y: clamp(y - hh / 2, best.y, Math.max(best.y, best.y + best.h - hh)) };
   }
 
   /** at = {page, x, y} (Ablegen per Maus), sonst mittig im sichtbaren Bereich */

@@ -3,7 +3,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { uid } from './util.js';
 import { cleanCuts } from './draw.js';
-import { fittedPage } from './endless.js';
+import { fitBox, shiftAnnot } from './endless.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -59,7 +59,7 @@ export class Doc {
     return d;
   }
 
-  /** grow: endlose Seite; w/h wachsen dann in der Ansicht mit, base ist die Mindestgröße beim Speichern */
+  /** grow: endlose Seite; x/y (linke obere Ecke) und w/h wachsen dann in der Ansicht mit, base ist die Mindestgröße beim Speichern */
   static blankPage(pattern, w = PAPER.A4[0], h = PAPER.A4[1], grow = false) {
     return { id: uid(), kind: 'blank', pattern, w, h, rot: 0, annots: [], ...(grow ? { grow: true, base: [w, h] } : {}) };
   }
@@ -121,8 +121,10 @@ export class Doc {
         if (!pages[i] || !Array.isArray(sp.annots)) continue;
         if (sp.endless && (await sameEndless(pdf, i, pages[i], sp.endless, units.get(i) || 1))) {
           // endlose Seite wächst weiter: Hintergrund wird neu gezeichnet, die gespeicherte PDF-Seite beim nächsten Speichern ersetzt
-          pages[i] = { ...Doc.blankPage(sp.endless.pattern, sp.endless.w, sp.endless.h, true), base: sp.endless.base };
+          const { x = 0, y = 0 } = sp.endless; // links/oberhalb des Anfangs Geschriebenes liegt wieder im Negativen
+          pages[i] = { ...Doc.blankPage(sp.endless.pattern, sp.endless.w, sp.endless.h, true), base: sp.endless.base, x, y };
           src.regen.push(i);
+          sp.annots = sp.annots.map((a) => shiftAnnot(a, x, y));
         }
         pages[i].annots = cleanCuts(sp.annots, uid); // ältere Dateien: Unsichtbares weg, Radierspuren verkleinern
       }
@@ -161,7 +163,9 @@ export class Doc {
   }
 
   /** Größe ohne den leeren Vorrat einer endlosen Seite – was gespeichert und exportiert wird */
-  fitSize(p) { return this.pageSize(fittedPage(p)); }
+  fitSize(p) { const { w, h } = this.fitBox(p); return { w, h }; }
+  /** … samt Lage der linken oberen Ecke (bei endlosen Seiten auch negativ) */
+  fitBox(p) { return p.grow ? fitBox(p) : { x: 0, y: 0, ...this.pageSize(p) }; }
 
   /** Textstücke der PDF-Seite mit Rechteck in Ansichtskoordinaten (pt, Drehung berücksichtigt) */
   async textItems(p) {

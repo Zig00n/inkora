@@ -2,11 +2,11 @@
 export default {
   strings: {
     "Endlose Seite (wächst beim Schreiben)": "Нескінченна сторінка (росте під час письма)",
-    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Росте праворуч і вниз. Зберігається лише використана частина, але не менше A4.",
+    "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Росте в усі боки під час письма. Зберігається лише використана частина, але не менше A4.",
     "Endlose Seite einfügen (wächst beim Schreiben)": "Вставити нескінченну сторінку (росте під час письма)",
     "Neue endlose Seite…": "Нова нескінченна сторінка…",
     "Eine durchgehende Seite": "Одна суцільна сторінка",
-    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Якщо вибрано формат паперу, сторінка ділиться між рядками й малюнками, щоб нічого не розрізати.",
+    "Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.": "Якщо вибрано формат паперу, вся ширина зменшується до одного аркуша. Донизу сторінка продовжується між рядками на наступному аркуші.",
     "Endlose Seite exportieren": "Експорт нескінченної сторінки",
     "Ausgeben als": "Вивести як",
     "Endlose Seite ausgeben als": "Нескінченну сторінку вивести як",

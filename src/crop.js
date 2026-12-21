@@ -14,7 +14,7 @@ export function startCrop(viewer, pageId, a) {
   let r = { x: a.x, y: a.y, w: a.w, h: a.h };
 
   // Prozent der Seite: zoomt ohne weiteres Zutun mit
-  const place = (el, b, ox = 0, oy = 0, W = v.w, H = v.h) => Object.assign(el.style, { left: ((b.x - ox) / W) * 100 + '%', top: ((b.y - oy) / H) * 100 + '%', width: (b.w / W) * 100 + '%', height: (b.h / H) * 100 + '%' });
+  const place = (el, b, ox = v.x, oy = v.y, W = v.w, H = v.h) => Object.assign(el.style, { left: ((b.x - ox) / W) * 100 + '%', top: ((b.y - oy) / H) * 100 + '%', width: (b.w / W) * 100 + '%', height: (b.h / H) * 100 + '%' });
   const shade = h('div.crop-shade');
   const img = h('div.crop-img', {}, h('img', { src: doc.assets[a.asset], draggable: false }), shade);
   const frame = h('div.crop-frame');
@@ -33,11 +33,12 @@ export function startCrop(viewer, pageId, a) {
     handlePositions({ x: 0, y: 0, w: 100, h: 100 }).forEach(([x, y], i) => Object.assign(handles[i].style, { left: x + '%', top: y + '%' }));
     // Leiste über dem Ausschnitt, sonst darunter, sonst darin; nie außerhalb der Seite
     const s = viewer.scale, mh = menu.offsetHeight, mw = menu.offsetWidth;
-    let top = r.y * s - mh - 14;
-    if (top < 2) top = (r.y + r.h) * s + 14;
-    if (top + mh > v.h * s - 2) top = Math.max(2, r.y * s + 12);
+    const rx = r.x - v.x, ry = r.y - v.y;
+    let top = ry * s - mh - 14;
+    if (top < 2) top = (ry + r.h) * s + 14;
+    if (top + mh > v.h * s - 2) top = Math.max(2, ry * s + 12);
     menu.style.top = top + 'px';
-    menu.style.left = clamp((r.x + r.w / 2) * s - mw / 2, 2, Math.max(2, v.w * s - mw - 2)) + 'px';
+    menu.style.left = clamp((rx + r.w / 2) * s - mw / 2, 2, Math.max(2, v.w * s - mw - 2)) + 'px';
   };
 
   let drag = null;
