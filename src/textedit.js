@@ -1,4 +1,5 @@
 // Textfelder: Formatierung, Tabellen, Tab-Taste, To-dos, Rechtschreibprüfung.
+import { seenAt } from './draw.js';
 import { h, icon, iconBtn, menu, modal, uid, escapeHtml, numCombo } from './util.js';
 import * as ON from './schreibhilfen.js';
 import { attachGrammar, detachGrammar } from './grammar.js';
@@ -216,15 +217,16 @@ export class TextEditor {
     }
   }
 
-  /** Checkbox anklicken, ohne im Bearbeitungsmodus zu sein */
-  toggleTodoAt(viewer, v, cx, cy) {
-    for (const li of v.objL.querySelectorAll('ul.todo > li')) {
+  /** Checkbox anklicken, ohne im Bearbeitungsmodus zu sein (cx, cy am Bildschirm, x, y auf der Seite) */
+  toggleTodoAt(viewer, v, cx, cy, x, y) {
+    for (const li of v.el.querySelectorAll('.obj-layer ul.todo > li')) {
       const r = li.getBoundingClientRect();
       const em = parseFloat(getComputedStyle(li).fontSize) * viewer.scale;
       if (cx >= r.left - 1.45 * em && cx <= r.left && cy >= r.top && cy <= r.top + 1.3 * em) {
         const tb = li.closest('.tb');
         const page = viewer.doc.pageById(v.id);
-        const a = page.annots.find((q) => q.id === tb.dataset.aid);
+        const a = seenAt(page.annots, x, y).find((q) => q.id === tb.dataset.aid);
+        if (!a) continue; // unter einem Bild
         viewer.doc.checkpoint();
         li.classList.toggle('done');
         a.html = cleanHtml(tb.innerHTML);

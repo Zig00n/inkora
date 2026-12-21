@@ -597,6 +597,63 @@ export const isHl = (a) => (a.type === 'ink' && a.hl) || (a.type === 'markup' &&
  *  Striche und Formen. Innerhalb einer Ebene zählt die Reihenfolge der Anmerkungen */
 export const layerOf = (a) => (isHl(a) ? 0 : isVector(a) ? 3 : a.type === 'text' || a.type === 'note' ? 2 : 1);
 
+/** Stapel von unten nach oben, jeder mit den Ebenen aus layerOf. Mehr als einer wird es erst durch „In den Vordergrund/
+ *  Hintergrund“ (restack vergibt a.z). Ohne z gehört eine Anmerkung zum obersten Stapel davor: Neues liegt so immer oben */
+export function stacks(annots) {
+  if (!annots.some((a) => a.z)) return [annots];
+  const by = new Map();
+  let top = 0;
+  for (const a of annots) {
+    const z = a.z ?? top;
+    top = Math.max(top, z);
+    if (by.has(z)) by.get(z).push(a); else by.set(z, [a]);
+  }
+  return [...by.keys()].sort((a, b) => a - b).map((z) => by.get(z));
+}
+
+/** Neues an seinem Stapel festmachen, sonst rutschte es nach unten, sobald das vorgeholte Bild darunter gelöscht wird */
+export function pinStacks(annots) {
+  if (!annots.some((a) => a.z)) return;
+  let top = 0;
+  for (const a of annots) top = Math.max(top, (a.z ??= top));
+}
+
+/** Anmerkungen, wie sie übereinanderliegen: unten zuerst */
+export const inOrder = (annots) => stacks(annots).flatMap((g) => [...g].sort((a, b) => layerOf(a) - layerOf(b)));
+
+/** Oberste zuerst, ohne was an dieser Stelle (oder auf dem Weg von x0, y0 dorthin) unter einem Bild versteckt liegt */
+export function seenAt(annots, x, y, x0 = x, y0 = y) {
+  const all = inOrder(annots).reverse(), i = all.findIndex((a) => a.type === 'image' && segInBox(x0, y0, x, y, bbox(a)));
+  return i < 0 ? all : all.slice(0, i + 1);
+}
+
+function segInBox(x0, y0, x1, y1, b) {
+  let from = 0, to = 1;
+  for (const [p, d, lo, hi] of [[x0, x1 - x0, b.x, b.x + b.w], [y0, y1 - y0, b.y, b.y + b.h]]) {
+    if (!d) { if (p < lo || p > hi) return false; continue; }
+    const s = (lo - p) / d, t = (hi - p) / d;
+    from = Math.max(from, Math.min(s, t)); to = Math.min(to, Math.max(s, t));
+  }
+  return from <= to;
+}
+
+/** Ausgewählte (ids) ganz nach vorn oder hinten, auch zwischen Bild, Text und Strich. So wenige Stapel wie möglich */
+export function restack(annots, ids, front) {
+  const all = inOrder(annots), sel = all.filter((a) => ids.has(a.id)), rest = all.filter((a) => !ids.has(a.id));
+  const out = front ? [...rest, ...sel] : [...sel, ...rest];
+  let z = 0, last = 0;
+  for (const a of out) { const l = layerOf(a); if (l < last) z++; last = l; a.z = z; }
+  if (!z) for (const a of out) delete a.z;
+  return out;
+}
+
+/** Kopien und von anderen Seiten Gezogenes zuoberst einfügen, untereinander wie gehabt */
+export function putOnTop(annots, items) {
+  const top = annots.reduce((m, a) => Math.max(m, a.z || 0), 0);
+  stacks(items).forEach((g, i) => { for (const a of g) if (top + i) a.z = top + i; else delete a.z; });
+  return [...annots, ...items];
+}
+
 /** Zeichnet alle Canvas-Anmerkungen einer Seite (Textmarker separat) */
 export function drawPageAnnots(inkCtx, hlCtx, page, doc, opts = {}) {
   for (const a of page.annots) {

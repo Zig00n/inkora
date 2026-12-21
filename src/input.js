@@ -4,7 +4,7 @@ import { t as tr } from './i18n.js';
 import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
-import { hitTest, bbox, unionBox, transformAnnot, eraseInkPart, cleanCuts, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
+import { hitTest, bbox, unionBox, seenAt, putOnTop, transformAnnot, eraseInkPart, cleanCuts, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
 import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
@@ -178,7 +178,7 @@ export class Input {
           pressure: !hl && app.settings.pressure && e.pointerType === 'pen',
         };
         if (o.opacity && o.opacity < 1) a.opacity = o.opacity;
-        this.drag = { kind: 'ink', viewer, v, a, ctx: viewer.liveCtx(v, hl), pointerId: e.pointerId, snap: o.snap ? this.textItemsAt(viewer, v, page) : null, edge, at: [x, y] };
+        this.drag = { kind: 'ink', viewer, v, a, pointerId: e.pointerId, snap: o.snap ? this.textItemsAt(viewer, v, page) : null, edge, at: [x, y] };
         this.inkSegment(this.drag, ax, ay, e.pressure || 0.5, true);
         if (e.pointerType === 'pen' && app.settings.penHaptics) { this.drag.haptic = true; platform.penHaptic(e.pointerId, hl ? 'pencil' : 'ink').catch(() => {}); }
         this.armShapeHold(this.drag, e.clientX, e.clientY);
@@ -201,13 +201,13 @@ export class Input {
         break;
       }
       case 'text': {
-        const hit = [...page.annots].reverse().find((a) => a.type === 'text' && hitTest(a, x, y, 2));
+        const hit = seenAt(page.annots, x, y).find((a) => a.type === 'text' && hitTest(a, x, y, 2));
         if (hit) app.text.edit(viewer, v.id, hit.id, e.clientX, e.clientY);
         else app.text.create(viewer, v.id, x, y);
         break;
       }
       case 'note': {
-        const hit = [...page.annots].reverse().find((a) => a.type === 'note' && hitTest(a, x, y, 2));
+        const hit = seenAt(page.annots, x, y).find((a) => a.type === 'note' && hitTest(a, x, y, 2));
         if (hit) app.openNote(viewer, v.id, hit.id);
         else {
           viewer.doc.checkpoint();
@@ -282,7 +282,7 @@ export class Input {
   selectDown(viewer, v, page, x, y, e, keepSel = false) {
     const app = this.app;
     const tol = 4 / viewer.zoom;
-    if (!keepSel && app.text.toggleTodoAt(viewer, v, e.clientX, e.clientY)) return;
+    if (!keepSel && app.text.toggleTodoAt(viewer, v, e.clientX, e.clientY, x, y)) return;
     // Griffe der aktuellen Auswahl
     if (viewer.selection.pageId === v.id && viewer.selection.ids.size) {
       const u = viewer.selectionBox();
@@ -297,7 +297,7 @@ export class Input {
       }
     }
     const inSel = viewer.selection.pageId === v.id && this.inSelection(viewer, x, y);
-    let hit = keepSel && inSel ? null : [...page.annots].reverse().find((a) => hitTest(a, x, y, tol));
+    let hit = keepSel && inSel ? null : seenAt(page.annots, x, y).find((a) => hitTest(a, x, y, tol));
     if (!hit && inSel) hit = viewer.selectedAnnots()[0]; // irgendwo in der Auswahl-Box: ganze Auswahl verschieben
     if (hit) {
       app.lastClick = null;
@@ -407,7 +407,7 @@ export class Input {
           if (d.alt) {
             // Alt+Ziehen = Duplikat
             const copies = JSON.parse(d.orig).map((a) => ({ ...a, id: uid() }));
-            d.page.annots.push(...copies);
+            d.page.annots = putOnTop(d.page.annots, copies);
             d.orig = JSON.stringify(copies);
             viewer.setSelection(d.v.id, copies.map((c) => c.id));
           }
@@ -509,7 +509,7 @@ export class Input {
       d.v = best.v;
       d.page = viewer.doc.pageById(d.v.id);
       // zurück auf der Ausgangsseite: alte Ebenen-Reihenfolge wiederherstellen
-      d.page.annots = d.v.id === d.home.id ? d.home.annots : [...d.page.annots, ...sel];
+      d.page.annots = d.v.id === d.home.id ? d.home.annots : putOnTop(d.page.annots, sel);
       d.orig = JSON.stringify(sel);
       d.u = u; d.x0 -= ox; d.y0 -= oy;
       to = { ...to, x: to.x - ox, y: to.y - oy };
@@ -551,7 +551,8 @@ export class Input {
       link(a, 0, 0);
       for (const [v, g] of parts) {
         link(g, g.split.ox, g.split.oy);
-        viewer.doc.pageById(v.id).annots.push(g);
+        const page = viewer.doc.pageById(v.id);
+        page.annots = putOnTop(page.annots, [g]);
         changed.add(v.id);
       }
     }
@@ -592,6 +593,7 @@ export class Input {
       if (!o) return a;
       const c = structuredClone(o);
       transformAnnot(c, d.u, to);
+      if (a.z == null) delete c.z; else c.z = a.z; // Stapel gilt je Seite
       return c;
     });
     d.viewer.drawAnnots(d.v);
@@ -726,7 +728,7 @@ export class Input {
     if (!v) return;
     const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
     const page = viewer.doc.pageById(v.id);
-    const hit = [...page.annots].reverse().find((a) => ['text', 'note', 'stamp', 'label'].includes(a.type) && hitTest(a, x, y, 3));
+    const hit = seenAt(page.annots, x, y).find((a) => ['text', 'note', 'stamp', 'label'].includes(a.type) && hitTest(a, x, y, 3));
     if (hit?.tex) return void import('./math.js').then((M) => M.formulaDialog(this.app, viewer, v.id, hit));
     if (!hit) {
       // Doppelklick auf leere Stelle = neues Textfeld
@@ -964,9 +966,9 @@ export class Input {
     const cur = [+x.toFixed(2), +y.toFixed(2)], prev = d.prev || cur;
     d.prev = cur;
     let changed = false;
-    const next = [];
+    const next = [], seen = new Set(seenAt(page.annots, ...cur, ...prev)); // unter einem Bild Verstecktes nicht unbemerkt löschen
     for (const a of page.annots) {
-      if (a.type === 'text' || a.type === 'note' || a.type === 'image') { next.push(a); continue; }
+      if (a.type === 'text' || a.type === 'note' || a.type === 'image' || !seen.has(a)) { next.push(a); continue; }
       if ((d.mode || o.mode) === 'point' && a.type === 'ink') {
         const parts = eraseInkPart(a, prev[0], prev[1], x, y, r, smooth);
         if (parts) {
@@ -1013,7 +1015,7 @@ export class Input {
     const app = this.app;
     const [x, y] = viewer.toPage(v, e.clientX, e.clientY);
     const page = viewer.doc.pageById(v.id);
-    const hit = [...page.annots].reverse().find((a) => hitTest(a, x, y, 4 / viewer.zoom));
+    const hit = seenAt(page.annots, x, y).find((a) => hitTest(a, x, y, 4 / viewer.zoom));
     if (hit && !(viewer.selection.pageId === v.id && viewer.selection.ids.has(hit.id))) viewer.setSelection(v.id, [hit.id]);
     app.lastClick = { viewer, pageId: v.id, x, y };
     const hasSel = viewer.selection.ids.size > 0 && hit;

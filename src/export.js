@@ -2,7 +2,7 @@
 import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef } from 'pdf-lib';
 import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
 import { fittedPage, rasterRegions, sheetsFor } from './endless.js';
-import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, bbox, arrowGeom } from './draw.js';
+import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 
@@ -229,10 +229,8 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     if (!p.annots.length || !overlay) continue;
     const size = doc.pageSize(p);
     // Freihand-Striche als Vektoren (gestochen scharf in jedem Zoom), Rest als Bild
-    const vec = p.annots.filter((a) => isVector(a) && (a.type !== 'ink' || a.points?.length));
-    const hlVec = vec.filter((a) => isHl(a) && !a.cut), layers = vectorLayers(vec.filter((a) => !isHl(a)));
-    const ov = await renderOverlay(doc, p, p.annots.filter((a) => !isVector(a) || (isHl(a) && a.cut)), size, scale);
-    if (!ov.length && !vec.length) continue;
+    const isVec = (a) => isVector(a) && (a.type !== 'ink' || a.points?.length);
+    if (!p.annots.some((a) => !isVector(a) || isVec(a))) continue;
 
     // Transformation: Bild (Einheitsquadrat) → Ansicht (y nach unten) → PDF-Benutzerraum
     const view = p.kind === 'pdf' ? p.view : [0, 0, p.w, p.h];
@@ -260,26 +258,24 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       });
       return o + 'Q\n';
     };
-    for (const [k, r] of ov.entries()) {
-      if (!r.hl) continue;
-      xo.set(PDFName.of(`InkoraHL${i}_${k}`), await embedCanvas(pdfDoc, r.hl));
-      gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
-      ops += `q /InkoraMul gs ${place(r)} cm /InkoraHL${i}_${k} Do Q\n`;
-    }
-    ops += vecOps(hlVec, true);
     let n = 0;
-    const imageOps = async (rs) => {
+    const imageOps = async (rs, hl) => {
       let o = '';
       for (const r of rs) {
-        if (!r.ink) continue;
-        const name = `InkoraInk${i}_${n++}`;
-        xo.set(PDFName.of(name), await embedCanvas(pdfDoc, r.ink));
-        o += `q ${place(r)} cm /${name} Do Q\n`;
+        const c = hl ? r.hl : r.ink;
+        if (!c) continue;
+        const name = `Inkora${hl ? 'HL' : 'Ink'}${i}_${n++}`;
+        xo.set(PDFName.of(name), await embedCanvas(pdfDoc, c));
+        if (hl) gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
+        o += `q ${hl ? '/InkoraMul gs ' : ''}${place(r)} cm /${name} Do Q\n`;
       }
       return o;
     };
-    ops += await imageOps(ov);
-    for (const l of layers) ops += l.cut ? await imageOps(await renderOverlay(doc, p, l.list, size, scale, true)) : vecOps(l.list, false);
+    for (const annots of stacks(p.annots)) {
+      const vec = annots.filter(isVec), ov = await renderOverlay(doc, p, annots.filter((a) => !isVector(a) || (isHl(a) && a.cut)), size, scale);
+      ops += await imageOps(ov, true) + vecOps(vec.filter((a) => isHl(a) && !a.cut), true) + await imageOps(ov, false);
+      for (const l of vectorLayers(vec.filter((a) => !isHl(a)))) ops += l.cut ? await imageOps(await renderOverlay(doc, p, l.list, size, scale, true), false) : vecOps(l.list, false);
+    }
     if (ocgRef) ops += 'EMC\n';
     ops += 'Q\n';
     const pre = ctx.stream('q\n', { InkoraOverlay: true });
@@ -461,6 +457,10 @@ export async function renderFullPage(doc, p, scale, clip = null) {
 
 /** Anmerkungen des Ausschnitts r auf ctx (Pixel) ab (dx, dy) zeichnen; Textmarker multiplizieren */
 async function drawContent(ctx, doc, p, scale, r, dx = 0, dy = 0) {
+  for (const annots of stacks(p.annots)) await drawStack(ctx, doc, { ...p, annots }, scale, r, dx, dy);
+}
+
+async function drawStack(ctx, doc, p, scale, r, dx, dy) {
   const c = { width: Math.ceil(r.w * scale), height: Math.ceil(r.h * scale) };
   await waitImages(doc, p);
   const hl = document.createElement('canvas');

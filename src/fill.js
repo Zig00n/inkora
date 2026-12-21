@@ -1,6 +1,6 @@
 // Fülleimer: geschlossene Formen, geschlossene Freihand-Striche und von mehreren Strichen umschlossene Flächen füllen.
 import { uid, toast } from './util.js';
-import { bbox, drawAnnot, isHl, pointInPoly, simplify } from './draw.js';
+import { bbox, boxIntersects, drawAnnot, isHl, pointInPoly, simplify, stacks } from './draw.js';
 
 const PX = 2; // Auflösung der Flächensuche (Pixel pro pt)
 
@@ -100,7 +100,11 @@ export function fillAt(app, viewer, pageId, x, y) {
   const region = enclosedArea(page, { x: page.x || 0, y: page.y || 0, ...doc.pageSize(page) }, x, y);
   if (Array.isArray(region)) {
     doc.checkpoint();
-    page.annots.unshift({ id: uid(), type: 'ink', straight: true, closed: true, points: region, color: o.color, width: 0, fill: o.color, fillOp: o.opacity });
+    const a = { id: uid(), type: 'ink', straight: true, closed: true, points: region, color: o.color, width: 0, fill: o.color, fillOp: o.opacity };
+    // unter alle Striche, aber über ein nach vorn geholtes Bild an dieser Stelle
+    const g = stacks(page.annots).reverse().find((g) => g.some((q) => boxIntersects(q, bbox(a)))), z = g ? g.reduce((m, q) => Math.max(m, q.z || 0), 0) : 0;
+    if (z) a.z = z;
+    page.annots.splice(z ? page.annots.indexOf(g[0]) : 0, 0, a);
     viewer.redrawPage(pageId);
     return;
   }

@@ -1,7 +1,7 @@
 // Endlose Seite (wie in OneNote): wächst mit dem Inhalt in alle Richtungen. Koordinaten bleiben dabei, wie sie sind –
 // links und oberhalb des Anfangs werden sie negativ, p.x/p.y (≤ 0) ist die linke obere Ecke der Seite. Hier: Grenzen des
 // Inhalts, Zuschnitt für Speichern/Export und das Aufteilen auf Papierseiten, ohne etwas zu zerschneiden.
-import { bbox, layerOf } from './draw.js';
+import { bbox, inOrder, stacks } from './draw.js';
 import { textMetrics } from './rasterize.js';
 
 const EDGE = 28; // Rand um den Inhalt beim Speichern (≈ 1 cm), bei breitem Inhalt anteilig mehr
@@ -138,9 +138,11 @@ export function sheetsFor(p, [pw, ph]) {
   const boxes = p.annots.map(visibleBox);
   const rests = cuts.map((y) => boxes.filter((b) => b.h < 0.4 * H && b.y < y + m && b.y + b.h > y - m && !(b.y < y && b.y + b.h > y)));
   const put = (s, a, whole) => { const r = s.runs[s.runs.length - 1]; if (r?.whole === whole) r.annots.push(a); else s.runs.push({ annots: [a], whole }); };
-  // in Ebenen-Reihenfolge, sonst läge ein Bild über mehrere Blätter auf den Strichen eines früheren Abschnitts
-  for (const [a, b] of p.annots.map((a, i) => [a, boxes[i]]).sort(([a], [b]) => layerOf(a) - layerOf(b))) {
-    const hit = sheets.map((_, j) => j).filter((j) => b.y < sheets[j].clip.y + sheets[j].clip.h - 0.01 && b.y + b.h > sheets[j].clip.y + 0.01);
+  // von unten nach oben, sonst läge ein Bild über mehrere Blätter auf den Strichen eines früheren Abschnitts. Der Stapel
+  // steht danach an jeder Anmerkung: auf den Blättern fehlt, was ihn sonst bestimmt
+  const boxOf = new Map(p.annots.map((a, i) => [a, boxes[i]]));
+  for (const [q, z] of stacks(p.annots).flatMap((g, z) => inOrder(g).map((a) => [a, z]))) {
+    const a = z || q.z ? { ...q, z } : q, b = boxOf.get(q), hit = sheets.map((_, j) => j).filter((j) => b.y < sheets[j].clip.y + sheets[j].clip.h - 0.01 && b.y + b.h > sheets[j].clip.y + 0.01);
     if (hit.length === 2) {
       const [f, g] = hit, y = cuts[g], up = b.y + b.h - y <= 0.9 * m, down = y - b.y <= 0.9 * m;
       if (up || down) { put(sheets[up && (!down || belongsUp(b, y, rests[g], m)) ? f : g], a, true); continue; }

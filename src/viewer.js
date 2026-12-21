@@ -3,7 +3,7 @@ import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
 import { startCrop } from './crop.js';
 import { contentBox } from './endless.js';
-import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot, patternKey } from './draw.js';
+import { drawPattern, drawPageAnnots, bbox, unionBox, isHl, annotSvg, isVector, stacks, pinStacks, putOnTop, transformAnnot, patternKey } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
  *  Ebene neu aufzubauen – sonst rastert die Grafikkarte bei hohem Zoom jedes Mal alle Striche neu */
@@ -139,19 +139,45 @@ export class Viewer {
   createView(id) {
     const el = h('div.page.loading', { 'data-id': id });
     const pdfC = h('canvas.pdf-layer');
-    const hlC = h('canvas.hl-layer');
-    const objL = h('div.obj-layer');
-    const inkC = h('canvas.ink-layer');
+    const base = this.createStack();
     const selL = h('div.sel-layer');
     const num = h('div.page-num');
-    // Freihand-Striche als Vektor (SVG) über den Zeichenflächen
-    const hlS = svgLayer('ann-svg hl-svg');
-    const inkS = svgLayer('ann-svg ink-svg');
     // Strich, der gerade entsteht: eigene Ebene, damit die fertigen Striche darunter nicht bei jedem Stiftpunkt neu gemalt werden
     const hlL = svgLayer('ann-svg hl-svg live-svg'), inkL = svgLayer('ann-svg ink-svg live-svg');
     hlL.innerHTML = inkL.innerHTML = '<g class="live"></g>';
-    el.append(pdfC, hlC, hlS, hlL, inkC, objL, inkS, inkL, selL, num); // Reihenfolge wie layerOf
-    return { id, el, pdfC, hlC, hlS, hlL, objL, inkC, inkS, inkL, selL, num, pdfScale: 0, annScale: 0, task: null, rotKey: null };
+    el.append(pdfC, base.hlC, base.hlS, hlL, base.inkC, base.objL, base.inkS, inkL, selL, num); // Reihenfolge wie layerOf
+    return { id, el, pdfC, stacks: [base], hlL, inkL, selL, num, pdfScale: 0, annScale: 0, task: null, rotKey: null };
+  }
+
+  /** Ebenen eines Stapels (siehe stacks in draw.js): Freihand-Striche als Vektor (SVG) über den Zeichenflächen */
+  createStack() {
+    return { hlC: h('canvas.hl-layer'), hlS: svgLayer('ann-svg hl-svg'), inkC: h('canvas.ink-layer'), objL: h('div.obj-layer'), inkS: svgLayer('ann-svg ink-svg') };
+  }
+
+  /** Ebene el über den Ausschnitt q der Seite legen (ohne q: ganze Seite) */
+  placeAt(v, el, q) {
+    Object.assign(el.style, q ? { left: ((q.x - v.x) / v.w) * 100 + '%', top: ((q.y - v.y) / v.h) * 100 + '%', width: (q.w / v.w) * 100 + '%', height: (q.h / v.h) * 100 + '%' } : { left: '', top: '', width: '', height: '' });
+  }
+
+  /** So viele Ebenen-Sätze wie Stapel; was gerade gezeichnet wird, liegt im obersten */
+  fitStacks(v, n) {
+    if (v.stacks.length === n) return;
+    while (v.stacks.length > n) for (const l of Object.values(v.stacks.pop())) if (l instanceof Element) l.remove();
+    while (v.stacks.length < n) {
+      const s = this.createStack();
+      v.inkL.before(s.hlC, s.hlS, s.inkC, s.objL, s.inkS);
+      v.stacks.push(s);
+    }
+    v.stacks[n - 1].hlS.after(v.hlL);
+    this.placeObjects(v);
+    this.placeLayers(v);
+  }
+
+  /** Text-Ebenen: Nullpunkt der Seite, Maßstab */
+  placeObjects(v) {
+    // WebKitGTK malt skalierte Ebenen nur in Ausgangsgröße und vergrößert dann das Bild (unscharfer Text): dort zoom, das neu setzt
+    const s = this.scale, k = isWebKitGTK ? 1 : s, px = (n) => (n ? -n * k + 'px' : '');
+    for (const { objL } of v.stacks) Object.assign(objL.style, { left: px(v.x), top: px(v.y), width: v.w + 'px', height: v.h + 'px', ...(isWebKitGTK ? { zoom: s } : { transform: `scale(${s})` }) });
   }
 
   /** Seiten-Layout, Hilfslinien, Anmerkungen ausblenden (aus den Einstellungen) */
@@ -182,12 +208,9 @@ export class Viewer {
     const pin = this.hasGrow && Math.round(w * s) <= this.el.clientWidth;
     Object.assign(v.el.style, { position: pin ? 'sticky' : '', left: pin ? `calc(50% - ${Math.round(w * s) / 2}px)` : '', alignSelf: pin || p.grow ? 'flex-start' : '' });
     // Ebenen mit px-Lage: ihr Nullpunkt liegt auf dem Nullpunkt der Seite, nicht auf ihrer Ecke
-    for (const l of [v.objL, v.selL]) { const k = l === v.objL && isWebKitGTK ? 1 : s; l.style.left = x ? -x * k + 'px' : ''; l.style.top = y ? -y * k + 'px' : ''; }
+    v.selL.style.left = x ? -x * s + 'px' : ''; v.selL.style.top = y ? -y * s + 'px' : '';
     v.el.style.setProperty('--guide-at', `${-x * s}px ${-y * s}px`);
-    v.objL.style.width = w + 'px';
-    v.objL.style.height = hh + 'px';
-    // WebKitGTK malt skalierte Ebenen nur in Ausgangsgröße und vergrößert dann das Bild (unscharfer Text): dort zoom, das neu setzt
-    if (isWebKitGTK) v.objL.style.zoom = this.scale; else v.objL.style.transform = `scale(${this.scale})`;
+    this.placeObjects(v);
     this.placeLayers(v);
     if (dx) this.el.scrollLeft += dx;
     if (dy) this.el.scrollTop += dy;
@@ -250,9 +273,9 @@ export class Viewer {
     this.renderPage(v);
   }
   placeLayers(v, pdfC = v.pdfC) {
-    const q = v.win, a = this.area(v), svgs = [v.hlS, v.inkS, v.hlL, v.inkL];
-    const st = q ? { left: ((q.x - v.x) / v.w) * 100 + '%', top: ((q.y - v.y) / v.h) * 100 + '%', width: (q.w / v.w) * 100 + '%', height: (q.h / v.h) * 100 + '%' } : { left: '', top: '', width: '', height: '' };
-    for (const c of [pdfC, v.hlC, v.inkC, ...svgs]) Object.assign(c.style, st);
+    const a = this.area(v), svgs = [v.hlL, v.inkL, ...v.stacks.flatMap((s) => [s.hlS, s.inkS])];
+    for (const c of [pdfC, ...svgs]) this.placeAt(v, c, v.win);
+    v.stacks.forEach((s, i) => { for (const c of [s.hlC, s.inkC]) this.placeAt(v, c, i ? s.box : v.win); });
     for (const s of svgs) s.setAttribute('viewBox', `${a.x} ${a.y} ${a.w} ${a.h}`);
   }
   /** Maße der Zeichenflächen in pt samt Lage auf der Seite */
@@ -288,8 +311,7 @@ export class Viewer {
     for (const v of rendered) {
       v.task?.cancel();
       v.pdfC.width = v.pdfC.height = 0;
-      v.inkC.width = v.inkC.height = 0;
-      v.hlC.width = v.hlC.height = 0;
+      for (const s of v.stacks) s.inkC.width = s.inkC.height = s.hlC.width = s.hlC.height = 0;
       v.pdfScale = 0;
       v.annScale = 0;
       v.el.classList.add('loading');
@@ -338,55 +360,64 @@ export class Viewer {
   /** Seite samt Gästen: Teile von Elementen, die beim Ziehen gerade von einer Nachbarseite herüberragen (nur Anzeige) */
   pageWithGuests(v) {
     const p = this.doc.pageById(v.id);
-    return p && v.guests ? { ...p, annots: [...p.annots, ...v.guests] } : p;
+    return p && v.guests ? { ...p, annots: putOnTop(p.annots, v.guests) } : p;
   }
 
   /** Zeichnet Strich-/Form-Ebenen neu. extra = Vorschau-Anmerkung, skip = ausgeblendete IDs */
   drawAnnots(v, extra = null, skip = null, live = null) {
     const p = this.pageWithGuests(v);
     if (!p) return;
-    const s = this.pxScale(v), q = this.area(v);
-    const W = Math.max(1, Math.round(q.w * s)), H = Math.max(1, Math.round(q.h * s));
-    for (const c of [v.inkC, v.hlC]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; v.flatUsed = false; }
-    v.annScale = s;
+    v.annScale = this.pxScale(v);
+    const all = stacks(p.annots);
+    this.fitStacks(v, all.length);
+    all.forEach((annots, i) => (i === all.length - 1 ? this.drawStack(v, i, annots, extra, skip, live) : this.drawStack(v, i, annots, null, skip)));
+  }
+
+  /** Einen Stapel zeichnen. extra (entsteht gerade) und live (wird gerade radiert) bekommt nur der oberste */
+  drawStack(v, i, annots, extra, skip, live) {
+    const L = v.stacks[i], s = v.annScale, q = this.area(v);
     // Freihand → SVG-Vektoren, alles andere → Zeichenfläche
-    let vec = p.annots.filter((a) => isVector(a) && !skip?.has(a.id));
-    const skip2 = new Set(skip || []);
-    for (const a of vec) skip2.add(a.id);
+    let vec = annots.filter((a) => isVector(a) && !skip?.has(a.id));
+    const flats = annots.filter((a) => !isVector(a) && a.type !== 'text' && a.type !== 'note' && !skip?.has(a.id));
+    if (extra && !isVector(extra)) flats.push(extra);
     if (v.win) { // nur Striche im Ausschnitt: Tausende außerhalb ließen das Scrollen sonst ruckeln
       const m = 20, x0 = q.x - m, y0 = q.y - m, x1 = q.x + q.w + m, y1 = q.y + q.h + m;
       vec = vec.filter((a) => { const b = bbox(a); return b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0; });
     }
     // Zeichenflächen nur anfassen, wenn etwas darauf ist oder war: jedes Leeren lädt sie neu zur Grafik hoch,
     // bei 800 % zwei Flächen à 16 Mio. Pixel – in jedem Radier-Bild
-    const flat = (extra && !isVector(extra)) || p.annots.some((a) => !skip2.has(a.id) && a.type !== 'text' && a.type !== 'note');
-    if (flat || v.flatUsed) {
-      const ink = v.inkC.getContext('2d'), hl = v.hlC.getContext('2d');
-      for (const c of [ink, hl]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(s, 0, 0, s, -q.x * s, -q.y * s); }
-      drawPageAnnots(ink, hl, p, this.doc, { skip: skip2, onAsync: () => this.drawAnnots(v) });
-      if (extra && !isVector(extra)) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
+    // Weitere Stapel bekommen nur so viel Fläche wie nötig, sonst kostete bei hohem Zoom jeder noch einmal 128 MB
+    const r = i ? this.flatBox(flats, q) : q;
+    const W = r ? Math.max(1, Math.round(r.w * s)) : 0, H = r ? Math.max(1, Math.round(r.h * s)) : 0;
+    for (const c of [L.inkC, L.hlC]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; L.flatUsed = false; }
+    if (i) { L.box = r; for (const c of [L.inkC, L.hlC]) this.placeAt(v, c, r); }
+    if (r && (flats.length || L.flatUsed)) {
+      const ink = L.inkC.getContext('2d'), hl = L.hlC.getContext('2d');
+      for (const c of [ink, hl]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(s, 0, 0, s, -r.x * s, -r.y * s); }
+      drawPageAnnots(ink, hl, { annots: flats }, this.doc, { onAsync: () => this.drawAnnots(v) });
     }
-    v.flatUsed = flat;
+    L.flatUsed = !!flats.length;
     if (extra && isVector(extra)) vec.push(extra);
     // live = Striche, die gerade bearbeitet werden (Radierer): auf die eigene Ebene, damit die große Strichebene
     // nicht in jedem Bild neu gerastert wird
     const hlA = [], inkA = [], hlLive = [], inkLive = [];
     for (const a of vec) (live?.has(a.id) ? (isHl(a) ? hlLive : inkLive) : (isHl(a) ? hlA : inkA)).push([a.id, annotSvg(a)]);
-    patchSvg(v.hlS, hlA);
-    patchSvg(v.inkS, inkA);
-    for (const [L, items] of [[v.hlL, hlLive], [v.inkL, inkLive]]) {
-      const g = L.firstChild;
+    patchSvg(L.hlS, hlA);
+    patchSvg(L.inkS, inkA);
+    if (i < v.stacks.length - 1) return;
+    for (const [el, items] of [[v.hlL, hlLive], [v.inkL, inkLive]]) {
+      const g = el.firstChild;
       if (items.length) patchSvg(g, items);
       else if (g._keys || g.firstChild) { g.innerHTML = ''; g._keys = null; }
     }
   }
 
-  liveCtx(v, hl) {
-    const c = (hl ? v.hlC : v.inkC).getContext('2d');
-    v.flatUsed = true; // wer hier zeichnet, wird beim nächsten drawAnnots wieder weggeräumt
-    const s = v.annScale || this.pxScale(v), q = this.area(v);
-    c.setTransform(s, 0, 0, s, -q.x * s, -q.y * s);
-    return c;
+  /** Sichtbarer Teil der Fläche, die Bilder, Stempel … einnehmen */
+  flatBox(flats, q) {
+    if (!flats.length) return null;
+    const b = unionBox(flats.map(bbox)), m = 12;
+    const x = Math.max(q.x, b.x - m), y = Math.max(q.y, b.y - m), w = Math.min(q.x + q.w, b.x + b.w + m) - x, hh = Math.min(q.y + q.h, b.y + b.h + m) - y;
+    return w > 0 && hh > 0 ? { x, y, w, h: hh } : null;
   }
 
   /* Über eine Seitengrenze geteilte Elemente: jede Seite hat ein eigenes, vollständiges Element und zeigt davon nur ihren Teil.
@@ -400,7 +431,7 @@ export class Viewer {
   syncSplit(pageId) {
     for (const a of this.doc.pageById(pageId)?.annots || []) {
       for (const { page, b } of this.splitParts(a)) {
-        const c = { ...structuredClone(a), id: b.id, split: b.split };
+        const c = { ...structuredClone(a), id: b.id, split: b.split, z: b.z };
         transformAnnot(c, { x: 0, y: 0, w: 1, h: 1 }, { x: a.split.ox - b.split.ox, y: a.split.oy - b.split.oy, w: 1, h: 1 });
         page.annots = page.annots.map((q) => (q === b ? c : q));
         this.partChanged(page.id);
@@ -420,6 +451,7 @@ export class Viewer {
   }
 
   redrawPage(pageId) {
+    pinStacks(this.doc.pageById(pageId)?.annots || []);
     this.syncSplit(pageId);
     const v = this.views.get(pageId);
     if (!v) return;
@@ -442,16 +474,19 @@ export class Viewer {
   renderObjects(v) {
     const p = this.pageWithGuests(v);
     if (!p) return;
-    const keep = new Set();
-    for (const a of p.annots) {
+    const all = stacks(p.annots), keep = new Set(), have = new Map();
+    this.fitStacks(v, all.length);
+    for (const s of v.stacks) for (const el of s.objL.children) have.set(el.dataset.aid, el);
+    const last = new Map(); // je Stapel das zuletzt einsortierte Element
+    for (const [a, L] of all.flatMap((g, i) => g.map((a) => [a, v.stacks[i].objL]))) {
       if (a.type !== 'text' && a.type !== 'note') continue;
       keep.add(a.id);
-      let el = v.objL.querySelector(`[data-aid="${a.id}"]`);
+      let el = have.get(a.id);
       const isEditing = this.editing?.annotId === a.id;
-      if (!el) {
-        el = a.type === 'text' ? h('div.tb', { 'data-aid': a.id }) : h('div.note-icon', { 'data-aid': a.id }, '≡');
-        v.objL.append(el);
-      }
+      if (!el) el = a.type === 'text' ? h('div.tb', { 'data-aid': a.id }) : h('div.note-icon', { 'data-aid': a.id }, '≡');
+      const at = last.has(L) ? last.get(L).nextSibling : L.firstChild;
+      if (at !== el && !(isEditing && el.parentNode)) L.insertBefore(el, at); // beim Bearbeiten nicht umhängen, das nähme den Fokus
+      last.set(L, el.parentNode === L ? el : last.get(L) || el);
       if (a.type === 'text') {
         if (!isEditing) {
           if (el.innerHTML !== a.html) el.innerHTML = a.html;
@@ -464,11 +499,11 @@ export class Viewer {
         el.style.background = a.color || '#ffd43b';
       }
     }
-    for (const el of [...v.objL.children]) if (!keep.has(el.dataset.aid)) el.remove();
+    for (const [id, el] of have) if (!keep.has(id)) el.remove();
   }
 
   objElement(pageId, annotId) {
-    return this.views.get(pageId)?.objL.querySelector(`[data-aid="${annotId}"]`);
+    return this.views.get(pageId)?.el.querySelector(`.obj-layer > [data-aid="${annotId}"]`);
   }
 
   /* ---------- Auswahl ---------- */
@@ -716,7 +751,7 @@ export class Viewer {
       Object.assign(this.el, { scrollTop, scrollLeft });
     }
     for (const v of this.views.values()) {
-      if (hard) v.inkC.width = v.hlC.width = 0;
+      if (hard) for (const s of v.stacks) s.inkC.width = s.hlC.width = 0;
       v.pdfScale = 0;
       this.layoutView(v);
       if (this.visible.has(v.id)) this.renderPage(v);

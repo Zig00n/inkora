@@ -13,7 +13,7 @@ import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
 import { initI18n, resolveLang, fileWord } from './i18n.js';
-import { bbox, unionBox, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
+import { bbox, unionBox, restack, putOnTop, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
 import { BLOCK_CSS } from './rasterize.js';
@@ -1527,7 +1527,7 @@ class App {
         const to = lc ? { ...u, x: lc.x, y: lc.y } : near ? { ...u, x: u.x + 12, y: u.y + 12 } : { ...u, x: mid.x, y: mid.y };
         items.forEach((a) => transformAnnot(a, u, to));
         v.doc.checkpoint();
-        pg.annots.push(...items);
+        pg.annots = putOnTop(pg.annots, items);
         this.clipboard = JSON.stringify(items);
         this.clipPage = pg.id;
         this.lastClick = null;
@@ -1542,7 +1542,7 @@ class App {
         const u = unionBox(items.map(bbox));
         items.forEach((a) => transformAnnot(a, u, { ...u, x: u.x + 12, y: u.y + 12 }));
         v.doc.checkpoint();
-        page.annots.push(...items);
+        page.annots = putOnTop(page.annots, items);
         v.redrawPage(page.id);
         v.setSelection(page.id, items.map((a) => a.id));
         break;
@@ -1559,8 +1559,10 @@ class App {
       case 'back': {
         if (!sel.length) return;
         v.doc.checkpoint();
-        const rest = page.annots.filter((a) => !v.selection.ids.has(a.id));
-        page.annots = name === 'front' ? [...rest, ...sel] : [...sel, ...rest];
+        page.annots = restack(page.annots, v.selection.ids, name === 'front');
+        // über eine Seitengrenze geteilt: das Gegenstück auf der Nachbarseite genauso
+        const parts = sel.flatMap((a) => v.splitParts(a));
+        for (const p of new Set(parts.map((q) => q.page))) p.annots = restack(p.annots, new Set(parts.map((q) => q.b.id)), name === 'front');
         v.redrawPage(page.id);
         break;
       }
