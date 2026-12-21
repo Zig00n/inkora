@@ -61,6 +61,7 @@ export const RULE_PATTERNS = [
   /^Inkora (.+) ist heruntergeladen \(installiert: (.+)\)\.$/,
   /^Blätter: (\d+) · Größe des Inhalts: (.+) %$/,
   /^Seitengröße: (.+) × (.+)$/,
+  /^Blätter: (\d+) mit Übersicht · Größe des Inhalts: (.+) %$/,
 ];
 export const KEY_PATTERNS = [/\bStrg\b/g, /\bUmschalt\b/g, /\bEntf\b/g, /\bLeertaste\b/g, /\bMausrad\b/g, /\bBild([↑↓])/g];
 const EN = {
@@ -112,6 +113,7 @@ const EN = {
     "Inkora $1 has been downloaded (installed: $2).",
     'Sheets: $1 · Size of the content: $2 %',
     'Page size: $1 × $2',
+    'Sheets: $1 including overview · Size of the content: $2 %',
   ],
   keys: ['Ctrl', 'Shift', 'Del', 'Space', 'mouse wheel', 'Page$1'],
   paste: 'Paste',

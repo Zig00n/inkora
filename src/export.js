@@ -1,10 +1,11 @@
 // Speichern als PDF (Anmerkungen sichtbar in jedem PDF-Programm + bearbeitbar in Inkora) und Drucken.
-import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, StandardFonts, rgb } from 'pdf-lib';
 import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
-import { fittedPage, rasterRegions, sheetsFor } from './endless.js';
+import { fittedPage, rasterRegions, sheetsFor, tilesFor } from './endless.js';
 import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, minWidth, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
+import { t } from './i18n.js';
 
 const MARK = PDFName.of('InkoraOverlay');
 export const MAX_SIDE = 14400; // pt, größte Seitenlänge, die PDF-Programme ohne größere Einheit öffnen
@@ -62,14 +63,16 @@ async function renderRegion(doc, page, r) {
   return { hl: hasHl ? hlC : null, ink: hasInk ? inkC : null };
 }
 
+/** Komprimieren, nativ und nicht im Hauptfaden */
+const deflate = async (b) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+
 /** Zeichenfläche als Bild ins PDF – Pixel direkt statt PNG (kodieren, wieder dekodieren, neu packen hielt
  *  das Autospeichern bei radierten Seiten ~2 s im Hauptfaden fest); gepackt wird nativ im Hintergrund */
 async function embedCanvas(pdfDoc, c) {
   const { width: w, height: h } = c, px = c.getContext('2d').getImageData(0, 0, w, h).data, n = w * h;
   const rgb = new Uint8Array(n * 3), alpha = new Uint8Array(n);
   for (let i = 0, j = 0, k = 0; i < n; i++, j += 4, k += 3) { rgb[k] = px[j]; rgb[k + 1] = px[j + 1]; rgb[k + 2] = px[j + 2]; alpha[i] = px[j + 3]; }
-  const z = async (b) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
-  const [zc, za] = await Promise.all([z(rgb), z(alpha)]);
+  const [zc, za] = await Promise.all([deflate(rgb), deflate(alpha)]);
   const ctx = pdfDoc.context, base = { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, BitsPerComponent: 8, Filter: 'FlateDecode' };
   const smask = ctx.register(ctx.stream(za, { ...base, ColorSpace: 'DeviceGray' }));
   return ctx.register(ctx.stream(zc, { ...base, ColorSpace: 'DeviceRGB', SMask: smask }));
@@ -166,10 +169,11 @@ function getOrCreateOcg(pdfDoc) {
  * Baut die PDF. flatten=true: ohne Inkora-Daten (reine Weitergabe-Kopie).
  * progress(i, n) für Fortschrittsanzeige.
  * split (nur mit flatten): endlose Seiten auf Papier verteilen, z. B. 'A4P'; sonst werden sie eine große Seite.
+ * tiles (mit split): zu breite endlose Seiten nicht verkleinern, sondern auf Blätter nebeneinander verteilen, mit Übersicht.
  * thin: Druckstift-Striche (Flächen) auch stark verkleinert sichtbar halten; Vorgabe: bei großen endlosen Seiten.
  * maxSide: größte Seitenlänge, die PDF-Programme öffnen – darüber wird mit größerer Einheit (UserUnit) gespeichert.
  */
-export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true, split = null, maxSide = MAX_SIDE, thin = null } = {}) {
+export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true, split = null, tiles = false, maxSide = MAX_SIDE, thin = null } = {}) {
   const pdfDoc = doc.bytes
     ? await PDFDocument.load(doc.bytes, { ignoreEncryption: true, updateMetadata: false })
     : await PDFDocument.create();
@@ -214,7 +218,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   for (let i = 0; i < pages.length; i++) {
     progress?.(i, pages.length);
     const p = pages[i];
-    if (p.grow && split && flatten) { await addSheets(pdfDoc, doc, p, split, scale); continue; }
+    if (p.grow && split && flatten) { await addSheets(pdfDoc, doc, p, split, scale, tiles); continue; }
     const unit = p.kind === 'blank' ? Math.max(1, Math.ceil(Math.max(p.w, p.h) / maxSide)) : 1;
     let page;
     if (p.kind === 'pdf') {
@@ -281,7 +285,8 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     if (ocgRef) ops += 'EMC\n';
     ops += 'Q\n';
     const pre = ctx.stream('q\n', { InkoraOverlay: true });
-    const post = ctx.stream(ops, { InkoraOverlay: true });
+    // komprimiert nur beim Weitergeben: beim (automatischen) Speichern zählt die Zeit, und Vorlagen für Blätter packt addSheets
+    const post = flatten && maxSide !== Infinity ? ctx.stream(await deflate(ops), { InkoraOverlay: true, Filter: 'FlateDecode' }) : ctx.stream(ops, { InkoraOverlay: true });
     Contents.insert(0, ctx.register(pre));
     Contents.push(ctx.register(post));
   }
@@ -338,24 +343,79 @@ const SHEET_GAP = 5; // Linien des Hintergrunds auf dem Papier mindestens so wei
 
 /** Endlose Seite auf Papierseiten verteilt: jedes Blatt bekommt seine Anmerkungen, was über mehrere läuft (langes Textfeld),
  *  liegt nur einmal in der Datei. Der Hintergrund läuft über das ganze Blatt, damit es wie eine normale Notizbuch-Seite aussieht */
-async function addSheets(pdfDoc, doc, p, split, scale) {
-  const forms = new Map();
-  const formOf = async (annots, k) => {
-    const key = annots.map((a) => a.id).join();
+async function addSheets(pdfDoc, doc, p, split, scale, tiles) {
+  const forms = new Map(), words = new Map(), [pw, ph] = paperSize(split);
+  const formOf = async (annots, k, scale = 3) => {
+    const key = k + annots.map((a) => a.id).join();
     if (!forms.has(key)) {
       const one = Object.assign(Object.create(Object.getPrototypeOf(doc)), doc, { bytes: null, sources: new Map(), attachments: [], bookmarks: [], pages: [{ ...p, annots, grow: false, pattern: null }] });
-      forms.set(key, (await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity, thin: k < 0.5 })))[0]);
+      const [form] = await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity, thin: k < 0.5 }));
+      // Vorlage davon, unkomprimiert: wird nach dem Einbetten nicht mehr gebraucht, bliebe aber in der Datei. Vorher merken:
+      // embed() ergänzt die Liste um Teile, die sich alle Vorlagen teilen
+      const own = form.embedder.page.Contents(), refs = own instanceof PDFArray ? own.asArray().filter((r) => r instanceof PDFRef) : [];
+      await form.embed();
+      for (const ref of refs) pdfDoc.context.delete(ref);
+      forms.set(key, form);
     }
     return forms.get(key);
   };
-  for (const s of sheetsFor(p, paperSize(split))) {
-    const page = pdfDoc.addPage([s.w * s.k, s.h * s.k]), { clip: c } = s;
-    let ops = `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, s.w, s.h, { endless: true, clip: s, at: p.fit, gap: SHEET_GAP / s.k })}`;
+  /** Text als Bild: die Schriften, die jede PDF-App kennt, können kein Kyrillisch, Chinesisch … align: 0 links, 1 rechts */
+  const write = async (page, text, x, y, size, color, { bold = false, align = 0 } = {}) => {
+    const key = [text, size, color, bold].join('|'), q = Math.max(6, 60 / size);
+    if (!words.has(key)) {
+      const c = document.createElement('canvas'), g = c.getContext('2d'), font = `${bold ? 600 : 400} ${size * q}px "Segoe UI", system-ui, sans-serif`;
+      g.font = font;
+      c.width = Math.ceil(g.measureText(text).width) + 4; c.height = Math.ceil(size * q * 1.5);
+      g.font = font; g.fillStyle = color; g.textBaseline = 'alphabetic';
+      g.fillText(text, 2, size * q * 1.1);
+      words.set(key, { ref: await embedCanvas(pdfDoc, c), w: c.width / q, h: c.height / q, base: size * 1.1, name: 'InkoraText' + words.size });
+    }
+    const w = words.get(key);
+    page.node.setXObject(PDFName.of(w.name), w.ref);
+    return `q ${f5(w.w)} 0 0 ${f5(w.h)} ${f2(x - align * w.w)} ${f2(ph - y - w.h + w.base)} cm /${w.name} Do Q\n`;
+  };
+  const { sheets, area } = tiles ? tilesFor(p, [pw, ph]) : { sheets: sheetsFor(p, [pw, ph]), area: null };
+  if (area && sheets.length > 1) await addOverview(pdfDoc, p, sheets, area, [pw, ph], write, (k) => formOf(p.annots, k, Math.max(0.05, Math.min(1, 2 * k)) * scale));
+  for (const s of sheets) {
+    const page = pdfDoc.addPage([pw, ph]), { clip: c, tile } = s, back = tile ? c : s;
+    let ops = `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, s.w, s.h, { endless: true, clip: back, at: p.fit, gap: SHEET_GAP / s.k })}`;
     for (const [i, r] of s.runs.entries()) {
-      page.node.setXObject(PDFName.of('InkoraPage' + i), (await formOf(r.annots, s.k)).ref);
+      page.node.setXObject(PDFName.of('InkoraPage' + i), (await formOf(r.annots, s.k, scale)).ref);
       ops += `q ${r.whole ? '' : `${f2(c.x)} ${f2(c.y)} ${f2(c.w)} ${f2(c.h)} re W n `}1 0 0 -1 0 ${f2(p.h)} cm /InkoraPage${i} Do Q\n`;
     }
-    setContent(pdfDoc, page, ops + 'Q\n');
+    ops += 'Q\n';
+    if (tile && sheets.length > 1) {
+      // Marken am Rand: liegen sie beim Nachbarblatt übereinander, passt alles zusammen
+      const X = (n) => (n - s.x) * s.k, Y = (n) => ph - (n - s.y) * s.k, [l, r, o, u] = [X(c.x), X(c.x + c.w), Y(c.y), Y(c.y + c.h)], q = tile.core;
+      const mark = (x0, y0, x1, y1) => `${f2(x0)} ${f2(y0)} m ${f2(x1)} ${f2(y1)} l S\n`;
+      ops += 'q 0.6 0.63 0.68 RG 0.8 w\n';
+      for (const x of [tile.left && X(q.x), tile.right && X(q.x + q.w)]) if (x) ops += mark(x, o + 3, x, o + 12) + mark(x, u - 3, x, u - 12);
+      for (const y of [tile.up && Y(q.y), tile.down && Y(q.y + q.h)]) if (y) ops += mark(l - 12, y, l - 3, y) + mark(r + 3, y, r + 12, y);
+      const next = [tile.right && `${t('rechts weiter:')} ${tile.right}`, tile.down && `${t('unten weiter:')} ${tile.down}`].filter(Boolean).join('   ·   ');
+      ops += 'Q\n' + await write(page, `${t('Blatt')} ${tile.name}`, 28, ph - 14, 9, '#6b7080') + (next ? await write(page, next, pw - 28, ph - 14, 9, '#6b7080', { align: 1 }) : '');
+    }
+    setContent(pdfDoc, page, ops);
+  }
+}
+
+/** Erste Seite vor nebeneinander gelegten Blättern: die ganze Notiz klein, darauf Rahmen und Namen der Blätter */
+async function addOverview(pdfDoc, p, sheets, area, [pw, ph], write, form) {
+  const page = pdfDoc.addPage([pw, ph]), top = 78, k = Math.min(1, (pw - 56) / area.w, (ph - top - 28) / area.h);
+  const X = (n) => 28 + (n - area.x) * k, Y = (n) => ph - top - (n - area.y) * k;
+  let ops = `q ${f5(k)} 0 0 ${f5(-k)} ${f5(X(0))} ${f5(Y(0))} cm\n${f2(area.x)} ${f2(area.y)} ${f2(area.w)} ${f2(area.h)} re W n\n${patternOps(p.pattern, area.w, area.h, { endless: true, clip: area, at: p.fit, gap: SHEET_GAP / k })}`;
+  page.node.setXObject(PDFName.of('InkoraAll'), (await form(k)).ref);
+  ops += `q 1 0 0 -1 0 ${f2(p.h)} cm /InkoraAll Do Q\nQ\n`;
+  // Namen so groß, wie die Kästchen es zulassen; bei sehr vielen Blättern sieht man sie erst beim Hineinzoomen
+  const size = Math.min(10, 0.3 * Math.min(...sheets.map((s) => s.tile.core.w * k)), 0.4 * Math.min(...sheets.map((s) => s.tile.core.h * k)));
+  ops += `q 0.427 0.29 1 RG 0.427 0.29 1 rg ${f5(size * 0.11)} w [${f5(size * 0.5)} ${f5(size * 0.3)}] 0 d\n`;
+  for (const { tile: { core: c } } of sheets) ops += `${f5(X(c.x))} ${f5(Y(c.y + c.h))} ${f5(c.w * k)} ${f5(c.h * k)} re S\n`;
+  ops += 'Q\n' + await write(page, t('Übersicht'), 28, 44, 16, '#1b1b1f', { bold: true }) + await write(page, t('So liegen die Blätter nebeneinander.'), 28, 61, 10, '#6b7080');
+  setContent(pdfDoc, page, ops);
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  for (const { tile: { core: c, name } } of sheets) {
+    const w = bold.widthOfTextAtSize(name, size) + size * 0.8, x = X(c.x + c.w) - w - size * 0.35, y = Y(c.y) - size * 1.75;
+    page.drawRectangle({ x, y, width: w, height: size * 1.4, color: rgb(0.427, 0.29, 1) });
+    page.drawText(name, { x: x + size * 0.4, y: y + size * 0.35, size, font: bold, color: rgb(1, 1, 1) });
   }
 }
 
@@ -380,7 +440,7 @@ export function inkOps(a, gs, thin = false) {
   if (alpha < 1 || a.hl) o += `/${gs(alpha)} gs `;
   if (a.fill) o += `q /${gs(fillAlpha(a))} gs ${pdfColor(a.fill)} rg ${pathOps(pts)} h f Q `;
   if (!a.width) return o + 'Q\n';
-  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${inkPolys(pts, a.width).map((q) => pathOps(q) + ' h').join(' ')} ${thin && alpha === 1 ? `${col} RG 0 w B` : 'f'} Q\n`; // 0 w = dünnste Linie, die das Gerät kann
+  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${inkPolys(pts, a.width).map((q) => pathOps(q) + ' h').join(' ')} ${thin && alpha === 1 ? `${col} RG 0 w 1 j B` : 'f'} Q\n`; // 0 w = dünnste Linie, die das Gerät kann
   o += `${col} RG ${f2(a.width)} w ${a.hl ? 2 : 1} J 1 j `;
   if (pts.length === 1) o += `${f2(pts[0][0])} ${f2(pts[0][1])} m ${f2(pts[0][0] + 0.01)} ${f2(pts[0][1])} l `;
   else if (a.straight) o += pathOps(pts) + (a.closed ? ' h ' : ' ');

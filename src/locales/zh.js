@@ -1,7 +1,17 @@
 // zh: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
-    "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser als eine durchgehende Seite ausgeben.": "内容非常宽：在这种纸张上会缩得很小，几乎无法阅读。建议导出为一个连续页面。",
+    "Breite Notizen": "较宽的笔记",
+    "Auf ein Blatt verkleinern": "缩小到一张纸",
+    "Lesbar auf mehrere Blätter nebeneinander": "保持可读，并排分到多张纸",
+    "Die Blätter ergeben nebeneinander gelegt die ganze Notiz: Sie überlappen sich um etwa 1 cm, leere fallen weg. Die erste Seite zeigt als Übersicht, wo welches Blatt liegt.": "把纸张并排放好就是完整的笔记：相邻纸张重叠约 1 厘米，空白纸张会省略。第一页是总览，标明每张纸的位置。",
+    "Sehr viele Blätter: Für so große Notizen ist eine durchgehende Seite meist besser.": "纸张非常多：这么大的笔记通常更适合导出为一整页。",
+    "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser auf mehrere Blätter nebeneinander oder als eine durchgehende Seite ausgeben.": "非常宽：在这种纸上所有内容都会变得很小，几乎无法阅读。建议并排分到多张纸，或导出为一整页。",
+    "Übersicht": "总览",
+    "So liegen die Blätter nebeneinander.": "纸张按此方式拼接。",
+    "Blatt": "纸张",
+    "rechts weiter:": "右侧接：",
+    "unten weiter:": "下方接：",
     "Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.": "页面非常大：请放大阅读。有些 PDF 程序无法正确显示这么大的页面。",
     "Endlose Seite (wächst beim Schreiben)": "无限页面（随书写扩展）",
     "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "书写时向各个方向扩展。只保存已使用的部分，但至少为 A4。",
@@ -1002,7 +1012,7 @@ export default {
     "Entfernt": "已移除",
     "Abgebrochen oder nicht erlaubt": "已取消或未获准许",
   },
-  rules: ["第 $1 页，共 $2 页","第 $1 页","旋转第 $1 页","第 $1 页","宽度 $1","摄像头 $1","插入到第 $1 页之后","已选择 $1 / $2 页","范围如“1-3, 5, 8-”· $1 页","正在保存 … 第 $1/$2 页","正在准备打印 … $1/$2","“$1”已更改。","从“$1”插入页面","已涂抹 $1 条批注 – Ctrl+Z 可恢复，你的笔画会保留","将删除所有页面上的 $1 条批注。Ctrl+Z 可撤销。","已合并 $1 个文件、$2 页 – 用 Ctrl+S 保存","最多 $1 种颜色。请先移除一种（右键单击颜色）。","正在打开“$1","新页面（默认：$1","新页面：$1","半径 $1 毫米","标题 $1","$1 – 拖动：排序 · 右键单击：更改、移除","已添加 $1 个附件","粗细 $1——拖动：排序 · 右键：删除","我无法识别字符“$1”","上方缺少变量“$1”","$2 个变量时不存在第 $1 格","请填写 $1 到 $2 个变量。","已删除 $1 页——Ctrl+Z 可撤销","无法插入“$1”：$2","已插入 $1 页","无法打开“$1”：$2","已复制 $1 页","Inkora 包含 $1 个其他作者的组件，它们适用以下许可证：","将应用 $1 项设置。你当前的设置将被替换。","将应用 $1 项设置和一张背景图片。你当前的设置将被替换。","$1 个结果","新版本 $1 可用（已安装：$2）","更新 $1 已下载","发送失败：$1——请稍后再试。","“$1”此前用于“$2”，已从那里移除。","收藏：$1——右键 = 删除","Inkora $1 已下载（已安装：$2）。","张数：$1 · 内容大小：$2 %","页面大小：$1 × $2"],
+  rules: ["第 $1 页，共 $2 页","第 $1 页","旋转第 $1 页","第 $1 页","宽度 $1","摄像头 $1","插入到第 $1 页之后","已选择 $1 / $2 页","范围如“1-3, 5, 8-”· $1 页","正在保存 … 第 $1/$2 页","正在准备打印 … $1/$2","“$1”已更改。","从“$1”插入页面","已涂抹 $1 条批注 – Ctrl+Z 可恢复，你的笔画会保留","将删除所有页面上的 $1 条批注。Ctrl+Z 可撤销。","已合并 $1 个文件、$2 页 – 用 Ctrl+S 保存","最多 $1 种颜色。请先移除一种（右键单击颜色）。","正在打开“$1","新页面（默认：$1","新页面：$1","半径 $1 毫米","标题 $1","$1 – 拖动：排序 · 右键单击：更改、移除","已添加 $1 个附件","粗细 $1——拖动：排序 · 右键：删除","我无法识别字符“$1”","上方缺少变量“$1”","$2 个变量时不存在第 $1 格","请填写 $1 到 $2 个变量。","已删除 $1 页——Ctrl+Z 可撤销","无法插入“$1”：$2","已插入 $1 页","无法打开“$1”：$2","已复制 $1 页","Inkora 包含 $1 个其他作者的组件，它们适用以下许可证：","将应用 $1 项设置。你当前的设置将被替换。","将应用 $1 项设置和一张背景图片。你当前的设置将被替换。","$1 个结果","新版本 $1 可用（已安装：$2）","更新 $1 已下载","发送失败：$1——请稍后再试。","“$1”此前用于“$2”，已从那里移除。","收藏：$1——右键 = 删除","Inkora $1 已下载（已安装：$2）。","张数：$1 · 内容大小：$2 %","页面大小：$1 × $2","张数：$1（含总览）· 内容大小：$2 %"],
   keys: ["Ctrl","Shift","Del","空格键","鼠标滚轮","Pg$1"],
   paste: "粘贴",
 };

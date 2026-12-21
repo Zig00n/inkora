@@ -1,7 +1,17 @@
 // tr: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
-    "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser als eine durchgehende Seite ausgeben.": "Çok geniş: bu kâğıtta her şey zor okunacak kadar küçülür. Tek kesintisiz sayfa olarak dışa aktarmak daha iyi.",
+    "Breite Notizen": "Geniş notlar",
+    "Auf ein Blatt verkleinern": "Tek yaprağa sığdır",
+    "Lesbar auf mehrere Blätter nebeneinander": "Okunaklı, yan yana birkaç yaprakta",
+    "Die Blätter ergeben nebeneinander gelegt die ganze Notiz: Sie überlappen sich um etwa 1 cm, leere fallen weg. Die erste Seite zeigt als Übersicht, wo welches Blatt liegt.": "Yan yana konulan yapraklar notun tamamını oluşturur: yaklaşık 1 cm üst üste gelirler, boş olanlar atlanır. İlk sayfa, her yaprağın nerede durduğunu gösteren genel bakıştır.",
+    "Sehr viele Blätter: Für so große Notizen ist eine durchgehende Seite meist besser.": "Çok fazla yaprak: Bu kadar büyük notlar için genellikle kesintisiz tek sayfa daha iyidir.",
+    "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser auf mehrere Blätter nebeneinander oder als eine durchgehende Seite ausgeben.": "Çok geniş: Bu kâğıtta her şey neredeyse okunamayacak kadar küçülür. Yan yana birkaç yaprağa veya kesintisiz tek sayfa olarak aktarmak daha iyidir.",
+    "Übersicht": "Genel bakış",
+    "So liegen die Blätter nebeneinander.": "Yapraklar böyle yan yana gelir.",
+    "Blatt": "Yaprak",
+    "rechts weiter:": "sağda devamı:",
+    "unten weiter:": "altta devamı:",
     "Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.": "Çok büyük sayfa: okumak için yakınlaştırın. Bazı PDF programları bu kadar büyük sayfaları doğru gösteremez.",
     "Endlose Seite (wächst beim Schreiben)": "Sonsuz sayfa (yazdıkça büyür)",
     "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Yazdıkça her yöne büyür. Yalnızca kullanılan kısım kaydedilir, ancak en az A4 boyutunda.",
@@ -1002,7 +1012,7 @@ export default {
     "Entfernt": "Kaldırıldı",
     "Abgebrochen oder nicht erlaubt": "İptal edildi veya izin verilmedi",
   },
-  rules: ["Sayfa $1 / $2","Sayfa $1","$1. sayfayı döndür","s. $1","Genişlik $1","Kamera $1","$1. sayfadan sonra ekle","$2 sayfadan $1 tanesi seçildi","“1-3, 5, 8-” gibi aralıklar · $1 sayfa","Kaydediliyor … sayfa $1/$2","Yazdırma hazırlanıyor … $1/$2","“$1” değiştirildi.","“$1” içinden sayfa ekle","$1 not karalandı – Ctrl+Z geri getirir, çizginiz o zaman kalır","Tüm sayfalardaki $1 not kaldırılacak. Ctrl+Z geri alır.","$1 dosya, $2 sayfa birleştirildi – Ctrl+S ile kaydedin","En fazla $1 renk. Önce birini kaldırın (renge sağ tıklayın).","Açılıyor: “$1","Yeni sayfa (varsayılan: $1","Yeni sayfa: $1","Yarıçap $1 mm","Başlık $1","$1 – sürükle: sırala · sağ tık: değiştir, kaldır","$1 ek eklendi","Kalınlık $1 – sürükle: sırala · sağ tık: kaldır","“$1” karakterini anlamıyorum","“$1” değişkeni yukarıda eksik","$2 değişkende $1 hücresi yok","Lütfen $1 ile $2 arası değişken girin.","$1 sayfa silindi – Ctrl+Z geri alır","“$1” eklenemedi: $2","$1 sayfa eklendi","“$1” açılamadı: $2","$1 sayfa kopyalandı","Inkora başka yazarlara ait $1 bileşen içerir. Bunlar aşağıdaki lisanslara tabidir:","$1 ayar uygulanacak. Mevcut ayarlarınız değiştirilecek.","$1 ayar ve bir arka plan resmi uygulanacak. Mevcut ayarlarınız değiştirilecek.","$1 sonuç","Yeni sürüm $1 mevcut (yüklü: $2)","Güncelleme $1 indirildi","Gönderilemedi: $1 – lütfen daha sonra tekrar deneyin.","“$1” daha önce “$2” idi ve oradan kaldırıldı.","Favori: $1 – sağ tık = kaldır","Inkora $1 indirildi (yüklü: $2).","Yaprak: $1 · İçeriğin boyutu: %$2","Sayfa boyutu: $1 × $2"],
+  rules: ["Sayfa $1 / $2","Sayfa $1","$1. sayfayı döndür","s. $1","Genişlik $1","Kamera $1","$1. sayfadan sonra ekle","$2 sayfadan $1 tanesi seçildi","“1-3, 5, 8-” gibi aralıklar · $1 sayfa","Kaydediliyor … sayfa $1/$2","Yazdırma hazırlanıyor … $1/$2","“$1” değiştirildi.","“$1” içinden sayfa ekle","$1 not karalandı – Ctrl+Z geri getirir, çizginiz o zaman kalır","Tüm sayfalardaki $1 not kaldırılacak. Ctrl+Z geri alır.","$1 dosya, $2 sayfa birleştirildi – Ctrl+S ile kaydedin","En fazla $1 renk. Önce birini kaldırın (renge sağ tıklayın).","Açılıyor: “$1","Yeni sayfa (varsayılan: $1","Yeni sayfa: $1","Yarıçap $1 mm","Başlık $1","$1 – sürükle: sırala · sağ tık: değiştir, kaldır","$1 ek eklendi","Kalınlık $1 – sürükle: sırala · sağ tık: kaldır","“$1” karakterini anlamıyorum","“$1” değişkeni yukarıda eksik","$2 değişkende $1 hücresi yok","Lütfen $1 ile $2 arası değişken girin.","$1 sayfa silindi – Ctrl+Z geri alır","“$1” eklenemedi: $2","$1 sayfa eklendi","“$1” açılamadı: $2","$1 sayfa kopyalandı","Inkora başka yazarlara ait $1 bileşen içerir. Bunlar aşağıdaki lisanslara tabidir:","$1 ayar uygulanacak. Mevcut ayarlarınız değiştirilecek.","$1 ayar ve bir arka plan resmi uygulanacak. Mevcut ayarlarınız değiştirilecek.","$1 sonuç","Yeni sürüm $1 mevcut (yüklü: $2)","Güncelleme $1 indirildi","Gönderilemedi: $1 – lütfen daha sonra tekrar deneyin.","“$1” daha önce “$2” idi ve oradan kaldırıldı.","Favori: $1 – sağ tık = kaldır","Inkora $1 indirildi (yüklü: $2).","Yaprak: $1 · İçeriğin boyutu: %$2","Sayfa boyutu: $1 × $2","Yaprak: $1 (genel bakış dahil) · İçeriğin boyutu: %$2"],
   keys: ["Ctrl","Shift","Del","Boşluk","fare tekerleği","Pg$1"],
   paste: "Yapıştır",
 };

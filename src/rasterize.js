@@ -38,7 +38,7 @@ export function textBoxStyle(a) {
 let probe;
 const measured = new Map();
 /** Tatsächlicher Platzbedarf eines Textfelds (Tabellen und lange Wörter ragen über die eingestellte Breite hinaus)
- *  und die Lage jeder Zeile ([oben, unten], relativ zum Feld). Gemessen mit genau den Regeln des Exports */
+ *  und die Lage jeder Zeile ([oben, unten, rechts], relativ zum Feld). Gemessen mit genau den Regeln des Exports */
 export function textMetrics(a) {
   const key = [a.w, a.h, a.font, a.size, a.html].join('|');
   if (measured.has(key)) return measured.get(key);
@@ -55,8 +55,8 @@ export function textMetrics(a) {
   range.selectNodeContents(probe);
   const lines = [];
   for (const r of [...range.getClientRects()].filter((r) => r.height && r.height < (a.size || 14) * 4 + 20).sort((p, q) => p.top - q.top)) {
-    const l = lines[lines.length - 1], t = r.top - r0.top, e = r.bottom - r0.top;
-    if (l && t < l[1] - 2) l[1] = Math.max(l[1], e); else lines.push([t, e]);
+    const l = lines[lines.length - 1], t = r.top - r0.top, e = r.bottom - r0.top, x = r.right - r0.left;
+    if (l && t < l[1] - 2) { l[1] = Math.max(l[1], e); l[2] = Math.max(l[2], x); } else lines.push([t, e, x]);
   }
   const m = { w: Math.max(Math.ceil(a.w), probe.scrollWidth + 2), h: Math.max(Math.ceil(a.h || 0), Math.ceil(r0.height)), lines };
   probe.innerHTML = '';

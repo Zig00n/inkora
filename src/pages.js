@@ -213,7 +213,7 @@ export class Pages {
     const name = doc.name.replace(/\.pdf$/i, '') + (set.exportNamePages !== false ? ` (${fileWord(indices.length > 1 ? 'Seiten' : 'Seite')} ${indices.map((i) => i + 1).join(', ')})` : '') + (flatten && set.exportNameFlat !== false ? ` (${fileWord('flach')})` : '') + '.pdf';
     const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
     if (!path) return;
-    await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale, split: endlessSplit(this.app) }));
+    await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale, split: endlessSplit(this.app), tiles: this.app.settings.endlessTiles }));
     toast(flatten ? 'Exportiert ✓' : 'Seiten extrahiert ✓');
   }
 

@@ -473,6 +473,7 @@ class App {
       const bytes = await buildPdf(doc, {
         flatten,
         split: F.endlessSplit(this),
+        tiles: this.settings.endlessTiles,
         scale: this.settings.exportScale,
         progress: (i, n) => { status.textContent = `Speichere … Seite ${i + 1}/${n}`; },
       });

@@ -1,7 +1,17 @@
 // ko: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
-    "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser als eine durchgehende Seite ausgeben.": "너비가 매우 넓어 이 용지에서는 거의 읽을 수 없을 만큼 작아집니다. 하나로 이어진 페이지로 내보내는 것이 좋습니다.",
+    "Breite Notizen": "넓은 노트",
+    "Auf ein Blatt verkleinern": "한 장에 맞게 축소",
+    "Lesbar auf mehrere Blätter nebeneinander": "읽기 쉬운 크기로 여러 장에 나란히",
+    "Die Blätter ergeben nebeneinander gelegt die ganze Notiz: Sie überlappen sich um etwa 1 cm, leere fallen weg. Die erste Seite zeigt als Übersicht, wo welches Blatt liegt.": "용지를 나란히 놓으면 노트 전체가 됩니다. 이웃한 용지는 약 1 cm 겹치며 빈 용지는 빠집니다. 첫 페이지는 각 용지의 위치를 보여 주는 전체 보기입니다.",
+    "Sehr viele Blätter: Für so große Notizen ist eine durchgehende Seite meist besser.": "장수가 매우 많습니다. 이렇게 큰 노트에는 이어진 한 페이지가 대체로 더 좋습니다.",
+    "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser auf mehrere Blätter nebeneinander oder als eine durchgehende Seite ausgeben.": "매우 넓음: 이 용지에서는 모든 내용이 너무 작아져 거의 읽을 수 없습니다. 여러 장에 나란히 또는 이어진 한 페이지로 내보내는 것이 좋습니다.",
+    "Übersicht": "전체 보기",
+    "So liegen die Blätter nebeneinander.": "용지는 이렇게 놓입니다.",
+    "Blatt": "용지",
+    "rechts weiter:": "오른쪽으로 계속:",
+    "unten weiter:": "아래로 계속:",
     "Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.": "매우 큰 페이지입니다. 읽으려면 확대하세요. 일부 PDF 프로그램은 이렇게 큰 페이지를 제대로 표시하지 못합니다.",
     "Endlose Seite (wächst beim Schreiben)": "무한 페이지 (쓰는 만큼 커짐)",
     "Wächst beim Schreiben in alle Richtungen. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "쓰는 만큼 모든 방향으로 커집니다. 사용한 부분만 저장되며 최소 크기는 A4입니다.",
@@ -1002,7 +1012,7 @@ export default {
     "Entfernt": "제거됨",
     "Abgebrochen oder nicht erlaubt": "취소되었거나 허용되지 않음",
   },
-  rules: ["$1 / $2 페이지","$1 페이지","$1 페이지 회전","p. $1","너비 $1","카메라 $1","$1 페이지 뒤에 삽입","$2 페이지 중 $1 페이지 선택됨","\"1-3, 5, 8-\" 같은 범위 · $1 페이지","저장 중 … $1/$2 페이지","인쇄 준비 중 … $1/$2","\"$1\"이(가) 변경되었습니다.","\"$1\"에서 페이지 삽입","주석 $1개를 지웠습니다 – Ctrl+Z로 되돌릴 수 있으며 그때 내 선은 남습니다","모든 페이지의 주석 $1개가 제거됩니다. Ctrl+Z로 되돌릴 수 있습니다.","파일 $1개, $2 페이지를 병합했습니다 – Ctrl+S로 저장하세요","색은 최대 $1개입니다. 먼저 하나를 제거하세요 (색을 오른쪽 클릭).","여는 중: \"$1","새 페이지 (기본: $1","새 페이지: $1","반지름 $1 mm","제목 $1","$1 – 드래그: 순서 변경 · 오른쪽 클릭: 변경, 제거","첨부 파일 $1개 추가됨","두께 $1 – 끌기: 정렬 · 오른쪽 클릭: 제거","문자 \"$1\"을(를) 이해할 수 없습니다","위에 변수 \"$1\"이(가) 없습니다","변수 $2개에서는 칸 $1이(가) 없습니다","변수를 $1~$2개 입력하세요.","$1페이지 삭제됨 – Ctrl+Z로 되돌리기","\"$1\"을(를) 삽입할 수 없습니다: $2","$1페이지 삽입됨","\"$1\"을(를) 열 수 없습니다: $2","$1페이지 복사됨","Inkora에는 다른 저작자의 구성 요소 $1개가 포함되어 있습니다. 다음 라이선스가 적용됩니다:","설정 $1개가 적용됩니다. 현재 설정은 대체됩니다.","설정 $1개와 배경 이미지가 적용됩니다. 현재 설정은 대체됩니다.","$1개 결과","새 버전 $1 사용 가능 (설치됨: $2)","업데이트 $1 다운로드됨","보내기 실패: $1 – 나중에 다시 시도하세요.","\"$1\"은(는) 이전에 \"$2\"에 지정되어 있어 거기서 제거되었습니다.","즐겨찾기: $1 – 오른쪽 클릭 = 제거","Inkora $1 다운로드됨 (설치됨: $2).","장수: $1 · 내용 크기: $2 %","페이지 크기: $1 × $2"],
+  rules: ["$1 / $2 페이지","$1 페이지","$1 페이지 회전","p. $1","너비 $1","카메라 $1","$1 페이지 뒤에 삽입","$2 페이지 중 $1 페이지 선택됨","\"1-3, 5, 8-\" 같은 범위 · $1 페이지","저장 중 … $1/$2 페이지","인쇄 준비 중 … $1/$2","\"$1\"이(가) 변경되었습니다.","\"$1\"에서 페이지 삽입","주석 $1개를 지웠습니다 – Ctrl+Z로 되돌릴 수 있으며 그때 내 선은 남습니다","모든 페이지의 주석 $1개가 제거됩니다. Ctrl+Z로 되돌릴 수 있습니다.","파일 $1개, $2 페이지를 병합했습니다 – Ctrl+S로 저장하세요","색은 최대 $1개입니다. 먼저 하나를 제거하세요 (색을 오른쪽 클릭).","여는 중: \"$1","새 페이지 (기본: $1","새 페이지: $1","반지름 $1 mm","제목 $1","$1 – 드래그: 순서 변경 · 오른쪽 클릭: 변경, 제거","첨부 파일 $1개 추가됨","두께 $1 – 끌기: 정렬 · 오른쪽 클릭: 제거","문자 \"$1\"을(를) 이해할 수 없습니다","위에 변수 \"$1\"이(가) 없습니다","변수 $2개에서는 칸 $1이(가) 없습니다","변수를 $1~$2개 입력하세요.","$1페이지 삭제됨 – Ctrl+Z로 되돌리기","\"$1\"을(를) 삽입할 수 없습니다: $2","$1페이지 삽입됨","\"$1\"을(를) 열 수 없습니다: $2","$1페이지 복사됨","Inkora에는 다른 저작자의 구성 요소 $1개가 포함되어 있습니다. 다음 라이선스가 적용됩니다:","설정 $1개가 적용됩니다. 현재 설정은 대체됩니다.","설정 $1개와 배경 이미지가 적용됩니다. 현재 설정은 대체됩니다.","$1개 결과","새 버전 $1 사용 가능 (설치됨: $2)","업데이트 $1 다운로드됨","보내기 실패: $1 – 나중에 다시 시도하세요.","\"$1\"은(는) 이전에 \"$2\"에 지정되어 있어 거기서 제거되었습니다.","즐겨찾기: $1 – 오른쪽 클릭 = 제거","Inkora $1 다운로드됨 (설치됨: $2).","장수: $1 · 내용 크기: $2 %","페이지 크기: $1 × $2","장수: $1(전체 보기 포함) · 내용 크기: $2 %"],
   keys: ["Ctrl","Shift","Del","스페이스","마우스 휠","Pg$1"],
   paste: "붙여넣기",
 };

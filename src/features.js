@@ -63,25 +63,29 @@ export async function newNotebookDialog(app, endless = false) {
 }
 
 /* ---------- Endlose Seite exportieren ---------- */
-/** Auswahl: endlose Seiten als eine große Seite oder auf Papier verteilt, darunter, was dabei herauskommt; null ohne endlose Seiten */
+/** Auswahl: endlose Seiten als eine große Seite oder auf Papier verteilt (breite verkleinert oder nebeneinander), darunter, was dabei herauskommt; null ohne endlose Seiten */
 function endlessRows(app, pages, label) {
   if (!pages.some((p) => p.grow)) return null;
   const s = app.settings;
   const { match, custom, ...papers } = PAGE_SIZES;
   const small = (...c) => h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '420px' } }, ...c);
-  const info = small(), warn = h('small.warn-text', { style: { gridColumn: '1 / -1', maxWidth: '420px' } });
+  const info = small(), hint = small(), warn = h('small.warn-text', { style: { gridColumn: '1 / -1', maxWidth: '420px' } });
   const show = () => {
-    const one = !endlessSplit(app), r = exportSize(pages, one ? null : paperSize(endlessSplit(app))), pc = r.k * 100;
+    const one = !endlessSplit(app), r = exportSize(pages, one ? null : paperSize(endlessSplit(app)), s.endlessTiles), pc = r.k * 100;
     const num = (n) => n.toLocaleString(document.documentElement.lang || 'de', { maximumFractionDigits: n < 10 ? 1 : 0 });
-    info.textContent = one ? `Seitengröße: ${formatLength(r.w)} × ${formatLength(r.h)}` : `Blätter: ${r.sheets} · Größe des Inhalts: ${num(pc)} %`;
-    warn.textContent = one ? (Math.max(r.w, r.h) > MAX_SIDE ? 'Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.' : '') : r.k < 0.35 ? 'Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser als eine durchgehende Seite ausgeben.' : '';
+    info.textContent = one ? `Seitengröße: ${formatLength(r.w)} × ${formatLength(r.h)}` : `Blätter: ${r.sheets}${r.overview ? ' mit Übersicht' : ''} · Größe des Inhalts: ${num(pc)} %`;
+    warn.textContent = one ? (Math.max(r.w, r.h) > MAX_SIDE ? 'Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.' : '') : r.k < 0.35 ? 'Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser auf mehrere Blätter nebeneinander oder als eine durchgehende Seite ausgeben.' : r.overview && r.sheets > 60 ? 'Sehr viele Blätter: Für so große Notizen ist eine durchgehende Seite meist besser.' : '';
     warn.style.display = warn.textContent ? '' : 'none';
+    hint.textContent = s.endlessTiles && !one ? 'Die Blätter ergeben nebeneinander gelegt die ganze Notiz: Sie überlappen sich um etwa 1 cm, leere fallen weg. Die erste Seite zeigt als Übersicht, wo welches Blatt liegt.' : 'Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.';
+    wide.style.display = one ? 'none' : '';
   };
   const sel = h('select.mini', { onchange: (e) => { s.endlessExport = e.target.value; app.saveSettings(); show(); } },
     h('option', { value: 'one' }, 'Eine durchgehende Seite'),
     Object.entries(papers).map(([v, t]) => h('option', { value: v, selected: s.endlessExport === v }, t)));
+  const wide = row('Breite Notizen', h('select.mini', { onchange: (e) => { s.endlessTiles = e.target.value === 'tiles'; app.saveSettings(); show(); } },
+    h('option', { value: 'fit' }, 'Auf ein Blatt verkleinern'), h('option', { value: 'tiles', selected: s.endlessTiles }, 'Lesbar auf mehrere Blätter nebeneinander')));
   show();
-  return [row(label, sel), info, warn, small('Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.')];
+  return [row(label, sel), wide, info, warn, hint];
 }
 export const endlessSplit = (app) => (app.settings.endlessExport === 'one' ? null : app.settings.endlessExport);
 
