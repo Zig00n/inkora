@@ -896,10 +896,12 @@ export class Input {
   async snapshot(viewer, page, r) {
     try {
       const sc = 3;
-      const full = await renderFullPage(viewer.doc, page, sc);
+      const own = page.kind === 'blank'; // Notizbuch-Seite: nur den Ausschnitt zeichnen (eine endlose Seite passt nicht in ein Bild)
+      const full = await renderFullPage(viewer.doc, page, sc, own ? r : null);
       const c = document.createElement('canvas');
       c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
-      c.getContext('2d').drawImage(full, -r.x * sc, -r.y * sc);
+      const size = own ? r : viewer.doc.pageSize(page); // sehr große Seiten kommen kleiner zurück als verlangt
+      c.getContext('2d').drawImage(full, own ? 0 : -r.x * sc, own ? 0 : -r.y * sc, size.w * sc, size.h * sc);
       const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       this.app.snapshotData = c.toDataURL('image/png');

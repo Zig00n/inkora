@@ -35,14 +35,44 @@ export function textBoxStyle(a) {
   return s;
 }
 
+let probe;
+const measured = new Map();
+/** Tatsächlicher Platzbedarf eines Textfelds (Tabellen und lange Wörter ragen über die eingestellte Breite hinaus)
+ *  und die Lage jeder Zeile ([oben, unten], relativ zum Feld). Gemessen mit genau den Regeln des Exports */
+export function textMetrics(a) {
+  const key = [a.w, a.h, a.font, a.size, a.html].join('|');
+  if (measured.has(key)) return measured.get(key);
+  if (!probe) {
+    const host = document.createElement('div');
+    host.style.cssText = 'all:initial;position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none';
+    host.attachShadow({ mode: 'open' }).innerHTML = `<style>${TB_CSS}</style><div class="tb"></div>`;
+    document.body.append(host);
+    probe = host.shadowRoot.lastChild;
+  }
+  probe.innerHTML = a.html || '';
+  Object.assign(probe.style, { width: Math.ceil(a.w) + 'px', fontFamily: a.font || '', fontSize: a.size ? a.size + 'px' : '' });
+  const r0 = probe.getBoundingClientRect(), range = document.createRange();
+  range.selectNodeContents(probe);
+  const lines = [];
+  for (const r of [...range.getClientRects()].filter((r) => r.height && r.height < (a.size || 14) * 4 + 20).sort((p, q) => p.top - q.top)) {
+    const l = lines[lines.length - 1], t = r.top - r0.top, e = r.bottom - r0.top;
+    if (l && t < l[1] - 2) l[1] = Math.max(l[1], e); else lines.push([t, e]);
+  }
+  const m = { w: Math.max(Math.ceil(a.w), probe.scrollWidth + 2), h: Math.max(Math.ceil(a.h || 0), Math.ceil(r0.height)), lines };
+  probe.innerHTML = '';
+  if (measured.size > 400) measured.clear();
+  measured.set(key, m);
+  return m;
+}
+
 /** Liefert ein geladenes <img> mit dem gerenderten Textfeld in Auflösung "scale". */
 export function rasterizeTextBox(a, scale) {
   return new Promise((resolve) => {
-    const w = Math.ceil(a.w), h = Math.ceil((a.h || 30) * 1.1 + 8);
+    const m = textMetrics(a), w = m.w, h = Math.max(Math.ceil((a.h || 30) * 1.1 + 8), m.h + 4);
     const div = document.createElement('div');
     div.className = 'tb';
     div.innerHTML = a.html || '';
-    div.style.width = w + 'px';
+    div.style.width = Math.ceil(a.w) + 'px';
     if (a.bg) div.style.background = a.bg;
     if (a.border) div.style.borderColor = a.border;
     if (a.font) div.style.fontFamily = a.font;
@@ -80,8 +110,9 @@ export function drawNoteIcon(ctx, a) {
 }
 
 /** Zeichnet Textfelder und Notizen auf ctx (ctx bereits auf Seiteneinheiten skaliert). */
-export async function drawObjects(ctx, page, scale) {
+export async function drawObjects(ctx, page, scale, clip = null) {
   for (const a of page.annots) {
+    if (clip && a.type === 'text') { const m = textMetrics(a); if (a.x > clip.x + clip.w || a.y > clip.y + clip.h || a.x + m.w < clip.x || a.y + m.h + 40 < clip.y) continue; }
     if (a.type === 'text') {
       const r = await rasterizeTextBox(a, scale);
       if (r) ctx.drawImage(r.img, a.x, a.y, r.w, r.h);

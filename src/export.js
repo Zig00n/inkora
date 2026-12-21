@@ -1,31 +1,43 @@
 // Speichern als PDF (Anmerkungen sichtbar in jedem PDF-Programm + bearbeitbar in Inkora) und Drucken.
-import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, rgb } from 'pdf-lib';
-import { OCG_NAME, DATA_FILE, pdfjs } from './doc.js';
+import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef } from 'pdf-lib';
+import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
+import { fittedPage, rasterRegions, sheetsFor } from './endless.js';
 import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 
 const MARK = PDFName.of('InkoraOverlay');
 
-/** Rendert die Anmerkungen einer Seite in zwei PNGs (Textmarker / Rest). */
-async function renderOverlay(doc, page, size, scale, skip = new Set()) {
+const isHuge = (size) => size.w * size.h > 2.2e6; // größer als A2: ein Bild der ganzen Seite wäre zu groß
+
+/** Rendert die Anmerkungen einer Seite als Bilder (Textmarker / Rest) – normal eines je Seite, auf sehr großen
+ *  Seiten je Bereich eines. Liefert [{ x, y, w, h, hl, ink }] */
+async function renderOverlay(doc, page, size, scale, skip) {
+  const rest = page.annots.filter((a) => !skip.has(a.id));
+  if (!rest.length) return [];
+  await waitImages(doc, page);
+  const regions = isHuge(size) ? rasterRegions(rest, size, scale) : [{ x: 0, y: 0, ...size, scale }];
+  const out = [];
+  for (const r of regions) out.push({ ...r, ...(await renderRegion(doc, { ...page, annots: rest }, r)) });
+  return out;
+}
+
+async function renderRegion(doc, page, r) {
+  const { scale } = r;
   const make = () => {
     const c = document.createElement('canvas');
-    c.width = Math.ceil(size.w * scale);
-    c.height = Math.ceil(size.h * scale);
+    c.width = Math.ceil(r.w * scale);
+    c.height = Math.ceil(r.h * scale);
     const ctx = c.getContext('2d');
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, -r.x * scale, -r.y * scale);
     return [c, ctx];
   };
-  const rest = page.annots.filter((a) => !skip.has(a.id));
-  const hasHl = rest.some(isHl);
-  const hasInk = rest.some((a) => !isHl(a));
-  if (!hasHl && !hasInk) return null;
-  await waitImages(doc, page);
+  const hasHl = page.annots.some(isHl);
+  const hasInk = page.annots.some((a) => !isHl(a));
   const [hlC, hlCtx] = make();
   const [inkC, inkCtx] = make();
-  drawPageAnnots(inkCtx, hlCtx, page, doc, { skip });
-  await drawObjects(inkCtx, page, scale);
+  drawPageAnnots(inkCtx, hlCtx, page, doc);
+  await drawObjects(inkCtx, page, scale, r);
   return { hl: hasHl ? hlC : null, ink: hasInk ? inkC : null };
 }
 
@@ -49,11 +61,6 @@ function waitImages(doc, page) {
     img.onload = img.onerror = res;
     img.src = doc.assets[id];
   })));
-}
-
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
 /** Entfernt Inkora-Overlays eines früheren Speicherns */
@@ -137,12 +144,15 @@ function getOrCreateOcg(pdfDoc) {
 /**
  * Baut die PDF. flatten=true: ohne Inkora-Daten (reine Weitergabe-Kopie).
  * progress(i, n) für Fortschrittsanzeige.
+ * split (nur mit flatten): endlose Seiten auf Papier verteilen, z. B. 'A4P'; sonst werden sie eine große Seite.
+ * maxSide: größte Seitenlänge, die PDF-Programme öffnen – darüber wird mit größerer Einheit (UserUnit) gespeichert.
  */
-export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true } = {}) {
+export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true, split = null, maxSide = 14400 } = {}) {
   const pdfDoc = doc.bytes
     ? await PDFDocument.load(doc.bytes, { ignoreEncryption: true, updateMetadata: false })
     : await PDFDocument.create();
   const ctx = pdfDoc.context;
+  const pages = doc.pages.map(fittedPage);
   const srcPages = doc.bytes ? pdfDoc.getPages() : [];
   // Erst alle alten Overlays entfernen (Ressourcen können zwischen Seiten geteilt sein)
   for (const sp of srcPages) stripOldOverlay(pdfDoc, sp);
@@ -151,7 +161,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   const used = new Set();
   const needCopy = [];
   const foreign = new Map(); // srcId -> [modelIndex]
-  doc.pages.forEach((p, i) => {
+  pages.forEach((p, i) => {
     if (p.kind !== 'pdf') return;
     const s = p.src || 'main';
     if (s !== 'main') { if (!foreign.has(s)) foreign.set(s, []); foreign.get(s).push(i); return; }
@@ -171,22 +181,27 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     idxs.forEach((i, k) => copies.set(i, cp[k]));
   }
   for (let i = pdfDoc.getPageCount() - 1; i >= 0; i--) pdfDoc.removePage(i);
+  // früher gespeicherte Fassung endloser Seiten: wird unten neu gebaut, sonst bliebe sie bei jedem Speichern als Leiche zurück
+  for (const i of doc.sources.get('main')?.regen || []) {
+    const c = srcPages[i].node.Contents();
+    if (c instanceof PDFArray) for (const ref of c.asArray()) if (ref instanceof PDFRef) ctx.delete(ref);
+    ctx.delete(srcPages[i].ref);
+  }
 
   const ocgRef = flatten ? null : getOrCreateOcg(pdfDoc);
-  const pages = doc.pages;
   for (let i = 0; i < pages.length; i++) {
     progress?.(i, pages.length);
     const p = pages[i];
+    if (p.grow && split && flatten) { await addSheets(pdfDoc, doc, p, split, scale); continue; }
+    const unit = p.kind === 'blank' ? Math.max(1, Math.ceil(Math.max(p.w, p.h) / maxSide)) : 1;
     let page;
     if (p.kind === 'pdf') {
       page = copies.get(i) || srcPages[p.index];
       pdfDoc.addPage(page);
     } else {
-      page = pdfDoc.addPage([p.w, p.h]);
-      if (p.pattern?.paper && p.pattern.paper.toLowerCase() !== '#ffffff') page.drawRectangle({ x: 0, y: 0, width: p.w, height: p.h, color: hexToRgb(p.pattern.paper) });
-      const { lines, dots } = patternShapes(p.pattern, p.w, p.h);
-      for (const l of lines) page.drawLine({ start: { x: l.x1, y: p.h - l.y1 }, end: { x: l.x2, y: p.h - l.y2 }, thickness: l.lw, color: hexToRgb(l.c) });
-      for (const d of dots) page.drawCircle({ x: d.x, y: p.h - d.y, size: d.r, color: hexToRgb(d.c) });
+      page = pdfDoc.addPage([p.w / unit, p.h / unit]);
+      if (unit > 1) page.node.set(PDFName.of('UserUnit'), ctx.obj(unit));
+      setContent(pdfDoc, page, `q ${f5(1 / unit)} 0 0 ${f5(-1 / unit)} 0 ${f5(p.h / unit)} cm\n${patternOps(p.pattern, p.w, p.h, { endless: p.grow })}Q\n`);
     }
     const totalRot = doc.totalRotation(p);
     page.node.set(PDFName.of('Rotate'), ctx.obj(totalRot));
@@ -197,18 +212,17 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     // radierte Striche (Maske) als Bild – PDF-Vektoren können die Radierspur nicht einfach ausstanzen
     const vec = p.annots.filter((a) => isVector(a) && !a.cut && (a.type !== 'ink' || a.points?.length));
     const ov = await renderOverlay(doc, p, size, scale, new Set(vec.map((a) => a.id)));
-    if (!ov && !vec.length) continue;
+    if (!ov.length && !vec.length) continue;
 
     // Transformation: Bild (Einheitsquadrat) → Ansicht (y nach unten) → PDF-Benutzerraum
     const view = p.kind === 'pdf' ? p.view : [0, 0, p.w, p.h];
     const vt = viewportTransform(view, totalRot);
-    const S = [size.w, 0, 0, -size.h, 0, size.h];
-    const M = mMul(mInv(vt.transform), S).map((n) => +n.toFixed(5));
+    const place = (r) => mMul(mInv(vt.transform), [r.w, 0, 0, -r.h, r.x, r.y + r.h]).map((n) => +n.toFixed(5)).join(' ');
 
     let { Resources, Contents } = page.node.normalizedEntries();
     if (!Contents) { Contents = ctx.obj([]); page.node.set(PDFName.of('Contents'), Contents); } // leere Seite ohne Inhaltsstrom
     const xo = Resources.lookupMaybe(PDFName.of('XObject'), PDFDict) || (() => { const d = ctx.obj({}); Resources.set(PDFName.of('XObject'), d); return d; })();
-    let ops = 'Q q\n';
+    let ops = 'Q q\n' + (unit > 1 ? `${f5(1 / unit)} 0 0 ${f5(1 / unit)} 0 0 cm\n` : '');
     if (ocgRef) {
       const props = Resources.lookupMaybe(PDFName.of('Properties'), PDFDict) || (() => { const d = ctx.obj({}); Resources.set(PDFName.of('Properties'), d); return d; })();
       props.set(PDFName.of('InkoraOC'), ocgRef);
@@ -227,15 +241,17 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       });
       return o + 'Q\n';
     };
-    if (ov?.hl) {
-      xo.set(PDFName.of(`InkoraHL${i}`), await embedCanvas(pdfDoc, ov.hl));
+    for (const [k, r] of ov.entries()) {
+      if (!r.hl) continue;
+      xo.set(PDFName.of(`InkoraHL${i}_${k}`), await embedCanvas(pdfDoc, r.hl));
       gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
-      ops += `q /InkoraMul gs ${M.join(' ')} cm /InkoraHL${i} Do Q\n`;
+      ops += `q /InkoraMul gs ${place(r)} cm /InkoraHL${i}_${k} Do Q\n`;
     }
     ops += vecOps(true);
-    if (ov?.ink) {
-      xo.set(PDFName.of(`InkoraInk${i}`), await embedCanvas(pdfDoc, ov.ink));
-      ops += `q ${M.join(' ')} cm /InkoraInk${i} Do Q\n`;
+    for (const [k, r] of ov.entries()) {
+      if (!r.ink) continue;
+      xo.set(PDFName.of(`InkoraInk${i}_${k}`), await embedCanvas(pdfDoc, r.ink));
+      ops += `q ${place(r)} cm /InkoraInk${i}_${k} Do Q\n`;
     }
     ops += vecOps(false);
     if (ocgRef) ops += 'EMC\n';
@@ -254,7 +270,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     const idx = new Map(pages.map((p, i) => [p.id, i]));
     const data = {
       app: 'Inkora', version: 1,
-      pages: pages.map((p) => ({ annots: p.annots })),
+      pages: pages.map((p) => ({ annots: p.annots, ...(p.grow ? { endless: { pattern: p.pattern, w: p.w, h: p.h, base: p.base } } : {}) })),
       assets: usedAssets(doc),
       bookmarks: (doc.bookmarks || []).filter((b) => idx.has(b.pageId)).map((b) => ({ title: b.title, page: idx.get(b.pageId) })),
     };
@@ -269,6 +285,46 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   return pdfDoc.save({ useObjectStreams: true });
 }
 
+/** Papiergröße zu 'A4P', 'LetterL' … */
+const paperSize = (k) => { const [w, h] = PAPER[k.slice(0, -1)] || PAPER.A4; return k.endsWith('L') ? [h, w] : [w, h]; };
+
+function setContent(pdfDoc, page, ops) {
+  page.node.set(PDFName.of('Contents'), pdfDoc.context.obj([pdfDoc.context.register(pdfDoc.context.flateStream(ops))]));
+}
+
+/** Seitenhintergrund als PDF-Befehle (y nach unten). Punktreihen als eine gestrichelte Linie mit runden Enden:
+ *  einzeln gezeichnet wären es auf großen Seiten Hunderttausende */
+function patternOps(pattern, w, h, opts) {
+  const { lines, dots } = patternShapes(pattern, w, h, opts);
+  let o = '';
+  if (pattern?.paper && pattern.paper.toLowerCase() !== '#ffffff') { const c = opts.clip || { x: 0, y: 0, w, h }; o += `${pdfColor(pattern.paper)} rg ${f2(c.x)} ${f2(c.y)} ${f2(c.w)} ${f2(c.h)} re f\n`; }
+  for (const l of lines) o += `${pdfColor(l.c)} RG ${f2(l.lw)} w ${f2(l.x1)} ${f2(l.y1)} m ${f2(l.x2)} ${f2(l.y2)} l S\n`;
+  const rows = new Map();
+  for (const d of dots) rows.has(d.y) ? rows.get(d.y).push(d) : rows.set(d.y, [d]);
+  if (dots.length) o += `1 J ${pdfColor(dots[0].c)} RG ${f2(dots[0].r * 2)} w\n`;
+  for (const row of rows.values()) {
+    const a = row[0], b = row[row.length - 1];
+    if (row.length > 1) o += `[0.01 ${f5(row[1].x - a.x - 0.01)}] 0 d `;
+    o += `${f2(a.x)} ${f2(a.y)} m ${f2(b.x + 0.01)} ${f2(a.y)} l S\n`;
+  }
+  return o;
+}
+
+/** Endlose Seite auf Papierseiten verteilt: der Inhalt liegt einmal in der Datei, jedes Blatt zeigt seinen Ausschnitt.
+ *  Der Hintergrund läuft über das ganze Blatt, damit es wie eine normale Notizbuch-Seite aussieht */
+async function addSheets(pdfDoc, doc, p, split, scale) {
+  const one = Object.assign(Object.create(Object.getPrototypeOf(doc)), doc, { bytes: null, sources: new Map(), attachments: [], bookmarks: [], pages: [{ ...p, grow: false, pattern: null }] });
+  const [form] = await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity }));
+  for (const s of sheetsFor(p, paperSize(split))) {
+    const page = pdfDoc.addPage([s.w * s.k, s.h * s.k]);
+    const { clip } = s, W = Math.max(p.w, s.x + s.w), H = Math.max(p.h, s.y + s.h);
+    setContent(pdfDoc, page, `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, W, H, { endless: true, clip: s })}` +
+      `${f2(clip.x)} ${f2(clip.y)} ${f2(clip.w)} ${f2(clip.h)} re W n 1 0 0 -1 0 ${f2(p.h)} cm /InkoraPage Do Q\n`);
+    page.node.setXObject(PDFName.of('InkoraPage'), form.ref);
+  }
+}
+
+const f5 = (n) => +n.toFixed(5);
 const f2 = (n) => +n.toFixed(2);
 const pathOps = (pts) => pts.map(([x, y], i) => `${f2(x)} ${f2(y)} ${i ? 'l' : 'm'}`).join(' ');
 let colorCtx;
@@ -342,41 +398,64 @@ function usedAssets(doc) {
   return out;
 }
 
-/** Rendert eine Seite komplett (PDF + Anmerkungen) auf ein Canvas */
-export async function renderFullPage(doc, p, scale) {
-  const size = doc.pageSize(p);
+/** Rendert eine Seite komplett (PDF + Anmerkungen) auf ein Canvas. clip: nur dieser Ausschnitt (nur Notizbuch-Seiten);
+ *  endlose Seiten ohne clip auf den Inhalt zugeschnitten */
+export async function renderFullPage(doc, p, scale, clip = null) {
+  if (!clip) p = fittedPage(p);
+  const size = clip || doc.pageSize(p);
+  scale = Math.min(scale, 16000 / Math.max(size.w, size.h), Math.sqrt(2e8 / (size.w * size.h))); // größere Bilder bleiben im Browser leer
   const c = document.createElement('canvas');
   c.width = Math.ceil(size.w * scale);
   c.height = Math.ceil(size.h * scale);
   const ctx = c.getContext('2d');
   if (p.kind === 'pdf') {
     const page = await doc.pdfFor(p).getPage(p.index + 1);
-    const params = { canvas: c, viewport: page.getViewport({ scale, rotation: doc.totalRotation(p) }), annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS };
+    const params = { canvas: c, viewport: page.getViewport({ scale: scale / page.userUnit, rotation: doc.totalRotation(p) }), annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS };
     if (doc.ocFor(p)) params.optionalContentConfigPromise = Promise.resolve(doc.ocFor(p));
     await page.render(params).promise;
   } else {
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    drawPattern(ctx, p.pattern, size.w, size.h);
+    const full = doc.pageSize(p);
+    ctx.setTransform(scale, 0, 0, scale, -(clip?.x || 0) * scale, -(clip?.y || 0) * scale);
+    drawPattern(ctx, p.pattern, full.w, full.h, { endless: p.grow, clip });
   }
-  // Textmarker multiplizieren
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  await drawContent(ctx, doc, p, scale, { x: 0, y: 0, ...size });
+  return c;
+}
+
+/** Anmerkungen des Ausschnitts r auf ctx (Pixel) ab (dx, dy) zeichnen; Textmarker multiplizieren */
+async function drawContent(ctx, doc, p, scale, r, dx = 0, dy = 0) {
+  const c = { width: Math.ceil(r.w * scale), height: Math.ceil(r.h * scale) };
   await waitImages(doc, p);
   const hl = document.createElement('canvas');
   hl.width = c.width; hl.height = c.height;
   const hctx = hl.getContext('2d');
-  hctx.setTransform(scale, 0, 0, scale, 0, 0);
+  hctx.setTransform(scale, 0, 0, scale, -r.x * scale, -r.y * scale);
   const ink = document.createElement('canvas');
   ink.width = c.width; ink.height = c.height;
   const ictx = ink.getContext('2d');
-  ictx.setTransform(scale, 0, 0, scale, 0, 0);
+  ictx.setTransform(scale, 0, 0, scale, -r.x * scale, -r.y * scale);
   drawPageAnnots(ictx, hctx, p, doc);
-  await drawObjects(ictx, p, scale);
+  await drawObjects(ictx, p, scale, r);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
-  ctx.drawImage(hl, 0, 0);
+  ctx.drawImage(hl, dx, dy);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(ink, 0, 0);
-  return c;
+  ctx.drawImage(ink, dx, dy);
+}
+
+/** Bilder fürs Drucken: je Seite eines, endlose Seiten auf A4-Blätter verteilt */
+async function* printImages(doc, p, scale) {
+  if (!p.grow) { yield await renderFullPage(doc, p, scale); return; }
+  p = fittedPage(p);
+  for (const s of sheetsFor(p, PAPER.A4)) {
+    const c = document.createElement('canvas'), k = s.k * scale;
+    c.width = Math.ceil(s.w * k); c.height = Math.ceil(s.h * k);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(k, 0, 0, k, -s.x * k, -s.y * k);
+    drawPattern(ctx, p.pattern, Math.max(p.w, s.x + s.w), Math.max(p.h, s.y + s.h), { endless: true, clip: s });
+    await drawContent(ctx, doc, p, k, s.clip, (s.clip.x - s.x) * k, (s.clip.y - s.y) * k);
+    yield c;
+  }
 }
 
 export async function printDoc(doc, pageIndices, onProgress) {
@@ -385,13 +464,14 @@ export async function printDoc(doc, pageIndices, onProgress) {
   const urls = [];
   for (let k = 0; k < pageIndices.length; k++) {
     onProgress?.(k, pageIndices.length);
-    const c = await renderFullPage(doc, doc.pages[pageIndices[k]], 3);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
-    const url = URL.createObjectURL(blob);
-    urls.push(url);
-    const img = new Image();
-    img.src = url;
-    root.append(img);
+    for await (const c of printImages(doc, doc.pages[pageIndices[k]], 3)) {
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      const img = new Image();
+      img.src = url;
+      root.append(img);
+    }
   }
   await Promise.all([...root.querySelectorAll('img')].map((im) => im.decode().catch(() => {})));
   window.print();

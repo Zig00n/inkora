@@ -32,30 +32,32 @@ export const patternKey = (p) => (p && typeof p === 'object' ? JSON.stringify(p)
 export const patternList = (s) => s.patterns || Object.keys(PATTERNS);
 
 /** Musterlinien in Seiten-Koordinaten (y nach unten) – genutzt für Bildschirm UND PDF-Export. */
-export function patternShapes(pattern, w, h) {
+/** endless: läuft unten ohne Rand weiter (endlose Seite); clip: Punkte nur in diesem Ausschnitt erzeugen */
+export function patternShapes(pattern, w, h, { endless = false, clip = null } = {}) {
   const lines = [], dots = [];
   const light = '#c9d3e3', red = '#f0a8a8';
   const mm = 72 / 25.4;
+  const inX = (x) => !clip || (x > clip.x - 5 && x < clip.x + clip.w + 5), inY = (y) => !clip || (y > clip.y - 5 && y < clip.y + clip.h + 5);
   if (pattern && typeof pattern === 'object') {
     const c = pattern.color || light, lw = +pattern.lw || 0.6, step = Math.max(2, +pattern.step || 8) * mm;
-    const top = (+pattern.top || 0) * mm, bottom = h - (+pattern.bottom || 0) * mm;
+    const top = (+pattern.top || 0) * mm, bottom = h - (endless ? 0 : (+pattern.bottom || 0) * mm);
     if (pattern.type === 'lines') for (let y = top || step; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c, lw });
     if (pattern.type === 'grid') {
       for (let x = step; x < w; x += step) lines.push({ x1: x, y1: top, x2: x, y2: bottom, c, lw });
       for (let y = top || step; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c, lw });
     }
-    if (pattern.type === 'dots') for (let x = step; x < w; x += step) for (let y = top || step; y <= bottom; y += step) dots.push({ x, y, r: lw, c });
+    if (pattern.type === 'dots') for (let x = step; x < w; x += step) if (inX(x)) for (let y = top || step; y <= bottom; y += step) if (inY(y)) dots.push({ x, y, r: lw, c });
     if (+pattern.margin > 0) lines.push({ x1: pattern.margin * mm, y1: 0, x2: pattern.margin * mm, y2: h, c: pattern.marginColor || red, lw: 0.9 });
     return { lines, dots };
   }
   if (pattern === 'lined' || pattern === 'narrow' || pattern === 'cornell') {
     const step = pattern === 'narrow' ? 7 * mm : 9 * mm;
     const top = pattern === 'cornell' ? 30 * mm : 25 * mm;
-    const bottom = pattern === 'cornell' ? h - 45 * mm : h - 12 * mm;
+    const bottom = endless ? h : pattern === 'cornell' ? h - 45 * mm : h - 12 * mm;
     for (let y = top; y <= bottom; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c: light, lw: 0.7 });
     if (pattern === 'cornell') {
       lines.push({ x1: 62 * mm, y1: top - step, x2: 62 * mm, y2: bottom, c: red, lw: 1 });
-      lines.push({ x1: 0, y1: bottom + 4 * mm, x2: w, y2: bottom + 4 * mm, c: red, lw: 1 });
+      if (!endless) lines.push({ x1: 0, y1: bottom + 4 * mm, x2: w, y2: bottom + 4 * mm, c: red, lw: 1 });
     } else {
       lines.push({ x1: 25 * mm, y1: 0, x2: 25 * mm, y2: h, c: red, lw: 0.9 });
     }
@@ -65,20 +67,20 @@ export function patternShapes(pattern, w, h) {
     for (let y = step; y < h; y += step) lines.push({ x1: 0, y1: y, x2: w, y2: y, c: light, lw: 0.5 });
   } else if (pattern === 'dots') {
     const step = 5 * mm;
-    for (let x = step; x < w; x += step) for (let y = step; y < h; y += step) dots.push({ x, y, r: 0.7, c: '#a9b4c6' });
+    for (let x = step; x < w; x += step) if (inX(x)) for (let y = step; y < h; y += step) if (inY(y)) dots.push({ x, y, r: 0.7, c: '#a9b4c6' });
   } else if (pattern === 'music') {
     const gap = 2 * mm, staffGap = 14 * mm;
-    for (let y = 22 * mm; y + 4 * gap < h - 15 * mm; y += 4 * gap + staffGap) {
+    for (let y = 22 * mm; y + 4 * gap < h - (endless ? 0 : 15 * mm); y += 4 * gap + staffGap) {
       for (let k = 0; k < 5; k++) lines.push({ x1: 15 * mm, y1: y + k * gap, x2: w - 15 * mm, y2: y + k * gap, c: '#8892a3', lw: 0.6 });
     }
   }
   return { lines, dots };
 }
 
-export function drawPattern(ctx, pattern, w, h) {
+export function drawPattern(ctx, pattern, w, h, opts) {
   ctx.fillStyle = pattern?.paper || '#fff';
   ctx.fillRect(0, 0, w, h);
-  const { lines, dots } = patternShapes(pattern, w, h);
+  const { lines, dots } = patternShapes(pattern, w, h, opts);
   for (const l of lines) {
     ctx.strokeStyle = l.c;
     ctx.lineWidth = l.lw;
@@ -251,10 +253,20 @@ export function arrowGeom(a) {
 /** Formen, die als Vektor dargestellt werden (Bildschirm-SVG & PDF) */
 export const isVector = (a) => a.type === 'ink' || ((a.type === 'line' && !a.measure) || a.type === 'rect' || a.type === 'ellipse');
 
+const svgCache = new WeakMap();
 /** Anmerkung als SVG-Markup (nur für isVector). Radierte Striche behalten je eine eigene, kleine Maske:
  *  gemeinsame Masken je Radierzug machten jedes Radierbild so teuer wie die ganze Spur (gemessen bis 500 ms) */
 export function annotSvg(a) {
-  if (a.type === 'ink') return inkSvg(a);
+  if (a.type === 'ink') {
+    // unveränderte Striche nicht neu berechnen: bei Tausenden auf einer (endlosen) Seite sonst 0,4 s je Neuzeichnen
+    const p = a.points, n = p?.length || 0, c = a.cut, at = (i) => (n ? p[i][0] + ',' + p[i][1] : '');
+    const key = [a.id, a.color, a.width, a.opacity, a.fill, a.fillOp, a.hl, a.pressure, a.straight, a.closed, n, at(0), at(n >> 1), at(Math.max(0, n - 1))].join('|');
+    const old = svgCache.get(a);
+    if (old && old.key === key && old.p === p && old.c === c && old.cn === (c?.length || 0)) return old.svg;
+    const svg = inkSvg(a);
+    svgCache.set(a, { key, p, c, cn: c?.length || 0, svg });
+    return svg;
+  }
   const op = a.opacity ?? 1;
   const o = op < 1 ? ` opacity="${op}"` : '';
   const st = `stroke="${attr(a.color)}" stroke-width="${a.width}"`;

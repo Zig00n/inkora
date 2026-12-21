@@ -20,19 +20,23 @@ function isClosed(a) {
 }
 
 /** Umschlossene Fläche um (x, y) → Vieleck in Seitenkoordinaten; null = offen; 'line' = auf einem Strich */
-export function enclosedArea(page, size, x, y) {
+export function enclosedArea(page, full, x, y) {
+  // sehr große Seiten: nur die Umgebung absuchen, sonst wird das Bild zu grob
+  const R = 900, big = full.w * full.h > 4 * R * R;
+  const ox = big ? Math.max(0, x - R) : 0, oy = big ? Math.max(0, y - R) : 0;
+  const size = big ? { w: Math.min(full.w, x + R) - ox, h: Math.min(full.h, y + R) - oy } : full;
   const k = Math.min(PX, Math.sqrt(6e6 / (size.w * size.h)));
   const W = Math.ceil(size.w * k), H = Math.ceil(size.h * k);
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.setTransform(k, 0, 0, k, -ox * k, -oy * k);
   for (const a of page.annots) {
     if (!['ink', 'line', 'rect', 'ellipse'].includes(a.type) || isHl(a) || !a.width) continue;
     drawAnnot(ctx, { ...a, fill: null, opacity: 1, dash: false });
   }
   const px = ctx.getImageData(0, 0, W, H).data;
-  const sx = Math.round(x * k), sy = Math.round(y * k);
+  const sx = Math.round((x - ox) * k), sy = Math.round((y - oy) * k);
   if (sx < 1 || sy < 1 || sx >= W - 1 || sy >= H - 1) return null;
   if (px[(sy * W + sx) * 4 + 3] > 60) return 'line';
   const mask = new Uint8Array(W * H);
@@ -65,7 +69,7 @@ export function enclosedArea(page, size, x, y) {
   const pts = [];
   let cur = start, d = 7;
   for (let guard = 0; guard < W * H; guard++) {
-    pts.push([((cur % W) + 0.5) / k, (((cur / W) | 0) + 0.5) / k, 0.5]);
+    pts.push([ox + ((cur % W) + 0.5) / k, oy + (((cur / W) | 0) + 0.5) / k, 0.5]);
     const from = d % 2 ? (d + 6) % 8 : (d + 7) % 8;
     let s = 0;
     while (s < 8 && !mask[cur + D[(from + s) % 8]]) s++;

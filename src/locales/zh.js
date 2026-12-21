@@ -1,6 +1,16 @@
 // zh: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "无限页面（随书写扩展）",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "向右和向下扩展。只保存已使用的部分，但至少为 A4。",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "插入无限页面（随书写扩展）",
+    "Neue endlose Seite…": "新建无限页面…",
+    "Eine durchgehende Seite": "一个连续页面",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "选择纸张尺寸时，页面会在文字行和图形之间分割，不会切断任何内容。",
+    "Endlose Seite exportieren": "导出无限页面",
+    "Ausgeben als": "输出为",
+    "Endlose Seite ausgeben als": "无限页面输出为",
+    "Seitenausrichtung": "页面方向",
     "Schriftart": "字体",
     "Absatzformat": "段落格式",
     "Verschieben": "平移",

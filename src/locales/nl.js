@@ -1,6 +1,16 @@
 // nl: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Eindeloze pagina (groeit tijdens het schrijven)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Groeit naar rechts en naar beneden mee. Alleen het gebruikte deel wordt opgeslagen, maar minstens A4.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Eindeloze pagina invoegen (groeit tijdens het schrijven)",
+    "Neue endlose Seite…": "Nieuwe eindeloze pagina…",
+    "Eine durchgehende Seite": "Eén doorlopende pagina",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Bij een papierformaat wordt de pagina tussen regels en tekeningen opgesplitst, zodat er niets wordt doorgesneden.",
+    "Endlose Seite exportieren": "Eindeloze pagina exporteren",
+    "Ausgeben als": "Uitvoeren als",
+    "Endlose Seite ausgeben als": "Eindeloze pagina uitvoeren als",
+    "Seitenausrichtung": "Paginastand",
     "Schriftart": "Lettertype",
     "Absatzformat": "Alineaopmaak",
     "Verschieben": "Verschuiven",

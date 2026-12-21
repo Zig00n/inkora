@@ -421,6 +421,7 @@ class App {
     menu(r.left, r.bottom + 4, [
       { label: 'PDF öffnen…', icon: 'FolderOpen', kbd: 'Strg+O', onclick: () => this.openDialog() },
       { label: 'Neues Notizbuch…', icon: 'FilePlus2', kbd: 'Strg+N', onclick: () => F.newNotebookDialog(this) },
+      { label: 'Neue endlose Seite…', icon: 'Infinity', onclick: () => F.newNotebookDialog(this, true) },
       { label: 'Dateien zusammenfassen…', icon: 'Combine', onclick: () => F.mergeFiles(this) },
       '-',
       ...patternList(this.settings).map((k) => ({ label: 'Notizbuch: ' + patternLabel(k), icon: 'NotebookPen', onclick: () => this.newNotebook(k) })),
@@ -456,6 +457,7 @@ class App {
   async save(doc = this.doc, saveAs = false, flatten = false, quiet = false) {
     if (!doc) return false;
     if (this.viewer?.editing) { if (quiet) this.text.flush(doc); else this.text.finish(); } // automatisch: Textfeld bleibt offen
+    if (flatten && !(await F.askEndless(this, doc))) return false;
     let path = flatten ? null : doc.path;
     if (!path || saveAs) {
       const base = doc.name.replace(/\.pdf$/i, '') + (flatten && this.settings.exportNameFlat !== false ? ` (${fileWord('flach')})` : '') + '.pdf';
@@ -468,6 +470,7 @@ class App {
       status.textContent = 'Speichere …';
       const bytes = await buildPdf(doc, {
         flatten,
+        split: F.endlessSplit(this),
         scale: this.settings.exportScale,
         progress: (i, n) => { status.textContent = `Speichere … Seite ${i + 1}/${n}`; },
       });
@@ -1613,13 +1616,13 @@ class App {
     const asset = uid();
     v.doc.assets[asset] = dataUrl;
     const pg = at?.page || this.viewCenter().page;
-    const size = v.doc.pageSize(pg);
+    const size = v.doc.fitSize(pg);
     let w = img.naturalWidth * 0.75, hh = img.naturalHeight * 0.75;
     if (ptW) { hh *= ptW / w; w = ptW; }
     const m = 28;
     const f = fill ? Math.min((size.w - 2 * m) / w, (size.h - 2 * m) / hh) : Math.min(1, (size.w * 0.6) / w, (size.h * 0.6) / hh, (v.el.clientHeight * 0.8) / (hh * v.scale), (v.el.clientWidth * 0.8) / (w * v.scale));
     w *= f; hh *= f;
-    const { x, y } = at || (fill ? { x: (size.w - w) / 2, y: m } : this.viewCenter(w, hh));
+    const { x, y } = at || (fill && !pg.grow ? { x: (size.w - w) / 2, y: m } : this.viewCenter(w, hh));
     const a = { id: uid(), type: 'image', asset, x, y, w, h: hh };
     v.doc.checkpoint();
     pg.annots.push(a);

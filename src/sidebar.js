@@ -189,11 +189,11 @@ export class Sidebar {
     if (!doc) return p.append(h('div.empty-hint', {}, 'Kein Dokument geöffnet'));
     const W = Math.max(80, this.el.clientWidth - 60);
     doc.pages.forEach((pg, i) => {
-      const size = doc.pageSize(pg);
-      const sc = W / size.w;
-      const holder = h('div', { style: { width: W + 'px', aspectRatio: size.w + ' / ' + size.h, background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.2)' } });
+      const size = doc.fitSize(pg);
+      const tw = Math.round(Math.min(W, (W * 1.8 * size.w) / size.h)); // sehr hohe (endlose) Seiten schmaler statt endlos lang
+      const holder = h('div', { style: { width: tw + 'px', margin: '0 auto', aspectRatio: size.w + ' / ' + size.h, background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.2)' } });
       const cached = this.thumbCache.get(pg.id);
-      if (cached && !this.dirtyThumbs.has(pg.id) && cached.w === W) holder.append(cached.canvas);
+      if (cached && !this.dirtyThumbs.has(pg.id) && cached.w === tw) holder.append(cached.canvas);
       const t = h('div.thumb', {
         draggable: true,
         'data-id': pg.id,
@@ -208,7 +208,7 @@ export class Sidebar {
           if (!isNaN(from)) { e.preventDefault(); this.app.pages.move(from, i); }
         },
       }, holder, h('span.num', {}, i + 1));
-      t._w = W;
+      t._w = tw;
       p.append(t);
       this.io.observe(t);
     });
@@ -235,7 +235,9 @@ export class Sidebar {
     t._rendering = true;
     this.dirtyThumbs.delete(pg.id);
     try {
-      const size = doc.pageSize(pg);
+      const size = doc.fitSize(pg);
+      // endlose Seite: Seitenverhältnis (und damit die Breite) ändert sich beim Schreiben
+      if (pg.grow) { const W = Math.max(80, this.el.clientWidth - 60); t._w = Math.round(Math.min(W, (W * 1.8 * size.w) / size.h)); holder.style.width = t._w + 'px'; holder.style.aspectRatio = size.w + ' / ' + size.h; }
       const c = await renderFullPage(doc, pg, (t._w / size.w) * Math.min(2, devicePixelRatio || 1));
       c.style.width = t._w + 'px';
       this.thumbCache.set(pg.id, { canvas: c, w: t._w });
@@ -437,7 +439,7 @@ export class Sidebar {
       return;
     }
     const page = await this.doc.pdfFor(pg).getPage(pg.index + 1);
-    const vp = page.getViewport({ scale: 1, rotation: this.doc.totalRotation(pg) });
+    const vp = page.getViewport({ scale: 1 / page.userUnit, rotation: this.doc.totalRotation(pg) });
     const it = hit.item;
     if (!it) return v.scrollToPage(i);
     const tx = pdfjs.Util.transform(vp.transform, it.transform);

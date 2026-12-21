@@ -1,6 +1,16 @@
 // pt: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Página infinita (cresce ao escrever)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Cresce para a direita e para baixo. Só a parte usada é salva, no mínimo um A4.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Inserir página infinita (cresce ao escrever)",
+    "Neue endlose Seite…": "Nova página infinita…",
+    "Eine durchgehende Seite": "Uma única página contínua",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Com um formato de papel, a página é dividida entre linhas e desenhos para que nada seja cortado.",
+    "Endlose Seite exportieren": "Exportar página infinita",
+    "Ausgeben als": "Formato de saída",
+    "Endlose Seite ausgeben als": "Formato da página infinita",
+    "Seitenausrichtung": "Orientação da página",
     "Schriftart": "Fonte",
     "Absatzformat": "Formato de parágrafo",
     "Verschieben": "Mover",

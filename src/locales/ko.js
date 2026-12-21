@@ -1,6 +1,16 @@
 // ko: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "무한 페이지 (쓰는 만큼 커짐)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "오른쪽과 아래로 커집니다. 사용한 부분만 저장되며 최소 크기는 A4입니다.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "무한 페이지 삽입 (쓰는 만큼 커짐)",
+    "Neue endlose Seite…": "새 무한 페이지…",
+    "Eine durchgehende Seite": "하나로 이어진 페이지",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "용지 크기를 선택하면 아무것도 잘리지 않도록 줄과 그림 사이에서 페이지가 나뉩니다.",
+    "Endlose Seite exportieren": "무한 페이지 내보내기",
+    "Ausgeben als": "출력 형식",
+    "Endlose Seite ausgeben als": "무한 페이지 출력 형식",
+    "Seitenausrichtung": "페이지 방향",
     "Schriftart": "글꼴",
     "Absatzformat": "단락 서식",
     "Verschieben": "이동",

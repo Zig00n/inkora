@@ -1,6 +1,16 @@
 // ja: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "無限ページ（書くと広がる）",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "右と下に広がります。保存されるのは使用した部分だけですが、最小でも A4 です。",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "無限ページを挿入（書くと広がる）",
+    "Neue endlose Seite…": "新しい無限ページ…",
+    "Eine durchgehende Seite": "1 枚の連続ページ",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "用紙サイズを選ぶと、何も途切れないように行や図の間でページが分割されます。",
+    "Endlose Seite exportieren": "無限ページをエクスポート",
+    "Ausgeben als": "出力形式",
+    "Endlose Seite ausgeben als": "無限ページの出力形式",
+    "Seitenausrichtung": "ページの向き",
     "Schriftart": "フォント",
     "Absatzformat": "段落書式",
     "Verschieben": "移動",

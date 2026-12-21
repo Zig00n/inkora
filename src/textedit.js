@@ -85,7 +85,8 @@ export class TextEditor {
     el.classList.add('editing');
     // Automatisch erweitern: Feld wächst mit dem Text, Umbruch erst am Seitenrand
     if (a.auto && this.app.settings.textAutoGrow !== false) {
-      const pw = viewer.doc.pageSize(viewer.doc.pageById(pageId)).w;
+      // endlose Seite hat keinen Rand: umbrechen wie auf der Grundgröße, weiter rechts nach einer Zeilenlänge
+      const pg = viewer.doc.pageById(pageId), pw = pg.grow ? Math.max(pg.base[0], a.x + 420) : viewer.doc.pageSize(pg).w;
       Object.assign(el.style, { width: 'max-content', minWidth: '40px', maxWidth: Math.max(60, pw - a.x - 8) + 'px' });
     }
     el.focus({ preventScroll: true });
@@ -186,6 +187,8 @@ export class TextEditor {
     // neue To-do-Einträge nicht schon als erledigt markieren
     el.querySelectorAll('ul.todo > li.done').forEach((li) => { if (!li.textContent.trim()) li.classList.remove('done'); });
     this.viewer.doc.markDirty();
+    const v = this.viewer.views.get(this.editing.pageId);
+    if (v) this.viewer.makeRoom(v, false, { r: el.offsetLeft + el.offsetWidth, b: el.offsetTop + el.offsetHeight });
   }
 
   onPaste(e) {

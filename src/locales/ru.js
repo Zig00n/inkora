@@ -1,6 +1,16 @@
 // ru: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Бесконечная страница (растёт по мере письма)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Растёт вправо и вниз. Сохраняется только использованная часть, но не меньше A4.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Вставить бесконечную страницу (растёт по мере письма)",
+    "Neue endlose Seite…": "Новая бесконечная страница…",
+    "Eine durchgehende Seite": "Одна сплошная страница",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "При выборе формата бумаги страница делится между строками и рисунками, чтобы ничего не разрезать.",
+    "Endlose Seite exportieren": "Экспорт бесконечной страницы",
+    "Ausgeben als": "Вывести как",
+    "Endlose Seite ausgeben als": "Бесконечную страницу вывести как",
+    "Seitenausrichtung": "Ориентация страницы",
     "Schriftart": "Шрифт",
     "Absatzformat": "Формат абзаца",
     "Verschieben": "Перемещение",

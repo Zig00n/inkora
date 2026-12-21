@@ -3,6 +3,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { uid } from './util.js';
 import { cleanCuts } from './draw.js';
+import { fittedPage } from './endless.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -49,16 +50,18 @@ export class Doc {
     return d;
   }
 
-  static blank(pattern = 'lined', paper = 'A4', count = 1, landscape = false) {
+  /** paper: Name aus PAPER oder [Breite, Höhe] in pt; grow: endlose Seite */
+  static blank(pattern = 'lined', paper = 'A4', count = 1, landscape = false, grow = false) {
     const d = new Doc({ name: 'Neues Notizbuch' });
-    let [w, h] = PAPER[paper] || PAPER.A4;
+    let [w, h] = Array.isArray(paper) ? paper : PAPER[paper] || PAPER.A4;
     if (landscape) [w, h] = [h, w];
-    for (let i = 0; i < count; i++) d.pages.push(Doc.blankPage(pattern, w, h));
+    for (let i = 0; i < count; i++) d.pages.push(Doc.blankPage(pattern, w, h, grow));
     return d;
   }
 
-  static blankPage(pattern, w = PAPER.A4[0], h = PAPER.A4[1]) {
-    return { id: uid(), kind: 'blank', pattern, w, h, rot: 0, annots: [] };
+  /** grow: endlose Seite; w/h wachsen dann in der Ansicht mit, base ist die Mindestgröße beim Speichern */
+  static blankPage(pattern, w = PAPER.A4[0], h = PAPER.A4[1], grow = false) {
+    return { id: uid(), kind: 'blank', pattern, w, h, rot: 0, annots: [], ...(grow ? { grow: true, base: [w, h] } : {}) };
   }
 
   /** Lädt eine PDF als Quelle und liefert {src, pages, data} */
@@ -72,7 +75,7 @@ export class Doc {
       iccUrl: '/pdfjs/iccs/',
       isEvalSupported: false,
     }).promise;
-    const src = { id, bytes, pdf, ocConfig: null };
+    const src = { id, bytes, pdf, ocConfig: null, regen: [] };
 
     // Eigene Ebene (aus früherem Speichern) beim Anzeigen ausblenden – die Daten kommen aus dem JSON.
     try {
@@ -85,13 +88,14 @@ export class Doc {
     } catch { /* PDF ohne Ebenen */ }
 
     const n = pdf.numPages;
-    const pages = new Array(n);
+    const pages = new Array(n), units = new Map();
     const batch = 32;
     for (let s = 0; s < n; s += batch) {
       await Promise.all(Array.from({ length: Math.min(batch, n - s) }, async (_, k) => {
         const i = s + k;
         const p = await pdf.getPage(i + 1);
         pages[i] = { id: uid(), kind: 'pdf', src: id, index: i, baseRot: p.rotate, view: [...p.view], rot: 0, annots: [] };
+        if (p.userUnit > 1) units.set(i, p.userUnit);
       }));
     }
 
@@ -113,10 +117,15 @@ export class Doc {
       console.warn('Anhänge nicht lesbar', e);
     }
     if (data) {
-      (data.pages || []).forEach((sp, i) => {
-        if (!pages[i] || !Array.isArray(sp.annots)) return;
+      for (const [i, sp] of (data.pages || []).entries()) {
+        if (!pages[i] || !Array.isArray(sp.annots)) continue;
+        if (sp.endless && (await sameEndless(pdf, i, pages[i], sp.endless, units.get(i) || 1))) {
+          // endlose Seite wächst weiter: Hintergrund wird neu gezeichnet, die gespeicherte PDF-Seite beim nächsten Speichern ersetzt
+          pages[i] = { ...Doc.blankPage(sp.endless.pattern, sp.endless.w, sp.endless.h, true), base: sp.endless.base };
+          src.regen.push(i);
+        }
         pages[i].annots = cleanCuts(sp.annots, uid); // ältere Dateien: Unsichtbares weg, Radierspuren verkleinern
-      });
+      }
     }
     return { src, pages, data, attachments };
   }
@@ -151,6 +160,9 @@ export class Doc {
     return r ? { w: h, h: w } : { w, h };
   }
 
+  /** Größe ohne den leeren Vorrat einer endlosen Seite – was gespeichert und exportiert wird */
+  fitSize(p) { return this.pageSize(fittedPage(p)); }
+
   /** Textstücke der PDF-Seite mit Rechteck in Ansichtskoordinaten (pt, Drehung berücksichtigt) */
   async textItems(p) {
     if (p.kind !== 'pdf') return [];
@@ -159,7 +171,7 @@ export class Doc {
     this._text ??= new Map();
     if (this._text.has(key)) return this._text.get(key);
     const page = await this.pdfFor(p).getPage(p.index + 1);
-    const vp = page.getViewport({ scale: 1, rotation: rot });
+    const vp = page.getViewport({ scale: 1 / page.userUnit, rotation: rot }); // Seitengröße rechnet überall ohne UserUnit
     const tc = await page.getTextContent();
     const out = [];
     for (const it of tc.items) {
@@ -245,6 +257,13 @@ export class Doc {
   destroy() {
     for (const s of this.sources.values()) (s.pdf?.loadingTask || s.pdf)?.destroy?.(); // PDF.js 6: nur noch über loadingTask
   }
+}
+
+/** Ist die gespeicherte PDF-Seite noch die von Inkora? In einem anderen Programm gedreht, beschnitten oder
+ *  kommentiert: dann als normale PDF-Seite behandeln, damit nichts davon verloren geht */
+async function sameEndless(pdf, i, p, e, unit) {
+  if (p.baseRot || Math.abs(p.view[2] * unit - e.w) > 2 || Math.abs(p.view[3] * unit - e.h) > 2) return false;
+  return !(await (await pdf.getPage(i + 1)).getAnnotations()).length;
 }
 
 export { pdfjs };

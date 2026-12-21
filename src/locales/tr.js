@@ -1,6 +1,16 @@
 // tr: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Sonsuz sayfa (yazdıkça büyür)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Sağa ve aşağıya doğru büyür. Yalnızca kullanılan kısım kaydedilir, ancak en az A4 boyutunda.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Sonsuz sayfa ekle (yazdıkça büyür)",
+    "Neue endlose Seite…": "Yeni sonsuz sayfa…",
+    "Eine durchgehende Seite": "Tek kesintisiz sayfa",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Kâğıt boyutu seçildiğinde sayfa, hiçbir şey kesilmesin diye satırların ve çizimlerin arasından bölünür.",
+    "Endlose Seite exportieren": "Sonsuz sayfayı dışa aktar",
+    "Ausgeben als": "Çıktı biçimi",
+    "Endlose Seite ausgeben als": "Sonsuz sayfanın çıktı biçimi",
+    "Seitenausrichtung": "Sayfa yönü",
     "Schriftart": "Yazı tipi",
     "Absatzformat": "Paragraf biçimi",
     "Verschieben": "Kaydır",

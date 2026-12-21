@@ -1,6 +1,16 @@
 // fr: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Page sans fin (s’agrandit en écrivant)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "S’agrandit vers la droite et vers le bas. Seule la partie utilisée est enregistrée, au minimum un A4.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Insérer une page sans fin (s’agrandit en écrivant)",
+    "Neue endlose Seite…": "Nouvelle page sans fin…",
+    "Eine durchgehende Seite": "Une seule page continue",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Avec un format de papier, la page est divisée entre les lignes et les dessins afin que rien ne soit coupé.",
+    "Endlose Seite exportieren": "Exporter la page sans fin",
+    "Ausgeben als": "Format de sortie",
+    "Endlose Seite ausgeben als": "Format de la page sans fin",
+    "Seitenausrichtung": "Orientation de la page",
     "Schriftart": "Police",
     "Absatzformat": "Format de paragraphe",
     "Verschieben": "Déplacer",

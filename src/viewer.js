@@ -2,6 +2,7 @@
 import { h, clamp, iconBtn, isWebKitGTK, ratioLocked } from './util.js';
 import { pdfjs } from './doc.js';
 import { startCrop } from './crop.js';
+import { contentEnd } from './endless.js';
 import { drawPattern, drawPageAnnots, drawAnnot, bbox, unionBox, isHl, annotSvg, isVector, transformAnnot, patternKey } from './draw.js';
 
 /** SVG-Ebene nur dort ändern, wo sich etwas geändert hat: ein neuer Strich wird angehängt statt die ganze
@@ -42,6 +43,7 @@ import { textBoxStyle } from './rasterize.js';
 
 export const CSS_UNIT = 96 / 72; // 100 % = echte Größe
 const MAX_PIXELS = 16_000_000;
+const BIG = 2.2e6; // pt² (größer als A2): Zeichenflächen decken nur den sichtbaren Teil ab, sonst würde alles unscharf
 
 export class Viewer {
   constructor(app, doc) {
@@ -65,6 +67,8 @@ export class Viewer {
     this.el.addEventListener('pointerleave', () => this.el.classList.remove('sb-hover'));
     this.pagesEl = h('div.pages');
     this.el.append(this.pagesEl);
+    this.ro = new ResizeObserver(() => { for (const v of this.views.values()) { this.makeRoom(v); this.coverView(v); } });
+    this.ro.observe(this.el);
     this.io = new IntersectionObserver((ents) => this.onIntersect(ents), { root: this.el, rootMargin: '120% 0px' });
     this.visible = new Set();
     this.el.addEventListener('scroll', () => this.onScroll(), { passive: true });
@@ -94,6 +98,7 @@ export class Viewer {
       v.num.textContent = i + 1;
       if (this.pagesEl.children[i] !== v.el) this.pagesEl.insertBefore(v.el, this.pagesEl.children[i] || null);
       this.layoutView(v);
+      this.makeRoom(v, true);
     });
     for (const [id, v] of this.views) {
       if (!seen.has(id)) {
@@ -173,8 +178,68 @@ export class Viewer {
     v.objL.style.height = hh + 'px';
     // WebKitGTK malt skalierte Ebenen nur in Ausgangsgröße und vergrößert dann das Bild (unscharfer Text): dort zoom, das neu setzt
     if (isWebKitGTK) v.objL.style.zoom = this.scale; else v.objL.style.transform = `scale(${this.scale})`;
-    for (const s of [v.hlS, v.inkS, v.hlL, v.inkL]) s.setAttribute('viewBox', `0 0 ${w} ${hh}`);
+    this.placeLayers(v);
   }
+
+  /* ---------- Endlose und sehr große Seiten ---------- */
+  /** Sichtbarer Teil einer Seite in pt (null: Ansicht verborgen oder Seite außerhalb) */
+  seen(v) {
+    const r = v.el.getBoundingClientRect(), R = this.el.getBoundingClientRect(), s = this.scale;
+    const x = Math.max(0, (R.left - r.left) / s), y = Math.max(0, (R.top - r.top) / s);
+    const w = Math.min(v.w, (R.right - r.left) / s) - x, h = Math.min(v.h, (R.bottom - r.top) / s) - y;
+    return w > 0 && h > 0 ? { x, y, w, h } : null;
+  }
+
+  /** Endlose Seite: rechts und unten immer Platz lassen. extra: Ende des Textfelds, in dem gerade getippt wird;
+   *  shrink: überflüssigen Vorrat wieder abgeben. Der Vorrat ist nur Ansicht, gespeichert wird bis zum Inhalt. */
+  makeRoom(v, shrink = false, extra = null) {
+    const p = this.doc.pageById(v.id);
+    if (!p?.grow) return;
+    const cw = (this.el.clientWidth || 1000) / this.scale, ch = (this.el.clientHeight || 800) / this.scale;
+    const c = contentEnd(p), s = this.seen(v);
+    const r = Math.max(c.r, extra?.r || 0), b = Math.max(c.b, extra?.b || 0);
+    // nach unten zum Weiterscrollen nur, wenn keine Seite folgt – sonst käme man nie zu ihr
+    const last = this.doc.pages[this.doc.pages.length - 1] === p;
+    const need = (have, base, end, view, room) => {
+      const min = Math.max(base, end + 0.4 * room, view + 0.15 * room), aim = Math.max(base, end + 1.2 * room, view + 0.8 * room);
+      return have < min || (shrink && have > aim + 1.5 * room) ? Math.ceil(aim) : have;
+    };
+    const w = need(p.w, p.base[0], r, s ? s.x + cw : cw, cw), h = need(p.h, p.base[1], b, s && last ? s.y + s.h : 0, ch);
+    if (w === p.w && h === p.h) return;
+    p.w = w; p.h = h;
+    this.layoutView(v);
+    this.coverView(v);
+    // geteilte Ansicht: dieselbe Seite in der anderen Hälfte
+    for (const o of this.app.allViewers?.() || []) if (o !== this && o.doc === this.doc) { const q = o.views.get(v.id); if (q) { o.layoutView(q); o.coverView(q); } }
+  }
+
+  windowed(v) { const p = this.doc.pageById(v.id); return p?.kind === 'blank' && (p.grow || v.w * v.h > BIG); }
+
+  /** Ausschnitt, den die Zeichenflächen und Strich-Ebenen abdecken: das Sichtbare und etwas drumherum */
+  windowFor(v) {
+    if (!this.windowed(v)) return null;
+    const s = this.seen(v) || { x: 0, y: 0, w: Math.min(v.w, 900), h: Math.min(v.h, 900) };
+    const cw = this.el.clientWidth / this.scale || s.w, ch = this.el.clientHeight / this.scale || s.h;
+    const x = Math.max(0, s.x - 0.15 * cw), y = Math.max(0, s.y - 0.3 * ch);
+    return { x, y, w: Math.min(v.w, s.x + s.w + 0.15 * cw) - x, h: Math.min(v.h, s.y + s.h + 0.3 * ch) - y };
+  }
+  /** Zeigt der Ausschnitt noch alles Sichtbare? Sonst neu zeichnen */
+  coverView(v) {
+    if (!v.pdfScale || !this.windowed(v)) return;
+    const s = this.seen(v), q = v.win;
+    if (!s) return;
+    const mx = 0.03 * s.w, my = 0.08 * s.h; // etwas früher, damit beim Scrollen kein leerer Streifen aufblitzt
+    if (q && Math.max(0, s.x - mx) >= q.x && Math.max(0, s.y - my) >= q.y && Math.min(v.w, s.x + s.w + mx) <= q.x + q.w + 0.01 && Math.min(v.h, s.y + s.h + my) <= q.y + q.h + 0.01) return;
+    this.renderPage(v);
+  }
+  placeLayers(v, pdfC = v.pdfC) {
+    const q = v.win, a = this.area(v), svgs = [v.hlS, v.inkS, v.hlL, v.inkL];
+    const st = q ? { left: (q.x / v.w) * 100 + '%', top: (q.y / v.h) * 100 + '%', width: (q.w / v.w) * 100 + '%', height: (q.h / v.h) * 100 + '%' } : { left: '', top: '', width: '', height: '' };
+    for (const c of [pdfC, v.hlC, v.inkC, ...svgs]) Object.assign(c.style, st);
+    for (const s of svgs) s.setAttribute('viewBox', `${a.x} ${a.y} ${a.w} ${a.h}`);
+  }
+  /** Maße der Zeichenflächen in pt samt Lage auf der Seite */
+  area(v) { return v.win || { x: 0, y: 0, w: v.w, h: v.h }; }
 
   /* ---------- Rendering ---------- */
   onIntersect(ents) {
@@ -184,6 +249,7 @@ export class Viewer {
         this.visible.add(id);
         const v = this.views.get(id);
         if (v && Math.abs(v.pdfScale - this.pxScale(v)) > 1e-6) this.renderPage(v);
+        else if (v) this.coverView(v);
       } else {
         this.visible.delete(id);
       }
@@ -193,7 +259,8 @@ export class Viewer {
 
   pxScale(v) {
     let s = this.scale * this.dpr;
-    if (v.w * v.h * s * s > MAX_PIXELS) s = Math.sqrt(MAX_PIXELS / (v.w * v.h));
+    const { w, h } = this.area(v);
+    if (w * h * s * s > MAX_PIXELS) s = Math.sqrt(MAX_PIXELS / (w * h));
     return s;
   }
 
@@ -215,19 +282,20 @@ export class Viewer {
   async renderPage(v) {
     const p = this.doc.pageById(v.id);
     if (!p) return;
-    const s = this.pxScale(v);
+    v.win = this.windowFor(v);
+    const s = this.pxScale(v), q = this.area(v);
     v.pdfScale = s;
     v.rotKey = this.rotKey(p);
     v.task?.cancel();
     const canvas = document.createElement('canvas');
     canvas.className = 'pdf-layer';
-    canvas.width = Math.max(1, Math.round(v.w * s));
-    canvas.height = Math.max(1, Math.round(v.h * s));
+    canvas.width = Math.max(1, Math.round(q.w * s));
+    canvas.height = Math.max(1, Math.round(q.h * s));
     try {
       if (p.kind === 'pdf') {
         const page = await this.doc.pdfFor(p).getPage(p.index + 1);
         if (v.pdfScale !== s) return;
-        const viewport = page.getViewport({ scale: s, rotation: this.doc.totalRotation(p) });
+        const viewport = page.getViewport({ scale: s / page.userUnit, rotation: this.doc.totalRotation(p) });
         const params = { canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE };
         if (this.doc.ocFor(p)) params.optionalContentConfigPromise = Promise.resolve(this.doc.ocFor(p));
         v.task = page.render(params);
@@ -235,14 +303,15 @@ export class Viewer {
         v.task = null;
       } else {
         const ctx = canvas.getContext('2d');
-        ctx.setTransform(s, 0, 0, s, 0, 0);
-        drawPattern(ctx, p.pattern, v.w, v.h);
+        ctx.setTransform(s, 0, 0, s, -q.x * s, -q.y * s);
+        drawPattern(ctx, p.pattern, v.w, v.h, { endless: p.grow, clip: v.win });
       }
     } catch (e) {
       if (e?.name !== 'RenderingCancelledException') console.error(e);
       return;
     }
     if (v.pdfScale !== s) return;
+    this.placeLayers(v, canvas);
     v.pdfC.replaceWith(canvas);
     v.pdfC = canvas;
     v.el.classList.remove('loading');
@@ -259,20 +328,24 @@ export class Viewer {
   drawAnnots(v, extra = null, skip = null, live = null) {
     const p = this.pageWithGuests(v);
     if (!p) return;
-    const s = this.pxScale(v);
-    const W = Math.max(1, Math.round(v.w * s)), H = Math.max(1, Math.round(v.h * s));
+    const s = this.pxScale(v), q = this.area(v);
+    const W = Math.max(1, Math.round(q.w * s)), H = Math.max(1, Math.round(q.h * s));
     for (const c of [v.inkC, v.hlC]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; v.flatUsed = false; }
     v.annScale = s;
     // Freihand → SVG-Vektoren, alles andere → Zeichenfläche
-    const vec = p.annots.filter((a) => isVector(a) && !skip?.has(a.id));
+    let vec = p.annots.filter((a) => isVector(a) && !skip?.has(a.id));
     const skip2 = new Set(skip || []);
     for (const a of vec) skip2.add(a.id);
+    if (v.win) { // nur Striche im Ausschnitt: Tausende außerhalb ließen das Scrollen sonst ruckeln
+      const m = 20, x0 = q.x - m, y0 = q.y - m, x1 = q.x + q.w + m, y1 = q.y + q.h + m;
+      vec = vec.filter((a) => { const b = bbox(a); return b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0; });
+    }
     // Zeichenflächen nur anfassen, wenn etwas darauf ist oder war: jedes Leeren lädt sie neu zur Grafik hoch,
     // bei 800 % zwei Flächen à 16 Mio. Pixel – in jedem Radier-Bild
     const flat = (extra && !isVector(extra)) || p.annots.some((a) => !skip2.has(a.id) && a.type !== 'text' && a.type !== 'note');
     if (flat || v.flatUsed) {
       const ink = v.inkC.getContext('2d'), hl = v.hlC.getContext('2d');
-      for (const c of [ink, hl]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(s, 0, 0, s, 0, 0); }
+      for (const c of [ink, hl]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(s, 0, 0, s, -q.x * s, -q.y * s); }
       drawPageAnnots(ink, hl, p, this.doc, { skip: skip2, onAsync: () => this.drawAnnots(v) });
       if (extra && !isVector(extra)) drawAnnot(isHl(extra) ? hl : ink, extra, this.doc);
     }
@@ -294,8 +367,8 @@ export class Viewer {
   liveCtx(v, hl) {
     const c = (hl ? v.hlC : v.inkC).getContext('2d');
     v.flatUsed = true; // wer hier zeichnet, wird beim nächsten drawAnnots wieder weggeräumt
-    const s = v.annScale || this.pxScale(v);
-    c.setTransform(s, 0, 0, s, 0, 0);
+    const s = v.annScale || this.pxScale(v), q = this.area(v);
+    c.setTransform(s, 0, 0, s, -q.x * s, -q.y * s);
     return c;
   }
 
@@ -333,6 +406,7 @@ export class Viewer {
     this.syncSplit(pageId);
     const v = this.views.get(pageId);
     if (!v) return;
+    this.makeRoom(v);
     if (v.pdfScale) this.drawAnnots(v);
     this.renderObjects(v);
     this.renderSelection();
@@ -475,6 +549,7 @@ export class Viewer {
     this.zoom = z;
     for (const v of this.views.values()) {
       this.layoutView(v);
+      this.makeRoom(v); // auch weit herausgezoomt füllt eine endlose Seite das Fenster
       // Bestehende Canvas werden per CSS skaliert, bis neu gerendert ist
     }
     if (ref) {
@@ -488,7 +563,7 @@ export class Viewer {
     this.zoomT = setTimeout(() => {
       for (const id of this.visible) {
         const v = this.views.get(id);
-        if (v) this.renderPage(v);
+        if (v) { this.makeRoom(v, true); this.renderPage(v); }
       }
       this.evict();
     }, 140);
@@ -497,18 +572,25 @@ export class Viewer {
 
   fitWidth() {
     const two = this.el.classList.contains('two-up') && this.doc.pages.length > 1;
-    const maxW = Math.max(...this.doc.pages.map((p) => this.doc.pageSize(p).w)) * (two ? 2 : 1);
+    const maxW = Math.max(...this.doc.pages.map((p) => this.doc.fitSize(p).w)) * (two ? 2 : 1);
     const avail = this.el.clientWidth - (two ? 3 : 2) * this.gap() - 4;
     this.setZoom(avail / (maxW * CSS_UNIT));
+    this.toLeftEdge();
+  }
+  /** Endlose Seite ist breiter als das Fenster: an ihren linken Rand, dort beginnt der Inhalt */
+  toLeftEdge() {
+    const p = this.doc.pages[this.current], v = p?.grow && this.views.get(p.id);
+    if (v) this.el.scrollLeft += v.el.getBoundingClientRect().left - this.el.getBoundingClientRect().left - this.gap();
   }
   fitPage() {
     const p = this.doc.pages[this.current] || this.doc.pages[0];
-    const { w, h: hh } = this.doc.pageSize(p);
+    const { w, h: hh } = this.doc.fitSize(p);
     const zw = (this.el.clientWidth - 2 * this.gap() - 4) / (w * CSS_UNIT);
     const pd = this.pad();
     const zh = (this.el.clientHeight - pd.top - pd.bottom) / (hh * CSS_UNIT);
-    this.setZoom(Math.min(zw, zh));
+    this.setZoom(p.grow && this.solo ? zw : Math.min(zw, zh)); // Präsentation: lange endlose Seite lesbar statt als schmaler Streifen
     this.scrollToPage(this.current, 'start');
+    this.toLeftEdge();
   }
   gap() {
     return this.solo ? 0 : parseFloat(getComputedStyle(this.el).getPropertyValue('--page-gap')) || 18;
@@ -538,9 +620,11 @@ export class Viewer {
   }
 
   onScroll() {
-    if (this.scrollRaf || this.solo) return;
+    if (this.scrollRaf) return;
     this.scrollRaf = requestAnimationFrame(() => {
       this.scrollRaf = 0;
+      for (const id of this.visible) { const v = this.views.get(id); if (v) { this.makeRoom(v); this.coverView(v); } }
+      if (this.solo) return;
       const r = this.el.getBoundingClientRect();
       const mid = r.top + r.height * 0.4;
       let idx = this.current;
@@ -618,6 +702,7 @@ export class Viewer {
   }
 
   destroy() {
+    this.ro.disconnect();
     this.io.disconnect();
     for (const v of this.views.values()) v.task?.cancel();
     this.el.remove();

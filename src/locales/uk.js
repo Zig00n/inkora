@@ -1,6 +1,16 @@
 // uk: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Нескінченна сторінка (росте під час письма)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Росте праворуч і вниз. Зберігається лише використана частина, але не менше A4.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Вставити нескінченну сторінку (росте під час письма)",
+    "Neue endlose Seite…": "Нова нескінченна сторінка…",
+    "Eine durchgehende Seite": "Одна суцільна сторінка",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Якщо вибрано формат паперу, сторінка ділиться між рядками й малюнками, щоб нічого не розрізати.",
+    "Endlose Seite exportieren": "Експорт нескінченної сторінки",
+    "Ausgeben als": "Вивести як",
+    "Endlose Seite ausgeben als": "Нескінченну сторінку вивести як",
+    "Seitenausrichtung": "Орієнтація сторінки",
     "Schriftart": "Шрифт",
     "Absatzformat": "Формат абзацу",
     "Verschieben": "Переміщення",

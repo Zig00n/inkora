@@ -4,6 +4,7 @@ import * as platform from './platform.js';
 import { fileWord } from './i18n.js';
 import { buildPdf, renderFullPage } from './export.js';
 import { Doc, PAPER, PAGE_SIZES } from './doc.js';
+import { endlessSplit } from './features.js';
 
 const MM = 72 / 25.4;
 /** Größe neuer leerer Seiten laut Einstellung; null = wie die benachbarte Seite */
@@ -31,6 +32,14 @@ export class Pages {
     doc.checkpoint();
     for (const i of indices) {
       const p = doc.pages[i];
+      if (p.grow) { // endlose Seite: nur den Inhalt drehen, die Seite wächst weiter nach rechts und unten
+        for (let k = 0; k < deg / 90; k++) {
+          const { w, h } = doc.fitSize(p);
+          for (const a of p.annots) rotateAnnot90(a, h);
+          p.base.reverse(); p.w = h; p.h = w;
+        }
+        continue;
+      }
       for (let k = 0; k < deg / 90; k++) {
         const { h } = doc.pageSize(p);
         for (const a of p.annots) rotateAnnot90(a, h);
@@ -40,7 +49,7 @@ export class Pages {
     this.done();
   }
 
-  insertBlank(at, pattern = this.app.settings.defaultPattern) {
+  insertBlank(at, pattern = this.app.settings.defaultPattern, grow = false) {
     const doc = this.doc;
     if (!doc) return;
     const ref = doc.pages[Math.min(at, doc.pages.length - 1)] || doc.pages[at - 1];
@@ -48,13 +57,13 @@ export class Pages {
     const fixed = newPageSize(this.app.settings);
     if (fixed) [w, hh] = fixed;
     else if (ref) {
-      const s = doc.pageSize(ref);
+      const s = ref.grow ? { w: ref.base[0], h: ref.base[1] } : doc.pageSize(ref);
       w = s.w; hh = s.h;
     }
     // „Wie vorherige Seite“: Muster der Seite davor übernehmen (PDF-Seite → leer)
     if (pattern === 'same') pattern = doc.pages[at - 1]?.pattern || doc.pages[at]?.pattern || 'blank';
     doc.checkpoint();
-    doc.pages.splice(at, 0, Doc.blankPage(pattern, w, hh));
+    doc.pages.splice(at, 0, Doc.blankPage(pattern, w, hh, grow));
     this.done(at);
   }
 
@@ -170,7 +179,7 @@ export class Pages {
         await new Promise((r) => requestAnimationFrame(r));
         if (!tiles[i].isConnected) return; // Dialog geschlossen
         try {
-          const c = await renderFullPage(doc, pages[i], (110 / doc.pageSize(pages[i]).w) * Math.min(2, devicePixelRatio || 1));
+          const c = await renderFullPage(doc, pages[i], (110 / doc.fitSize(pages[i]).w) * Math.min(2, devicePixelRatio || 1));
           c.style.width = '100%';
           tiles[i].firstChild.append(c);
         } catch { /* Vorschau ist nur Hilfe */ }
@@ -201,7 +210,7 @@ export class Pages {
     const name = doc.name.replace(/\.pdf$/i, '') + (set.exportNamePages !== false ? ` (${fileWord(indices.length > 1 ? 'Seiten' : 'Seite')} ${indices.map((i) => i + 1).join(', ')})` : '') + (flatten && set.exportNameFlat !== false ? ` (${fileWord('flach')})` : '') + '.pdf';
     const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
     if (!path) return;
-    await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale }));
+    await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale, split: endlessSplit(this.app) }));
     toast(flatten ? 'Exportiert ✓' : 'Seiten extrahiert ✓');
   }
 
@@ -244,6 +253,7 @@ export class Pages {
       sizeRow, custom, '-',
       { label: 'Neue Seite (Standard: ' + (def === 'same' ? 'wie vorherige' : patternLabel(def)) + ')', icon: 'FilePlus', onclick: () => this.insertBlank(at) },
       { label: 'Leere Seite am Ende anhängen', icon: 'FilePlus2', onclick: () => this.insertBlank(this.doc.pages.length) },
+      { label: 'Endlose Seite einfügen (wächst beim Schreiben)', icon: 'Infinity', onclick: () => this.insertBlank(at, undefined, true) },
       '-',
       ...patternList(s).map((k) => ({ label: 'Neue Seite: ' + patternLabel(k), icon: 'FilePlus', onclick: () => this.insertBlank(at, k) })),
       '-',

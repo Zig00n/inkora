@@ -2,10 +2,11 @@
 // Anhänge, Seiten extrahieren, Dateien zusammenfassen, Wiederherstellen, Sicherungskopie.
 import { h, modal, toast, uid, idbGet, idbSet } from './util.js';
 import * as platform from './platform.js';
-import { Doc, PAPER } from './doc.js';
+import { Doc, PAPER, PAGE_SIZES } from './doc.js';
 import { patternList, patternLabel, patternKey, measureLabel } from './draw.js';
 import { patternPreview, editPattern } from './patterns.js';
 import { buildPdf, renderFullPage } from './export.js';
+import { contentEnd } from './endless.js';
 import { fillPlaceholders, placeholderDefaults, placeholderHint } from './placeholders.js';
 import { t as tr } from './i18n.js';
 
@@ -13,34 +14,71 @@ const row = (label, ctrl) => h('label.form-row', {}, h('span', {}, label), ctrl)
 const btns = (okLabel = 'OK') => [{ label: 'Abbrechen', value: false }, { label: okLabel, value: true, primary: true }];
 
 /* ---------- Neues Notizbuch ---------- */
-export async function newNotebookDialog(app) {
+export async function newNotebookDialog(app, endless = false) {
+  const s = app.settings;
   let pattern = app.settings.defaultPattern === 'same' ? 'lined' : app.settings.defaultPattern;
   const grid = h('div.pattern-grid');
   const renderGrid = () => {
     grid.innerHTML = '';
     // Seitenform nach Größe/Ausrichtung; gezeigt wird die obere linke Hälfte in doppelter Größe,
     // damit Linien und Kästchen erkennbar sind (die ganze Seite wäre zu fein)
-    let [pw, ph] = PAPER[size.value] || PAPER.A4;
+    let [pw, ph] = paper();
     if (orient.value === 'l') [pw, ph] = [ph, pw];
     for (const k of patternList(app.settings)) {
       grid.append(h('div.pattern' + (patternKey(k) === patternKey(pattern) ? '.active' : ''), { onclick: () => { pattern = k; renderGrid(); }, ondblclick: () => ok.click() }, patternPreview(k, pw, ph), h('span', {}, patternLabel(k))));
     }
     grid.append(h('div.pattern.pattern-new', { title: 'Eigenen Hintergrund erstellen', onclick: async () => { const r = await editPattern(app); if (r) { pattern = r.pattern; renderGrid(); } } }, h('div.pattern-plus', {}, '+'), h('span', {}, 'Eigener…')));
   };
-  const size = h('select.mini', { onchange: () => renderGrid() }, Object.keys(PAPER).map((k) => h('option', { value: k, selected: k === 'A4' }, k)));
+  const size = h('select.mini', { onchange: () => sync() }, Object.keys(PAPER).map((k) => h('option', { value: k, selected: k === 'A4' }, k)),
+    h('option', { value: 'custom' }, PAGE_SIZES.custom), h('option', { value: 'endless', selected: endless }, 'Endlose Seite (wächst beim Schreiben)'));
+  const mm = (key) => h('input.mini', { type: 'number', min: 20, max: 5000, value: s[key], style: { width: '70px' }, oninput: () => renderGrid() });
+  const cw = mm('newDocW'), ch = mm('newDocH');
+  const customMm = () => [cw, ch].map((el, i) => Math.min(5000, Math.max(20, +el.value || [210, 297][i])));
+  const paper = () => (size.value === 'custom' ? customMm().map((v) => (v * 72) / 25.4) : PAPER[size.value] || PAPER.A4);
   const orient = h('select.mini', { onchange: () => renderGrid() }, h('option', { value: 'p' }, 'Hochformat'), h('option', { value: 'l' }, 'Querformat'));
-  renderGrid();
   const count = h('input.mini', { type: 'number', min: 1, max: 500, value: 1 });
+  const rows = { custom: row('Eigene Maße (Breite × Höhe in mm)', h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, cw, '×', ch, 'mm')), orient: row('Seitenausrichtung', orient), count: row('Seiten', count) };
+  const hint = h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '520px' } }, 'Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.');
+  const sync = () => {
+    const show = (el, on) => { el.style.display = on ? '' : 'none'; };
+    show(rows.custom, size.value === 'custom');
+    show(rows.orient, !['custom', 'endless'].includes(size.value)); // eigene Maße legen die Ausrichtung schon fest
+    show(rows.count, size.value !== 'endless');
+    show(hint, size.value === 'endless');
+    renderGrid();
+  };
+  sync();
   const ok = h('button', { hidden: true });
-  const body = h('div', {}, grid, h('div.form-grid', {}, row('Größe', size), row('Ausrichtung', orient), row('Seiten', count)), ok);
+  const body = h('div', {}, grid, h('div.form-grid', {}, row('Größe', size), rows.custom, rows.orient, rows.count, hint), ok);
   const p = modal('Neues Notizbuch', body, btns('Erstellen'), { enterValue: true });
   ok.onclick = () => document.querySelector('.modal-back .btn.primary')?.click();
   if (!(await p)) return;
   const n = app.docs.filter((d) => !d.path && d.name.startsWith('Neues Notizbuch')).length;
-  const doc = Doc.blank(pattern, size.value, Math.max(1, Math.min(500, +count.value || 1)), orient.value === 'l');
+  const grow = size.value === 'endless', custom = size.value === 'custom';
+  if (custom) { [s.newDocW, s.newDocH] = customMm(); app.saveSettings(); }
+  const doc = Doc.blank(pattern, paper(), grow ? 1 : Math.max(1, Math.min(500, +count.value || 1)), !custom && !grow && orient.value === 'l', grow);
   if (n) doc.name += ' ' + (n + 1);
   app.addDoc(doc);
   app.setTool('pen');
+}
+
+/* ---------- Endlose Seite exportieren ---------- */
+/** Auswahl: endlose Seiten als eine große Seite oder auf Papier verteilt; null, wenn es keine gibt */
+function endlessSelect(app, pages) {
+  if (!pages.some((p) => p.grow)) return null;
+  const s = app.settings;
+  const { match, custom, ...papers } = PAGE_SIZES;
+  return h('select.mini', { onchange: (e) => { s.endlessExport = e.target.value; app.saveSettings(); } },
+    h('option', { value: 'one' }, 'Eine durchgehende Seite'),
+    Object.entries(papers).map(([v, t]) => h('option', { value: v, selected: s.endlessExport === v }, t)));
+}
+const endlessHint = () => h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '420px' } }, 'Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.');
+export const endlessSplit = (app) => (app.settings.endlessExport === 'one' ? null : app.settings.endlessExport);
+
+/** Vor dem flachen Export fragen, wie endlose Seiten ausgegeben werden. false = abgebrochen */
+export async function askEndless(app, doc) {
+  const sel = endlessSelect(app, doc.pages);
+  return !sel || !!(await modal('Endlose Seite exportieren', h('div.form-grid', {}, row('Ausgeben als', sel), endlessHint()), btns('Exportieren…'), { enterValue: true }));
 }
 
 /* ---------- Dateien zusammenfassen ---------- */
@@ -122,6 +160,9 @@ export async function exportPagesDialog(app) {
   const mode = h('select.mini', {},
     h('option', { value: 'normal' }, 'Normal (Anmerkungen bleiben in Inkora bearbeitbar)'),
     h('option', { value: 'flat' }, 'Flach (zum Weitergeben, nicht mehr bearbeitbar)'));
+  const endless = endlessSelect(app, doc.pages);
+  const endlessBox = endless && h('div.form-grid', { style: { display: 'none' } }, row('Endlose Seite ausgeben als', endless), endlessHint());
+  if (endless) mode.onchange = () => { endlessBox.style.display = mode.value === 'flat' ? '' : 'none'; }; // normal gespeichert bleibt sie eine Seite, sonst wäre sie nicht mehr bearbeitbar
   setTimeout(() => { inp.select(); tiles[cur]?.scrollIntoView({ block: 'nearest' }); }, 50);
   // Vorschaubilder (mit Anmerkungen) nach und nach, die aktuelle Seite zuerst, solange der Dialog offen ist
   (async () => {
@@ -129,7 +170,7 @@ export async function exportPagesDialog(app) {
       await new Promise((r) => requestAnimationFrame(r));
       if (!tiles[i].isConnected) return;
       try {
-        const c = await renderFullPage(doc, doc.pages[i], (110 / doc.pageSize(doc.pages[i]).w) * Math.min(2, devicePixelRatio || 1));
+        const c = await renderFullPage(doc, doc.pages[i], (110 / doc.fitSize(doc.pages[i]).w) * Math.min(2, devicePixelRatio || 1));
         c.style.width = '100%';
         tiles[i].firstChild.append(c);
       } catch { /* Vorschau ist nur Hilfe */ }
@@ -138,7 +179,7 @@ export async function exportPagesDialog(app) {
   const ok = await modal('Seiten exportieren', h('div.pick', {},
     row('Seiten', inp),
     h('small', { style: { color: 'var(--muted)', display: 'block', margin: '2px 0 10px' } }, h('span', {}, 'Bereiche wie „1-3, 5, 8-“'), ` · ${n} `, h('span', {}, 'Seiten')),
-    row('Art', mode),
+    row('Art', mode), endlessBox,
     h('div.pick-bar', { style: { marginTop: '10px' } }, count, h('div.spacer'),
       h('button.btn', { type: 'button', onclick: () => set([cur]) }, 'Aktuelle Seite'),
       h('button.btn', { type: 'button', onclick: () => set([...doc.pages.keys()]) }, 'Alle'),
@@ -215,7 +256,8 @@ export async function headerFooterDialog(app, mode = 'header') {
   app.saveSettings();
   const m = (+margin.value * 72) / 25.4, fs = +size.value;
   applyLabels(app, tag, (p, i, n) => {
-    const { w, h: hh } = doc.pageSize(p);
+    let { w, h: hh } = doc.fitSize(p);
+    if (p.grow) hh = Math.max(hh, contentEnd(p, true).b + 2 * m + fs); // Fußzeile unter den Inhalt, nicht darauf
     const out = [];
     const put = (t, x, y, al) => t && out.push(textLabel(fillVars(t, i, n, doc), fs, color.value, x, y, al, p));
     if (mode !== 'pagenum') { put(vals.hl, m, m, 'left'); put(vals.hc, w / 2, m, 'center'); put(vals.hr, w - m, m, 'right'); }
@@ -243,7 +285,7 @@ export async function watermarkDialog(app) {
   app.settings.lastWM = { text: text.value, color: color.value, size: +size.value, angle: +angle.value, opacity: +opacity.value };
   app.saveSettings();
   applyLabels(app, 'watermark', (p) => {
-    const { w, h: hh } = doc.pageSize(p);
+    const { w, h: hh } = doc.fitSize(p);
     return [textLabel(text.value, +size.value, color.value, w / 2, hh / 2, 'center', p, { angle: +angle.value, opacity: +opacity.value, bold: true })];
   }, parseRange(range.value, doc.pages.length));
 }

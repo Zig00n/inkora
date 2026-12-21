@@ -1,6 +1,16 @@
 // pl: deutscher Text → Übersetzung (maschinell erstellt, Liste wie en.js). rules/keys: Reihenfolge wie RULE_PATTERNS/KEY_PATTERNS in i18n.js
 export default {
   strings: {
+    "Endlose Seite (wächst beim Schreiben)": "Strona bez końca (rośnie podczas pisania)",
+    "Wächst nach rechts und unten mit. Gespeichert wird nur der beschriebene Teil, mindestens aber A4.": "Rośnie w prawo i w dół. Zapisywana jest tylko wykorzystana część, ale co najmniej A4.",
+    "Endlose Seite einfügen (wächst beim Schreiben)": "Wstaw stronę bez końca (rośnie podczas pisania)",
+    "Neue endlose Seite…": "Nowa strona bez końca…",
+    "Eine durchgehende Seite": "Jedna ciągła strona",
+    "Bei einem Papierformat wird die Seite zwischen Zeilen und Zeichnungen aufgeteilt, damit nichts zerschnitten wird.": "Przy formacie papieru strona jest dzielona między wierszami i rysunkami, aby nic nie zostało przecięte.",
+    "Endlose Seite exportieren": "Eksportuj stronę bez końca",
+    "Ausgeben als": "Zapisz jako",
+    "Endlose Seite ausgeben als": "Stronę bez końca zapisz jako",
+    "Seitenausrichtung": "Orientacja strony",
     "Schriftart": "Czcionka",
     "Absatzformat": "Format akapitu",
     "Verschieben": "Przesuń",
