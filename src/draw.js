@@ -593,6 +593,10 @@ export function drawAnnot(ctx, a, doc, onAsync) {
 /** Liegt auf der Textmarker-Ebene (multiplizierend)? */
 export const isHl = (a) => (a.type === 'ink' && a.hl) || (a.type === 'markup' && a.style === 'highlight');
 
+/** Was liegt über was? Überall gleich (Bildschirm, PDF, Druck, Vorschau): Textmarker < Bilder, Stempel … < Text, Notizen <
+ *  Striche und Formen. Innerhalb einer Ebene zählt die Reihenfolge der Anmerkungen */
+export const layerOf = (a) => (isHl(a) ? 0 : isVector(a) ? 3 : a.type === 'text' || a.type === 'note' ? 2 : 1);
+
 /** Zeichnet alle Canvas-Anmerkungen einer Seite (Textmarker separat) */
 export function drawPageAnnots(inkCtx, hlCtx, page, doc, opts = {}) {
   for (const a of page.annots) {

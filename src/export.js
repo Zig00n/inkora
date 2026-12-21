@@ -2,7 +2,7 @@
 import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef } from 'pdf-lib';
 import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
 import { fittedPage, rasterRegions, sheetsFor } from './endless.js';
-import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, arrowGeom } from './draw.js';
+import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 
@@ -10,15 +10,35 @@ const MARK = PDFName.of('InkoraOverlay');
 
 const isHuge = (size) => size.w * size.h > 2.2e6; // größer als A2: ein Bild der ganzen Seite wäre zu groß
 
-/** Rendert die Anmerkungen einer Seite als Bilder (Textmarker / Rest) – normal eines je Seite, auf sehr großen
- *  Seiten je Bereich eines. Liefert [{ x, y, w, h, hl, ink }] */
-async function renderOverlay(doc, page, size, scale, skip) {
-  const rest = page.annots.filter((a) => !skip.has(a.id));
-  if (!rest.length) return [];
+/** Rendert Anmerkungen einer Seite als Bilder (Textmarker / Rest) – normal eines je Seite, auf sehr großen Seiten oder
+ *  mit tight je Bereich eines. Liefert [{ x, y, w, h, hl, ink }] */
+async function renderOverlay(doc, page, annots, size, scale, tight = false) {
+  if (!annots.length) return [];
+  page = { ...page, annots };
   await waitImages(doc, page);
-  const regions = isHuge(size) ? rasterRegions(rest, size, scale) : [{ x: 0, y: 0, ...size, scale }];
+  let regions = tight || isHuge(size) ? rasterRegions(annots, size, scale) : [];
+  if (!isHuge(size) && (!tight || regions.length > 24)) regions = [{ x: 0, y: 0, ...size, scale }];
   const out = [];
-  for (const r of regions) out.push({ ...r, ...(await renderRegion(doc, { ...page, annots: rest }, r)) });
+  for (const r of regions) out.push({ ...r, ...(await renderRegion(doc, page, r)) });
+  return out;
+}
+
+/** Striche und Formen in Schichten [{ cut, list }]: Radierte Striche (Maske) gehen nur als Bild ins PDF – PDF-Vektoren können
+ *  die Radierspur nicht einfach ausstanzen –, alles andere als Vektor. Damit trotzdem oben bleibt, was oben liegt, wechseln
+ *  sich die Schichten ab; getrennt wird nur, wo man den Unterschied sieht (überlappend und andere Farbe oder gefüllt) */
+function vectorLayers(list) {
+  const out = [], boxes = new Map(list.map((a) => [a, bbox(a)]));
+  const same = (a, b) => a.color === b.color && !a.fill && !b.fill && (a.opacity ?? 1) === 1 && (b.opacity ?? 1) === 1;
+  const covers = (a, b) => { const p = boxes.get(a), q = boxes.get(b); return p.x < q.x + q.w && p.x + p.w > q.x && p.y < q.y + q.h && p.y + p.h > q.y && !same(a, b); };
+  for (const a of list) {
+    const cut = !!a.cut;
+    let into = null;
+    for (let i = out.length - 1; i >= 0; i--) {
+      if (out[i].cut === cut) into = out[i];
+      if (i && out[i].list.some((b) => covers(a, b))) break; // tiefer darf a nicht
+    }
+    if (into) into.list.push(a); else out.push({ cut, list: [a] });
+  }
   return out;
 }
 
@@ -209,9 +229,9 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     if (!p.annots.length || !overlay) continue;
     const size = doc.pageSize(p);
     // Freihand-Striche als Vektoren (gestochen scharf in jedem Zoom), Rest als Bild
-    // radierte Striche (Maske) als Bild – PDF-Vektoren können die Radierspur nicht einfach ausstanzen
-    const vec = p.annots.filter((a) => isVector(a) && !a.cut && (a.type !== 'ink' || a.points?.length));
-    const ov = await renderOverlay(doc, p, size, scale, new Set(vec.map((a) => a.id)));
+    const vec = p.annots.filter((a) => isVector(a) && (a.type !== 'ink' || a.points?.length));
+    const hlVec = vec.filter((a) => isHl(a) && !a.cut), layers = vectorLayers(vec.filter((a) => !isHl(a)));
+    const ov = await renderOverlay(doc, p, p.annots.filter((a) => !isVector(a) || (isHl(a) && a.cut)), size, scale);
     if (!ov.length && !vec.length) continue;
 
     // Transformation: Bild (Einheitsquadrat) → Ansicht (y nach unten) → PDF-Benutzerraum
@@ -230,8 +250,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     }
     const gsDict = () => Resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict) || (() => { const d = ctx.obj({}); Resources.set(PDFName.of('ExtGState'), d); return d; })();
     const VM = mInv(vt.transform).map((n) => +n.toFixed(5)).join(' ');
-    const vecOps = (hl) => {
-      const list = vec.filter((a) => isHl(a) === hl);
+    const vecOps = (list, hl) => {
       if (!list.length) return '';
       let o = `q ${VM} cm\n`;
       for (const a of list) o += (a.type === 'ink' ? inkOps : shapeOps)(a, (alpha) => {
@@ -247,13 +266,20 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
       ops += `q /InkoraMul gs ${place(r)} cm /InkoraHL${i}_${k} Do Q\n`;
     }
-    ops += vecOps(true);
-    for (const [k, r] of ov.entries()) {
-      if (!r.ink) continue;
-      xo.set(PDFName.of(`InkoraInk${i}_${k}`), await embedCanvas(pdfDoc, r.ink));
-      ops += `q ${place(r)} cm /InkoraInk${i}_${k} Do Q\n`;
-    }
-    ops += vecOps(false);
+    ops += vecOps(hlVec, true);
+    let n = 0;
+    const imageOps = async (rs) => {
+      let o = '';
+      for (const r of rs) {
+        if (!r.ink) continue;
+        const name = `InkoraInk${i}_${n++}`;
+        xo.set(PDFName.of(name), await embedCanvas(pdfDoc, r.ink));
+        o += `q ${place(r)} cm /${name} Do Q\n`;
+      }
+      return o;
+    };
+    ops += await imageOps(ov);
+    for (const l of layers) ops += l.cut ? await imageOps(await renderOverlay(doc, p, l.list, size, scale, true)) : vecOps(l.list, false);
     if (ocgRef) ops += 'EMC\n';
     ops += 'Q\n';
     const pre = ctx.stream('q\n', { InkoraOverlay: true });
@@ -445,8 +471,9 @@ async function drawContent(ctx, doc, p, scale, r, dx = 0, dy = 0) {
   ink.width = c.width; ink.height = c.height;
   const ictx = ink.getContext('2d');
   ictx.setTransform(scale, 0, 0, scale, -r.x * scale, -r.y * scale);
-  drawPageAnnots(ictx, hctx, p, doc);
+  drawPageAnnots(ictx, hctx, { annots: p.annots.filter((a) => layerOf(a) < 3) }, doc);
   await drawObjects(ictx, p, scale, r);
+  drawPageAnnots(ictx, null, { annots: p.annots.filter((a) => layerOf(a) === 3) }, doc);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(hl, dx, dy);

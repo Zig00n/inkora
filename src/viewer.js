@@ -150,7 +150,7 @@ export class Viewer {
     // Strich, der gerade entsteht: eigene Ebene, damit die fertigen Striche darunter nicht bei jedem Stiftpunkt neu gemalt werden
     const hlL = svgLayer('ann-svg hl-svg live-svg'), inkL = svgLayer('ann-svg ink-svg live-svg');
     hlL.innerHTML = inkL.innerHTML = '<g class="live"></g>';
-    el.append(pdfC, hlC, hlS, hlL, objL, inkC, inkS, inkL, selL, num);
+    el.append(pdfC, hlC, hlS, hlL, inkC, objL, inkS, inkL, selL, num); // Reihenfolge wie layerOf
     return { id, el, pdfC, hlC, hlS, hlL, objL, inkC, inkS, inkL, selL, num, pdfScale: 0, annScale: 0, task: null, rotKey: null };
   }
 
