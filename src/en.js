@@ -449,4 +449,6 @@ export default {
   "Ausgeben als": "Output as",
   "Endlose Seite ausgeben als": "Output endless page as",
   "Seitenausrichtung": "Page orientation",
+  "Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser als eine durchgehende Seite ausgeben.": "Very wide: on this paper everything becomes so small that it is hardly readable. Better export it as one continuous page.",
+  "Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.": "Very large page: zoom in to read it. Some PDF programs cannot display pages this large correctly.",
 };

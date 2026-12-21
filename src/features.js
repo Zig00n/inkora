@@ -3,10 +3,10 @@
 import { h, modal, toast, uid, idbGet, idbSet } from './util.js';
 import * as platform from './platform.js';
 import { Doc, PAPER, PAGE_SIZES } from './doc.js';
-import { patternList, patternLabel, patternKey, measureLabel } from './draw.js';
+import { patternList, patternLabel, patternKey, measureLabel, formatLength } from './draw.js';
 import { patternPreview, editPattern } from './patterns.js';
-import { buildPdf, renderFullPage } from './export.js';
-import { contentBox, thumbBox } from './endless.js';
+import { buildPdf, renderFullPage, paperSize, MAX_SIDE } from './export.js';
+import { contentBox, exportSize, thumbBox } from './endless.js';
 import { fillPlaceholders, placeholderDefaults, placeholderHint } from './placeholders.js';
 import { t as tr } from './i18n.js';
 
@@ -63,22 +63,32 @@ export async function newNotebookDialog(app, endless = false) {
 }
 
 /* ---------- Endlose Seite exportieren ---------- */
-/** Auswahl: endlose Seiten als eine große Seite oder auf Papier verteilt; null, wenn es keine gibt */
-function endlessSelect(app, pages) {
+/** Auswahl: endlose Seiten als eine große Seite oder auf Papier verteilt, darunter, was dabei herauskommt; null ohne endlose Seiten */
+function endlessRows(app, pages, label) {
   if (!pages.some((p) => p.grow)) return null;
   const s = app.settings;
   const { match, custom, ...papers } = PAGE_SIZES;
-  return h('select.mini', { onchange: (e) => { s.endlessExport = e.target.value; app.saveSettings(); } },
+  const small = (...c) => h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '420px' } }, ...c);
+  const info = small(), warn = h('small.warn-text', { style: { gridColumn: '1 / -1', maxWidth: '420px' } });
+  const show = () => {
+    const one = !endlessSplit(app), r = exportSize(pages, one ? null : paperSize(endlessSplit(app))), pc = r.k * 100;
+    const num = (n) => n.toLocaleString(document.documentElement.lang || 'de', { maximumFractionDigits: n < 10 ? 1 : 0 });
+    info.textContent = one ? `Seitengröße: ${formatLength(r.w)} × ${formatLength(r.h)}` : `Blätter: ${r.sheets} · Größe des Inhalts: ${num(pc)} %`;
+    warn.textContent = one ? (Math.max(r.w, r.h) > MAX_SIDE ? 'Sehr große Seite: zum Lesen hineinzoomen. Manche PDF-Programme können so große Seiten nicht richtig anzeigen.' : '') : r.k < 0.35 ? 'Sehr breit: Auf diesem Papier wird alles so klein, dass man es kaum lesen kann. Besser als eine durchgehende Seite ausgeben.' : '';
+    warn.style.display = warn.textContent ? '' : 'none';
+  };
+  const sel = h('select.mini', { onchange: (e) => { s.endlessExport = e.target.value; app.saveSettings(); show(); } },
     h('option', { value: 'one' }, 'Eine durchgehende Seite'),
     Object.entries(papers).map(([v, t]) => h('option', { value: v, selected: s.endlessExport === v }, t)));
+  show();
+  return [row(label, sel), info, warn, small('Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.')];
 }
-const endlessHint = () => h('small', { style: { color: 'var(--muted)', gridColumn: '1 / -1', maxWidth: '420px' } }, 'Bei einem Papierformat wird die ganze Breite auf ein Blatt verkleinert. Nach unten geht es zwischen den Zeilen auf dem nächsten Blatt weiter.');
 export const endlessSplit = (app) => (app.settings.endlessExport === 'one' ? null : app.settings.endlessExport);
 
 /** Vor dem flachen Export fragen, wie endlose Seiten ausgegeben werden. false = abgebrochen */
 export async function askEndless(app, doc) {
-  const sel = endlessSelect(app, doc.pages);
-  return !sel || !!(await modal('Endlose Seite exportieren', h('div.form-grid', {}, row('Ausgeben als', sel), endlessHint()), btns('Exportieren…'), { enterValue: true }));
+  const rows = endlessRows(app, doc.pages, 'Ausgeben als');
+  return !rows || !!(await modal('Endlose Seite exportieren', h('div.form-grid', {}, rows), btns('Exportieren…'), { enterValue: true }));
 }
 
 /* ---------- Dateien zusammenfassen ---------- */
@@ -160,8 +170,8 @@ export async function exportPagesDialog(app) {
   const mode = h('select.mini', {},
     h('option', { value: 'normal' }, 'Normal (Anmerkungen bleiben in Inkora bearbeitbar)'),
     h('option', { value: 'flat' }, 'Flach (zum Weitergeben, nicht mehr bearbeitbar)'));
-  const endless = endlessSelect(app, doc.pages);
-  const endlessBox = endless && h('div.form-grid', { style: { display: 'none' } }, row('Endlose Seite ausgeben als', endless), endlessHint());
+  const endless = endlessRows(app, doc.pages, 'Endlose Seite ausgeben als');
+  const endlessBox = endless && h('div.form-grid', { style: { display: 'none' } }, endless);
   if (endless) mode.onchange = () => { endlessBox.style.display = mode.value === 'flat' ? '' : 'none'; }; // normal gespeichert bleibt sie eine Seite, sonst wäre sie nicht mehr bearbeitbar
   setTimeout(() => { inp.select(); tiles[cur]?.scrollIntoView({ block: 'nearest' }); }, 50);
   // Vorschaubilder (mit Anmerkungen) nach und nach, die aktuelle Seite zuerst, solange der Dialog offen ist

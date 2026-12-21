@@ -706,3 +706,4 @@ body.glass #tabbar, body.glass #ribbon { border-bottom-color: transparent; } /* 
 .ruler.k-tri.small .ruler-grip { left: calc(50% + 30px); }
 .ruler.k-circle.small .ruler-angle { font-size: 10px; padding: 1px 5px; }
 .feedback-text { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; border-radius: var(--radius); border: 1px solid var(--bar-border); background: var(--panel-bg); color: inherit; }
+.warn-text { color: color-mix(in srgb, #f76707 70%, var(--bar-fg)); }

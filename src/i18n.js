@@ -59,6 +59,8 @@ export const RULE_PATTERNS = [
   /^„(.+)“ war bisher „(.+)“ und wurde dort entfernt\.$/,
   /^Favorit: (.+) – Rechtsklick = entfernen$/,
   /^Inkora (.+) ist heruntergeladen \(installiert: (.+)\)\.$/,
+  /^Blätter: (\d+) · Größe des Inhalts: (.+) %$/,
+  /^Seitengröße: (.+) × (.+)$/,
 ];
 export const KEY_PATTERNS = [/\bStrg\b/g, /\bUmschalt\b/g, /\bEntf\b/g, /\bLeertaste\b/g, /\bMausrad\b/g, /\bBild([↑↓])/g];
 const EN = {
@@ -108,6 +110,8 @@ const EN = {
     "“$1” was previously “$2” and was removed there.",
     "Favorite: $1 – right-click = remove",
     "Inkora $1 has been downloaded (installed: $2).",
+    'Sheets: $1 · Size of the content: $2 %',
+    'Page size: $1 × $2',
   ],
   keys: ['Ctrl', 'Shift', 'Del', 'Space', 'mouse wheel', 'Page$1'],
   paste: 'Paste',

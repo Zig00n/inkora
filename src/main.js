@@ -1470,7 +1470,7 @@ class App {
     }
     const pn = document.querySelector('#present-bar .present-page');
     if (pn && v) pn.textContent = `${v.current + 1} / ${n}`;
-    const z = v ? Math.round(v.zoom * 100) + ' %' : '';
+    const z = v ? (v.zoom < 0.1 ? +(v.zoom * 100).toFixed(1) : Math.round(v.zoom * 100)).toLocaleString(document.documentElement.lang || 'de') + ' %' : '';
     document.getElementById('st-zoom').textContent = this.zoomLabel?.closest('#st-tools') ? '' : z; // Zoom-Symbol liegt schon unten
     if (this.zoomLabel) this.zoomLabel.textContent = z || '—';
   }

@@ -152,6 +152,18 @@ export function sheetsFor(p, [pw, ph]) {
   return sheets.filter((s) => s.runs.length); // leere Blätter auslassen
 }
 
+/** Was beim flachen Export endloser Seiten herauskommt: k = kleinster Maßstab, sheets = Blätter, w/h = größte Seite (pt) */
+export function exportSize(pages, paper) {
+  const out = { k: 1, sheets: 0, w: 0, h: 0 };
+  for (const p of pages.filter((p) => p.grow).map(fittedPage)) {
+    if (!paper) { out.w = Math.max(out.w, p.w); out.h = Math.max(out.h, p.h); continue; }
+    const s = sheetsFor(p, paper);
+    out.sheets += Math.max(1, s.length);
+    for (const q of s) out.k = Math.min(out.k, q.k);
+  }
+  return out;
+}
+
 const PIX = 16e6; // so viele Pixel darf ein Bild haben
 /** Große Seiten: statt eines riesigen Bildes nur die Stellen, an denen etwas liegt (sonst sprengt es die Zeichenfläche).
  *  Überlappendes bleibt zusammen, damit keine Naht entsteht; sehr hohe Bereiche werden zwischen den Zeilen geteilt */

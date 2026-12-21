@@ -2,11 +2,12 @@
 import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef } from 'pdf-lib';
 import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
 import { fittedPage, rasterRegions, sheetsFor } from './endless.js';
-import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, bbox, arrowGeom } from './draw.js';
+import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, minWidth, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 
 const MARK = PDFName.of('InkoraOverlay');
+export const MAX_SIDE = 14400; // pt, größte Seitenlänge, die PDF-Programme ohne größere Einheit öffnen
 
 const isHuge = (size) => size.w * size.h > 2.2e6; // größer als A2: ein Bild der ganzen Seite wäre zu groß
 
@@ -165,9 +166,10 @@ function getOrCreateOcg(pdfDoc) {
  * Baut die PDF. flatten=true: ohne Inkora-Daten (reine Weitergabe-Kopie).
  * progress(i, n) für Fortschrittsanzeige.
  * split (nur mit flatten): endlose Seiten auf Papier verteilen, z. B. 'A4P'; sonst werden sie eine große Seite.
+ * thin: Druckstift-Striche (Flächen) auch stark verkleinert sichtbar halten; Vorgabe: bei großen endlosen Seiten.
  * maxSide: größte Seitenlänge, die PDF-Programme öffnen – darüber wird mit größerer Einheit (UserUnit) gespeichert.
  */
-export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true, split = null, maxSide = 14400 } = {}) {
+export async function buildPdf(doc, { flatten = false, scale = 3, progress, overlay = true, split = null, maxSide = MAX_SIDE, thin = null } = {}) {
   const pdfDoc = doc.bytes
     ? await PDFDocument.load(doc.bytes, { ignoreEncryption: true, updateMetadata: false })
     : await PDFDocument.create();
@@ -255,7 +257,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
         const name = `InkoraA${hl ? 'M' : ''}${Math.round(alpha * 100)}`;
         gsDict().set(PDFName.of(name), ctx.obj({ Type: 'ExtGState', CA: alpha, ca: alpha, ...(hl ? { BM: 'Multiply' } : {}) }));
         return name;
-      });
+      }, thin ?? (p.grow && Math.max(p.w, p.h) > 3000));
       return o + 'Q\n';
     };
     let n = 0;
@@ -308,7 +310,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
 }
 
 /** Papiergröße zu 'A4P', 'LetterL' … */
-const paperSize = (k) => { const [w, h] = PAPER[k.slice(0, -1)] || PAPER.A4; return k.endsWith('L') ? [h, w] : [w, h]; };
+export const paperSize = (k) => { const [w, h] = PAPER[k.slice(0, -1)] || PAPER.A4; return k.endsWith('L') ? [h, w] : [w, h]; };
 
 function setContent(pdfDoc, page, ops) {
   page.node.set(PDFName.of('Contents'), pdfDoc.context.obj([pdfDoc.context.register(pdfDoc.context.flateStream(ops))]));
@@ -338,11 +340,11 @@ const SHEET_GAP = 5; // Linien des Hintergrunds auf dem Papier mindestens so wei
  *  liegt nur einmal in der Datei. Der Hintergrund läuft über das ganze Blatt, damit es wie eine normale Notizbuch-Seite aussieht */
 async function addSheets(pdfDoc, doc, p, split, scale) {
   const forms = new Map();
-  const formOf = async (annots) => {
+  const formOf = async (annots, k) => {
     const key = annots.map((a) => a.id).join();
     if (!forms.has(key)) {
       const one = Object.assign(Object.create(Object.getPrototypeOf(doc)), doc, { bytes: null, sources: new Map(), attachments: [], bookmarks: [], pages: [{ ...p, annots, grow: false, pattern: null }] });
-      forms.set(key, (await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity })))[0]);
+      forms.set(key, (await pdfDoc.embedPdf(await buildPdf(one, { flatten: true, scale, maxSide: Infinity, thin: k < 0.5 })))[0]);
     }
     return forms.get(key);
   };
@@ -350,7 +352,7 @@ async function addSheets(pdfDoc, doc, p, split, scale) {
     const page = pdfDoc.addPage([s.w * s.k, s.h * s.k]), { clip: c } = s;
     let ops = `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, s.w, s.h, { endless: true, clip: s, at: p.fit, gap: SHEET_GAP / s.k })}`;
     for (const [i, r] of s.runs.entries()) {
-      page.node.setXObject(PDFName.of('InkoraPage' + i), (await formOf(r.annots)).ref);
+      page.node.setXObject(PDFName.of('InkoraPage' + i), (await formOf(r.annots, s.k)).ref);
       ops += `q ${r.whole ? '' : `${f2(c.x)} ${f2(c.y)} ${f2(c.w)} ${f2(c.h)} re W n `}1 0 0 -1 0 ${f2(p.h)} cm /InkoraPage${i} Do Q\n`;
     }
     setContent(pdfDoc, page, ops + 'Q\n');
@@ -371,14 +373,14 @@ function pdfColor(c) {
 }
 
 /** PDF-Zeichenbefehle für einen Freihand-Strich in Ansichtskoordinaten. gs(alpha) liefert einen ExtGState-Namen. */
-export function inkOps(a, gs) {
+export function inkOps(a, gs, thin = false) {
   const col = pdfColor(a.color), alpha = a.opacity ?? 1;
   const pts = a.points;
   let o = 'q ';
   if (alpha < 1 || a.hl) o += `/${gs(alpha)} gs `;
   if (a.fill) o += `q /${gs(fillAlpha(a))} gs ${pdfColor(a.fill)} rg ${pathOps(pts)} h f Q `;
   if (!a.width) return o + 'Q\n';
-  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${inkPolys(pts, a.width).map((q) => pathOps(q) + ' h').join(' ')} f Q\n`;
+  if (a.pressure && !a.hl && !a.straight) return o + `${col} rg ${inkPolys(pts, a.width).map((q) => pathOps(q) + ' h').join(' ')} ${thin && alpha === 1 ? `${col} RG 0 w B` : 'f'} Q\n`; // 0 w = dünnste Linie, die das Gerät kann
   o += `${col} RG ${f2(a.width)} w ${a.hl ? 2 : 1} J 1 j `;
   if (pts.length === 1) o += `${f2(pts[0][0])} ${f2(pts[0][1])} m ${f2(pts[0][0] + 0.01)} ${f2(pts[0][1])} l `;
   else if (a.straight) o += pathOps(pts) + (a.closed ? ' h ' : ' ');
@@ -461,6 +463,7 @@ async function drawContent(ctx, doc, p, scale, r, dx = 0, dy = 0) {
 }
 
 async function drawStack(ctx, doc, p, scale, r, dx, dy) {
+  const min = minWidth(scale); // in kleinen Vorschaubildern bleiben dünne Striche sichtbar
   const c = { width: Math.ceil(r.w * scale), height: Math.ceil(r.h * scale) };
   await waitImages(doc, p);
   const hl = document.createElement('canvas');
@@ -471,9 +474,9 @@ async function drawStack(ctx, doc, p, scale, r, dx, dy) {
   ink.width = c.width; ink.height = c.height;
   const ictx = ink.getContext('2d');
   ictx.setTransform(scale, 0, 0, scale, -r.x * scale, -r.y * scale);
-  drawPageAnnots(ictx, hctx, { annots: p.annots.filter((a) => layerOf(a) < 3) }, doc);
+  drawPageAnnots(ictx, hctx, { annots: p.annots.filter((a) => layerOf(a) < 3) }, doc, { min });
   await drawObjects(ictx, p, scale, r);
-  drawPageAnnots(ictx, null, { annots: p.annots.filter((a) => layerOf(a) === 3) }, doc);
+  drawPageAnnots(ictx, null, { annots: p.annots.filter((a) => layerOf(a) === 3) }, doc, { min });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(hl, dx, dy);

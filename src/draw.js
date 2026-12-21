@@ -295,33 +295,39 @@ export const isVector = (a) => a.type === 'ink' || ((a.type === 'line' && !a.mea
 const svgCache = new WeakMap();
 /** Anmerkung als SVG-Markup (nur für isVector). Radierte Striche behalten je eine eigene, kleine Maske:
  *  gemeinsame Masken je Radierzug machten jedes Radierbild so teuer wie die ganze Spur (gemessen bis 500 ms) */
-export function annotSvg(a) {
+/** Mindestbreite (pt) für Striche bei diesem Maßstab: weit herausgezoomt wären dünne sonst unsichtbar. In Stufen, damit
+ *  nicht jede kleine Zoomänderung alle Striche neu aufbaut */
+export const minWidth = (scale) => (scale < 0.5 ? 0.6 * 2 ** (Math.ceil(-2 * Math.log2(scale)) / 2) : 0);
+export const widen = (a, min) => (a.width && a.width < min ? { ...a, width: min } : a);
+
+export function annotSvg(o, min = 0) {
+  const a = widen(o, min);
   if (a.type === 'ink') {
     // unveränderte Striche nicht neu berechnen: bei Tausenden auf einer (endlosen) Seite sonst 0,4 s je Neuzeichnen
     const p = a.points, n = p?.length || 0, c = a.cut, at = (i) => (n ? p[i][0] + ',' + p[i][1] : '');
     const key = [a.id, a.color, a.width, a.opacity, a.fill, a.fillOp, a.hl, a.pressure, a.straight, a.closed, n, at(0), at(n >> 1), at(Math.max(0, n - 1))].join('|');
-    const old = svgCache.get(a);
+    const old = svgCache.get(o);
     if (old && old.key === key && old.p === p && old.c === c && old.cn === (c?.length || 0)) return old.svg;
     const svg = inkSvg(a);
-    svgCache.set(a, { key, p, c, cn: c?.length || 0, svg });
+    svgCache.set(o, { key, p, c, cn: c?.length || 0, svg });
     return svg;
   }
   const op = a.opacity ?? 1;
-  const o = op < 1 ? ` opacity="${op}"` : '';
+  const alpha = op < 1 ? ` opacity="${op}"` : '';
   const st = `stroke="${attr(a.color)}" stroke-width="${a.width}"`;
   if (a.type === 'line') {
     const { ex, ey, tri } = arrowGeom(a);
     const dash = a.dash ? ` stroke-dasharray="${a.width * 3} ${a.width * 2}"` : '';
     let s = `<path d="M${n2(a.x1)} ${n2(a.y1)}L${n2(ex)} ${n2(ey)}" fill="none" ${st} stroke-linecap="round"${dash}/>`;
     if (tri) s += `<path d="M${tri.map(([x, y]) => n2(x) + ' ' + n2(y)).join('L')}Z" fill="${attr(a.color)}"/>`;
-    return `<g${o}>${s}</g>`;
+    return `<g${alpha}>${s}</g>`;
   }
   const x = Math.min(a.x, a.x + a.w), y = Math.min(a.y, a.y + a.h), w = Math.abs(a.w), hh = Math.abs(a.h);
   const shape = (extra) => (a.type === 'rect'
     ? `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(hh)}" ${extra}/>`
     : `<ellipse cx="${n2(x + w / 2)}" cy="${n2(y + hh / 2)}" rx="${n2(w / 2)}" ry="${n2(hh / 2)}" ${extra}/>`);
   const fill = a.fill ? shape(`fill="${attr(a.fill)}" opacity="${fillAlpha(a)}"`) : '';
-  return fill + shape(`fill="none" ${st}${o}`);
+  return fill + shape(`fill="none" ${st}${alpha}`);
 }
 
 function drawInk(ctx, a) {
@@ -660,8 +666,8 @@ export function drawPageAnnots(inkCtx, hlCtx, page, doc, opts = {}) {
     if (opts.skip?.has(a.id)) continue;
     if (a.type === 'text' || a.type === 'note') continue;
     if (isHl(a)) {
-      if (hlCtx) drawAnnot(hlCtx, a, doc, opts.onAsync);
-    } else drawAnnot(inkCtx, a, doc, opts.onAsync);
+      if (hlCtx) drawAnnot(hlCtx, widen(a, opts.min), doc, opts.onAsync);
+    } else drawAnnot(inkCtx, widen(a, opts.min), doc, opts.onAsync);
   }
 }
 

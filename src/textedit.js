@@ -191,6 +191,21 @@ export class TextEditor {
     this.viewer.doc.markDirty();
     const v = this.viewer.views.get(this.editing.pageId);
     if (v) this.viewer.makeRoom(v, false, { r: el.offsetLeft + el.offsetWidth, b: el.offsetTop + el.offsetHeight });
+    this.followCaret();
+  }
+
+  /** Schreibmarke beim Tippen im Fenster halten */
+  followCaret() {
+    const sel = getSelection(), el = this.el();
+    if (!el || !sel.rangeCount || !el.contains(sel.focusNode)) return;
+    const range = document.createRange();
+    range.setStart(sel.focusNode, sel.focusOffset);
+    let c = range.getClientRects()[0];
+    if (!c) c = (sel.focusNode.nodeType === 1 ? sel.focusNode.childNodes[sel.focusOffset] : null)?.getBoundingClientRect?.() || (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement).getBoundingClientRect(); // leere Zeile
+    const box = this.viewer.el, R = box.getBoundingClientRect(), gap = 24;
+    const L = R.left + gap, T = R.top + gap, X = R.left + box.clientWidth - gap, Y = R.top + box.clientHeight - gap;
+    const dx = c.left > X ? c.left - X : c.left < L ? c.left - L : 0, dy = c.bottom > Y ? c.bottom - Y : c.top < T ? c.top - T : 0;
+    if (dx || dy) box.scrollBy({ left: dx, top: dy, behavior: 'instant' });
   }
 
   onPaste(e) {

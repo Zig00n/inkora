@@ -4,7 +4,7 @@ import { t as tr } from './i18n.js';
 import * as platform from './platform.js';
 import { selectText, snapStroke, isScribble } from './textsel.js';
 import { renderFullPage } from './export.js';
-import { hitTest, bbox, unionBox, seenAt, putOnTop, transformAnnot, eraseInkPart, cleanCuts, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, pointInPoly } from './draw.js';
+import { hitTest, bbox, unionBox, seenAt, putOnTop, transformAnnot, eraseInkPart, cleanCuts, chunkPoints, simplify, boxIntersects, measureStamp, inkSvg, widen, minWidth, pointInPoly } from './draw.js';
 import { inkToShape } from './schreibhilfen.js';
 import { fillAt } from './fill.js';
 
@@ -307,7 +307,7 @@ export class Input {
       } else if (!ids.has(hit.id)) ids = new Set([hit.id]);
       viewer.setSelection(v.id, ids);
       const sel = viewer.selectedAnnots();
-      this.drag = { kind: 'move', viewer, v, page, x0: x, y0: y, orig: JSON.stringify(sel), u: unionBox(sel.map(bbox)), started: false, pointerId: e.pointerId, alt: e.altKey, cy0: e.clientY };
+      this.drag = { kind: 'move', viewer, v, page, x0: x, y0: y, orig: JSON.stringify(sel), u: unionBox(sel.map(bbox)), started: false, pointerId: e.pointerId, alt: e.altKey, cx0: e.clientX, cy0: e.clientY };
     } else {
       if (!e.shiftKey) viewer.clearSelection();
       app.lastClick = { viewer, pageId: v.id, x, y };
@@ -575,11 +575,14 @@ export class Input {
       const r = el.getBoundingClientRect(), cs = getComputedStyle(el), zone = 30; // Innenabstand = Höhe der Leisten über dem Dokument
       const up = r.top + parseFloat(cs.paddingTop) + zone - d.cy, down = d.cy - (r.bottom - parseFloat(cs.paddingBottom) - zone);
       // nur in Ziehrichtung, sonst liefe die Seite schon beim Greifen am Rand weg
+      const left = r.left + parseFloat(cs.paddingLeft) + zone - d.cx, right = d.cx - (r.right - parseFloat(cs.paddingRight) - zone);
       const by = up > 0 && d.cy < d.cy0 ? -up : down > 0 && d.cy > d.cy0 ? down : 0;
-      if (!by) return;
-      const before = el.scrollTop;
-      el.scrollTop += Math.sign(by) * Math.min(24, 2 + Math.abs(by) / 4);
-      if (el.scrollTop === before) return; // sonst zieht das Scroll-Ereignis die Auswahl nach
+      const bx = left > 0 && d.cx < d.cx0 ? -left : right > 0 && d.cx > d.cx0 ? right : 0;
+      if (!by && !bx) return;
+      const st = el.scrollTop, sl = el.scrollLeft, pace = (n) => Math.sign(n) * Math.min(24, 2 + Math.abs(n) / 4);
+      if (by) el.scrollTop += pace(by);
+      if (bx) el.scrollLeft += pace(bx);
+      if (el.scrollTop === st && el.scrollLeft === sl) return; // sonst zieht das Scroll-Ereignis die Auswahl nach
       d.raf = requestAnimationFrame(step);
     };
     d.raf = requestAnimationFrame(step);
@@ -954,7 +957,7 @@ export class Input {
       d.raf = 0;
       if (this.drag !== d || d.shape) return;
       const g = (a.hl ? d.v.hlL : d.v.inkL).firstChild;
-      if (g) g.innerHTML = inkSvg(a);
+      if (g) g.innerHTML = inkSvg(widen(a, minWidth(d.viewer.scale)));
     });
   }
 
