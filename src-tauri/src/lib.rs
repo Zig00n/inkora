@@ -246,20 +246,35 @@ fn percent_decode(s: &str) -> String {
 
 /// Eigenes Menü: ⌘Q läuft über „Fenster schließen“, damit nach ungespeicherten Änderungen gefragt wird.
 /// „Widerrufen“ fehlt bewusst, ⌘Z verarbeitet Inkora selbst.
+/// Texte in der Reihenfolge von MAC_MENU; bis die Oberfläche ihre Sprache meldet (set_menu_texts), deutsch.
 #[cfg(target_os = "macos")]
-fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+const MAC_MENU: [&str; 11] = ["Inkora beenden", "Inkora ausblenden", "Andere ausblenden", "Bearbeiten", "Ausschneiden", "Kopieren", "Einsetzen", "Alles auswählen", "Fenster", "Im Dock ablegen", "Vollbild"];
+
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &tauri::AppHandle, texts: &[String]) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
-    let quit = MenuItem::with_id(app, "quit", "Inkora beenden", true, Some("Cmd+Q"))?;
+    let t = |i: usize| texts.get(i).map_or(MAC_MENU[i], |s| s.as_str());
+    let quit = MenuItem::with_id(app, "quit", t(0), true, Some("Cmd+Q"))?;
     let inkora = Submenu::with_items(app, "Inkora", true, &[
-        &P::hide(app, Some("Inkora ausblenden"))?, &P::hide_others(app, Some("Andere ausblenden"))?, &P::separator(app)?, &quit,
+        &P::hide(app, Some(t(1)))?, &P::hide_others(app, Some(t(2)))?, &P::separator(app)?, &quit,
     ])?;
-    let edit = Submenu::with_items(app, "Bearbeiten", true, &[
-        &P::cut(app, Some("Ausschneiden"))?, &P::copy(app, Some("Kopieren"))?, &P::paste(app, Some("Einsetzen"))?, &P::select_all(app, Some("Alles auswählen"))?,
+    let edit = Submenu::with_items(app, t(3), true, &[
+        &P::cut(app, Some(t(4)))?, &P::copy(app, Some(t(5)))?, &P::paste(app, Some(t(6)))?, &P::select_all(app, Some(t(7)))?,
     ])?;
-    let window = Submenu::with_items(app, "Fenster", true, &[
-        &P::minimize(app, Some("Im Dock ablegen"))?, &P::fullscreen(app, Some("Vollbild"))?,
+    let window = Submenu::with_items(app, t(8), true, &[
+        &P::minimize(app, Some(t(9)))?, &P::fullscreen(app, Some(t(10)))?,
     ])?;
     Menu::with_items(app, &[&inkora, &edit, &window])
+}
+
+/// Mac-Menüleiste in der Sprache der Oberfläche (auf anderen Systemen ohne Wirkung)
+#[tauri::command]
+fn set_menu_texts(app: tauri::AppHandle, texts: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    mac_menu(&app, &texts).and_then(|m| app.set_menu(m)).map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, texts);
+    Ok(())
 }
 
 /// Linux: WebKitGTK meldet einen Stift als Maus und ohne Druck. GTK selbst kennt Gerät und Druck:
@@ -298,7 +313,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     {
-        builder = builder.menu(mac_menu).on_menu_event(|app, e| {
+        builder = builder.menu(|app| mac_menu(app, &[])).on_menu_event(|app, e| {
             if e.id().as_ref() == "quit" {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.close();
@@ -336,7 +351,7 @@ pub fn run() {
             linux_pen(app);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, shell_new_machine, haptics::pen_haptic])
+        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, shell_new_machine, set_menu_texts, haptics::pen_haptic])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
         .run(|_app, _event| {

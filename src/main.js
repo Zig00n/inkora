@@ -1,5 +1,5 @@
 // Inkora – Hauptmodul
-import { h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo, colorPicker, isWebKitGTK } from './util.js';
+import { isMac, h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo, colorPicker, isWebKitGTK } from './util.js';
 import * as platform from './platform.js';
 import { Doc } from './doc.js';
 import { Viewer } from './viewer.js';
@@ -12,7 +12,7 @@ import { Sidebar } from './sidebar.js';
 import { Pages } from './pages.js';
 import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
-import { initI18n, resolveLang, fileWord } from './i18n.js';
+import { initI18n, resolveLang, fileWord, t as tr } from './i18n.js';
 import { bbox, unionBox, restack, putOnTop, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
@@ -88,6 +88,7 @@ class App {
   constructor() {
     this.settings = loadSettings();
     initI18n(resolveLang(this.settings));
+    if (isMac) platform.setMacMenu();
     this.docs = [];
     this.viewers = new Map();
     this.doc = null;
@@ -210,7 +211,7 @@ class App {
   }
 
   newNotebook(pattern = this.settings.defaultPattern) {
-    const n = this.docs.filter((d) => !d.path && d.name.startsWith('Neues Notizbuch')).length;
+    const n = this.docs.filter((d) => !d.path && d.name.startsWith(tr('Neues Notizbuch'))).length;
     const doc = Doc.blank(pattern === 'same' ? 'lined' : pattern, 'A4', 1);
     if (n) doc.name += ' ' + (n + 1);
     this.addDoc(doc);
@@ -489,7 +490,7 @@ class App {
         doc.markDirty(doc.rev !== rev0); // während des Speicherns geändert → bleibt ungespeichert
       }
       status.textContent = '';
-      if (quiet) { status.textContent = 'Automatisch gespeichert ✓'; setTimeout(() => { if (status.textContent.startsWith('Automatisch')) status.textContent = ''; }, 3000); }
+      if (quiet) { const msg = tr('Automatisch gespeichert ✓'); status.textContent = msg; setTimeout(() => { if (status.textContent === msg) status.textContent = ''; }, 3000); }
       else toast(flatten ? 'Exportiert ✓' : 'Gespeichert ✓');
       this.renderTabs();
       return true;

@@ -1,7 +1,7 @@
 // Seitenverwaltung: einfügen, löschen, drehen, verschieben, duplizieren.
 import { uid, menu, toast, h, modal } from './util.js';
 import * as platform from './platform.js';
-import { fileWord } from './i18n.js';
+import { fileWord, t as tr } from './i18n.js';
 import { buildPdf, renderFullPage } from './export.js';
 import { Doc, PAPER, PAGE_SIZES } from './doc.js';
 import { endlessSplit } from './features.js';
@@ -211,7 +211,7 @@ export class Pages {
     Object.assign(sub, doc, { pages: indices.map((i) => doc.pages[i]), attachments: [] }); // Lesezeichen der gewählten Seiten bleiben
     const set = this.app.settings;
     const name = doc.name.replace(/\.pdf$/i, '') + (set.exportNamePages !== false ? ` (${fileWord(indices.length > 1 ? 'Seiten' : 'Seite')} ${indices.map((i) => i + 1).join(', ')})` : '') + (flatten && set.exportNameFlat !== false ? ` (${fileWord('flach')})` : '') + '.pdf';
-    const path = await platform.pickSavePath(name.length > 120 ? 'Auszug.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
+    const path = await platform.pickSavePath(name.length > 120 ? tr('Auszug') + '.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
     if (!path) return;
     await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale, split: endlessSplit(this.app), tiles: this.app.settings.endlessTiles }));
     toast(flatten ? 'Exportiert ✓' : 'Seiten extrahiert ✓');

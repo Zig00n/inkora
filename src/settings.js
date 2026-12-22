@@ -581,13 +581,13 @@ export function openSettings(app, start = 'Design') {
   };
 
   function show(name) {
-    const top = nav.querySelector('.active')?.textContent === name ? pane.scrollTop : 0; // gleiche Seite neu aufgebaut: Stelle behalten
-    nav.querySelectorAll('.list-item').forEach((n) => n.classList.toggle('active', n.textContent === name));
+    const top = nav.querySelector('.active')?.dataset.name === name ? pane.scrollTop : 0; // gleiche Seite neu aufgebaut: Stelle behalten
+    nav.querySelectorAll('.list-item').forEach((n) => n.classList.toggle('active', n.dataset.name === name)); // nicht der Text: der ist übersetzt
     pane.innerHTML = '';
     pane.append(...sections[name]().filter(Boolean));
     pane.scrollTop = top;
   }
-  for (const name of Object.keys(sections)) nav.append(h('div.list-item', { onclick: () => show(name) }, name));
+  for (const name of Object.keys(sections)) nav.append(h('div.list-item', { 'data-name': name, onclick: () => show(name) }, name));
   content.append(h('div.settings', {}, nav, pane));
   show(sections[start] ? start : 'Design');
   return modal('Design & Einstellungen', content, [{ label: 'Fertig', value: true, primary: true }]);

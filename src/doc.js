@@ -4,6 +4,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { uid } from './util.js';
 import { cleanCuts } from './draw.js';
 import { fitBox, shiftAnnot } from './endless.js';
+import { t } from './i18n.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -52,7 +53,7 @@ export class Doc {
 
   /** paper: Name aus PAPER oder [Breite, Höhe] in pt; grow: endlose Seite */
   static blank(pattern = 'lined', paper = 'A4', count = 1, landscape = false, grow = false) {
-    const d = new Doc({ name: 'Neues Notizbuch' });
+    const d = new Doc({ name: t('Neues Notizbuch') });
     let [w, h] = Array.isArray(paper) ? paper : PAPER[paper] || PAPER.A4;
     if (landscape) [w, h] = [h, w];
     for (let i = 0; i < count; i++) d.pages.push(Doc.blankPage(pattern, w, h, grow));

@@ -53,7 +53,7 @@ export async function newNotebookDialog(app, endless = false) {
   const p = modal('Neues Notizbuch', body, btns('Erstellen'), { enterValue: true });
   ok.onclick = () => document.querySelector('.modal-back .btn.primary')?.click();
   if (!(await p)) return;
-  const n = app.docs.filter((d) => !d.path && d.name.startsWith('Neues Notizbuch')).length;
+  const n = app.docs.filter((d) => !d.path && d.name.startsWith(tr('Neues Notizbuch'))).length;
   const grow = size.value === 'endless', custom = size.value === 'custom';
   if (custom) { [s.newDocW, s.newDocH] = customMm(); app.saveSettings(); }
   const doc = Doc.blank(pattern, paper(), grow ? 1 : Math.max(1, Math.min(500, +count.value || 1)), !custom && !grow && orient.value === 'l', grow);
@@ -101,7 +101,7 @@ export async function mergeFiles(app) {
   const files = await platform.pickPdfs(false, app.startDir('open'));
   if (!files.length) return;
   const doc = Doc.blank('blank', 'A4', 0);
-  doc.name = files.length > 1 ? 'Zusammengefasst.pdf' : files[0].name;
+  doc.name = files.length > 1 ? tr('Zusammengefasst') + '.pdf' : files[0].name;
   for (const f of files) {
     try { doc.pages.push(...(await doc.addPdf(f.bytes))); } catch (e) { toast(`„${f.name}“: ${e.message || e}`, true, 5000); }
   }

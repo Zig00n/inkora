@@ -33,7 +33,7 @@ export const RULE_PATTERNS = [
   /^(\d+) Datei\(en\), (\d+) Seiten zusammengefasst – .*$/,
   /^Höchstens (\d+) Farben\. .*$/,
   /^Öffne „(.*)$/,
-  /^Neue Seite \(Standard: (.*)$/,
+  /^Neue Seite \(Standard: (.*)\)$/,
   /^Neue Seite: (.*)$/,
   /^Radius ([\d.,]+) mm$/,
   /^Überschrift (\d)$/,
@@ -62,6 +62,8 @@ export const RULE_PATTERNS = [
   /^Blätter: (\d+) · Größe des Inhalts: (.+) %$/,
   /^Seitengröße: (.+) × (.+)$/,
   /^Blätter: (\d+) mit Übersicht · Größe des Inhalts: (.+) %$/,
+  /^Stift gefunden, aber ohne Vibration \((.*)\)$/,
+  /^Stift (\d+): Vibration gesendet$/,
 ];
 export const KEY_PATTERNS = [/\bStrg\b/g, /\bUmschalt\b/g, /\bEntf\b/g, /\bLeertaste\b/g, /\bMausrad\b/g, /\bBild([↑↓])/g];
 const EN = {
@@ -85,7 +87,7 @@ const EN = {
     '$1 file(s), $2 pages merged – save with Ctrl+S',
     'At most $1 colors. Remove one first (right-click the color).',
     'Opening “$1',
-    'New page (default: $1',
+    'New page (default: $1)',
     'New page: $1',
     'Radius $1 mm',
     'Heading $1',
@@ -114,6 +116,8 @@ const EN = {
     'Sheets: $1 · Size of the content: $2 %',
     'Page size: $1 × $2',
     'Sheets: $1 including overview · Size of the content: $2 %',
+    "Pen found, but without vibration ($1)",
+    "Pen $1: vibration sent",
   ],
   keys: ['Ctrl', 'Shift', 'Del', 'Space', 'mouse wheel', 'Page$1'],
   paste: 'Paste',
@@ -127,6 +131,7 @@ const part = (x) => { const r = lookup(x.trim()); return r == null ? x : x.repla
 
 /** Genauer Text, Regel (mit übersetzten Platzhaltern) oder Präfix/Suffix wie „Speichern fehlgeschlagen: …“ */
 function lookup(t) {
+  if (t.startsWith('✓ ')) { const r = lookup(t.slice(2)); return r && '✓ ' + r; } // ausgewählter Menüpunkt
   let r = L.strings[t];
   if (r == null) RULE_PATTERNS.some((re, i) => re.test(t) && L.rules[i] != null && ((r = t.replace(re, (...m) => L.rules[i].replace(/\$(\d)/g, (_, k) => part(m[k] ?? '')))), true));
   if (r == null) {

@@ -322,7 +322,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     };
     await pdfDoc.attach(new TextEncoder().encode(JSON.stringify(data)), DATA_FILE, {
       mimeType: 'application/json',
-      description: 'Bearbeitbare Inkora-Anmerkungen',
+      description: t('Bearbeitbare Inkora-Anmerkungen'),
       modificationDate: new Date(),
     });
   }

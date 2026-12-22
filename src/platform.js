@@ -1,5 +1,6 @@
 // Abstraktion Desktop (Tauri) vs. Browser (nur zum Testen in der Entwicklung).
 import { invoke } from '@tauri-apps/api/core';
+import { t } from './i18n.js';
 
 export const isTauri = !!window.__TAURI_INTERNALS__;
 
@@ -35,7 +36,7 @@ export async function saveTextAs(defaultName, text, ext = 'json', label = 'Inkor
 export async function pickPdfs(lazy = false, dir) {
   if (isTauri) {
     const { open } = await import('@tauri-apps/plugin-dialog');
-    let sel = await open({ multiple: true, defaultPath: dir || undefined, filters: [{ name: 'PDF-Dokumente', extensions: ['pdf'] }] });
+    let sel = await open({ multiple: true, defaultPath: dir || undefined, filters: [{ name: t('PDF-Dokumente'), extensions: ['pdf'] }] });
     if (!sel) return [];
     if (!Array.isArray(sel)) sel = [sel];
     return Promise.all(sel.map(async (path) => ({ name: baseName(path), path, bytes: lazy ? null : await readFile(path) })));
@@ -74,7 +75,7 @@ export async function writeFile(path, bytes) {
 export async function pickSavePath(defaultName, ext = 'pdf', label = 'PDF-Dokument', dir) {
   if (!isTauri) return 'download:' + defaultName;
   const { save } = await import('@tauri-apps/plugin-dialog');
-  return save({ defaultPath: dir ? dir.replace(/[\\/]+$/, '') + (dir.includes('\\') ? '\\' : '/') + defaultName : defaultName, filters: [{ name: label, extensions: [ext] }] });
+  return save({ defaultPath: dir ? dir.replace(/[\\/]+$/, '') + (dir.includes('\\') ? '\\' : '/') + defaultName : defaultName, filters: [{ name: t(label), extensions: [ext] }] });
 }
 
 export async function saveBytes(path, bytes) {
@@ -139,12 +140,17 @@ export async function setFullscreen(on) {
   }
 }
 
-export async function setWindowTitle(t) {
-  t = (await import('./i18n.js')).t(t);
-  document.title = t;
+/** Mac-Menüleiste in der App-Sprache; Reihenfolge wie MAC_MENU in lib.rs */
+export function setMacMenu() {
+  if (isTauri && document.documentElement.lang !== 'de') invoke('set_menu_texts', { texts: ['Inkora beenden', 'Inkora ausblenden', 'Andere ausblenden', 'Bearbeiten', 'Ausschneiden', 'Kopieren', 'Einsetzen', 'Alles auswählen', 'Fenster', 'Im Dock ablegen', 'Vollbild'].map(t) }).catch(() => {});
+}
+
+export async function setWindowTitle(title) {
+  title = t(title);
+  document.title = title;
   if (isTauri) {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
-    getCurrentWindow().setTitle(t).catch(() => {});
+    getCurrentWindow().setTitle(title).catch(() => {});
   }
 }
 

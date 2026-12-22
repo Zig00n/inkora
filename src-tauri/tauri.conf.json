@@ -53,8 +53,20 @@
       "nsis": {
         "installerHooks": "./windows/hooks.nsh",
         "languages": [
+          "English",
           "German",
-          "English"
+          "French",
+          "Spanish",
+          "Italian",
+          "PortugueseBR",
+          "Dutch",
+          "Polish",
+          "Turkish",
+          "Russian",
+          "Ukrainian",
+          "SimpChinese",
+          "Japanese",
+          "Korean"
         ]
       }
     }
