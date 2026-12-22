@@ -622,7 +622,7 @@ export class TextEditor {
       const row = h('div', { style: { display: 'flex', gap: '6px', padding: '8px', flexWrap: 'wrap', width: '190px' } },
         colors.map((c) => h('button.swatch', {
           style: { background: c === 'transparent' || !c ? 'repeating-linear-gradient(45deg,#fff 0 4px,#ddd 4px 8px)' : c },
-          title: c || 'keine',
+          title: !c || c === 'transparent' ? 'Kein Hintergrund' : c,
           onmousedown: (e) => e.preventDefault(),
           onclick: () => { m.close(); fn(c); },
         })));
