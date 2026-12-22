@@ -192,7 +192,7 @@ export function sheetsFor(p, [pw, ph]) {
 }
 
 /** Ist von der Anmerkung in diesem Rechteck wirklich etwas zu sehen? Lange Striche und leere Rahmen haben viel leere Fläche um sich */
-function touches(a, b, x0, y0, x1, y1) {
+export function touches(a, b, x0, y0, x1, y1) {
   if (b.x >= x1 || b.y >= y1 || b.x + b.w <= x0 || b.y + b.h <= y0) return false;
   if (a.type === 'ink' || a.type === 'line') {
     const m = 1 + (a.width || 0) * (a.type === 'line' && a.arrow ? 2.5 : 0.5), pts = a.type === 'ink' ? a.points : [[a.x1, a.y1], [a.x2, a.y2]];

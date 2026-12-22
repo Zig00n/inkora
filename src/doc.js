@@ -75,16 +75,16 @@ export class Doc {
       iccUrl: '/pdfjs/iccs/',
       isEvalSupported: false,
     }).promise;
-    const src = { id, bytes, pdf, ocConfig: null, regen: [] };
+    const src = { id, bytes, pdf, ocConfig: null, own: false, regen: [] };
 
-    // Eigene Ebene (aus früherem Speichern) beim Anzeigen ausblenden – die Daten kommen aus dem JSON.
+    let hidden = null; // Anzeige ohne die eigene Ebene (aus früherem Speichern)
     try {
       const cfg = await pdf.getOptionalContentConfig();
       let found = false;
       for (const [gid, group] of cfg) {
         if (group?.name === OCG_NAME) { cfg.setVisibility(gid, false); found = true; }
       }
-      if (found) src.ocConfig = cfg;
+      if (found) hidden = cfg;
     } catch { /* PDF ohne Ebenen */ }
 
     const n = pdf.numPages;
@@ -117,6 +117,9 @@ export class Doc {
       console.warn('Anhänge nicht lesbar', e);
     }
     if (data) {
+      // Die Anmerkungen kommen aus dem JSON: Ebene nicht anzeigen und beim Speichern ersetzen. Ohne JSON (flacher Export) ist sie der Inhalt und bleibt
+      src.own = true;
+      src.ocConfig = hidden;
       for (const [i, sp] of (data.pages || []).entries()) {
         if (!pages[i] || !Array.isArray(sp.annots)) continue;
         if (sp.endless && (await sameEndless(pdf, i, pages[i], sp.endless, units.get(i) || 1))) {

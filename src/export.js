@@ -1,13 +1,13 @@
 // Speichern als PDF (Anmerkungen sichtbar in jedem PDF-Programm + bearbeitbar in Inkora) und Drucken.
-import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, StandardFonts, rgb, decodePDFRawStream } from 'pdf-lib';
 import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
-import { fittedPage, rasterRegions, sheetsFor, tilesFor } from './endless.js';
+import { fittedPage, rasterRegions, sheetsFor, tilesFor, touches } from './endless.js';
 import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, minWidth, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 import { t } from './i18n.js';
 
-const MARK = PDFName.of('InkoraOverlay');
+const MARK = PDFName.of('InkoraOverlay'), IMAGES = PDFName.of('InkoraImages'); // Kennzeichen der eigenen Ebene und die Bilder, die sie benutzt
 export const MAX_SIDE = 14400; // pt, größte Seitenlänge, die PDF-Programme ohne größere Einheit öffnen
 
 const isHuge = (size) => size.w * size.h > 2.2e6; // größer als A2: ein Bild der ganzen Seite wäre zu groß
@@ -87,25 +87,31 @@ function waitImages(doc, page) {
   })));
 }
 
-/** Entfernt Inkora-Overlays eines früheren Speicherns */
-function stripOldOverlay(pdfDoc, page) {
-  const ctx = pdfDoc.context;
+/** Entfernt Inkora-Overlays eines früheren Speicherns. Nur wenn die Datei auch die bearbeitbaren Daten dazu hat (own), denn dann werden sie
+ *  neu gezeichnet. Sonst (flacher Export, Anhang von einem anderen Programm entfernt) sind sie der Inhalt selbst und werden fester Teil der Seite */
+function stripOldOverlay(pdfDoc, page, own) {
+  const ctx = pdfDoc.context, images = new Set();
+  let all = false; // bis 0.4.2 stand nicht dabei, welche Bilder dazugehören: dann alle eigenen
   const contents = page.node.Contents();
   if (contents instanceof PDFArray) {
     for (let i = contents.size() - 1; i >= 0; i--) {
       const ref = contents.get(i);
       const s = ctx.lookup(ref);
       if ((s instanceof PDFRawStream || s instanceof PDFStream) && s.dict.get(MARK)) {
+        if (!own) { keepOverlay(ctx, ref, s); continue; }
+        const list = s.dict.lookupMaybe(IMAGES, PDFArray);
+        if (list) for (const name of list.asArray()) images.add(name); else all = true;
         contents.remove(i);
         if (ref instanceof PDFRef) ctx.delete(ref); // nicht als Leiche in der Datei lassen
       }
     }
   }
+  if (!own) return;
   // alte Overlay-Bilder entfernen
   const res = page.node.Resources();
   const xo = res?.lookupMaybe(PDFName.of('XObject'), PDFDict);
   for (const key of xo ? xo.keys() : []) {
-    if (!key.asString().startsWith('/Inkora')) continue;
+    if (!images.has(key) && !(all && key.asString().startsWith('/Inkora'))) continue;
     const ref = xo.get(key);
     xo.delete(key);
     if (ref instanceof PDFRef) {
@@ -115,6 +121,13 @@ function stripOldOverlay(pdfDoc, page) {
       ctx.delete(ref);
     }
   }
+}
+
+/** Overlay ohne bearbeitbare Daten: gehört ab jetzt fest zur Seite und nicht mehr zur eigenen Ebene */
+function keepOverlay(ctx, ref, s) {
+  const ops = s instanceof PDFRawStream ? new TextDecoder('latin1').decode(decodePDFRawStream(s).decode()) : '';
+  if (ops.includes('/OC /InkoraOC BDC')) ctx.assign(ref, ctx.flateStream(ops.replace('/OC /InkoraOC BDC', '/Inkora BMC')));
+  else s.dict.delete(MARK);
 }
 
 function removeOldAttachment(pdfDoc) {
@@ -181,7 +194,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   const pages = doc.pages.map(fittedPage);
   const srcPages = doc.bytes ? pdfDoc.getPages() : [];
   // Erst alle alten Overlays entfernen (Ressourcen können zwischen Seiten geteilt sein)
-  for (const sp of srcPages) stripOldOverlay(pdfDoc, sp);
+  for (const sp of srcPages) stripOldOverlay(pdfDoc, sp, doc.sources.get('main')?.own);
 
   // Seiten in Modell-Reihenfolge neu aufbauen (Duplikate werden kopiert)
   const used = new Set();
@@ -202,7 +215,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   // Seiten aus weiteren eingefügten PDFs übernehmen
   for (const [s, idxs] of foreign) {
     const other = await PDFDocument.load(doc.sources.get(s).bytes, { ignoreEncryption: true, updateMetadata: false });
-    for (const op of other.getPages()) stripOldOverlay(other, op);
+    for (const op of other.getPages()) stripOldOverlay(other, op, doc.sources.get(s).own);
     const cp = await pdfDoc.copyPages(other, idxs.map((i) => doc.pages[i].index));
     idxs.forEach((i, k) => copies.set(i, cp[k]));
   }
@@ -264,13 +277,15 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       }, thin ?? (p.grow && Math.max(p.w, p.h) > 3000));
       return o + 'Q\n';
     };
-    let n = 0;
+    const images = [];
     const imageOps = async (rs, hl) => {
       let o = '';
       for (const r of rs) {
         const c = hl ? r.hl : r.ink;
         if (!c) continue;
-        const name = `Inkora${hl ? 'HL' : 'Ink'}${i}_${n++}`;
+        let n = images.length, name; // frei muss er sein: ein flacher Export kann schon Bilder von Inkora enthalten
+        do name = `${flatten ? 'Flat' : 'Inkora'}${hl ? 'HL' : 'Ink'}${i}_${n++}`; while (xo.has(PDFName.of(name)));
+        images.push(PDFName.of(name));
         xo.set(PDFName.of(name), await embedCanvas(pdfDoc, c));
         if (hl) gsDict().set(PDFName.of('InkoraMul'), ctx.obj({ Type: 'ExtGState', BM: 'Multiply' }));
         o += `q ${hl ? '/InkoraMul gs ' : ''}${place(r)} cm /${name} Do Q\n`;
@@ -284,9 +299,11 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     }
     if (ocgRef) ops += 'EMC\n';
     ops += 'Q\n';
-    const pre = ctx.stream('q\n', { InkoraOverlay: true });
+    // flach gibt es keine bearbeitbaren Daten: ohne Kennzeichen, damit es auch ältere Versionen beim Speichern nicht entfernen
+    const mark = flatten ? {} : { InkoraOverlay: true, InkoraImages: images };
+    const pre = ctx.stream('q\n', mark);
     // komprimiert nur beim Weitergeben: beim (automatischen) Speichern zählt die Zeit, und Vorlagen für Blätter packt addSheets
-    const post = flatten && maxSide !== Infinity ? ctx.stream(await deflate(ops), { InkoraOverlay: true, Filter: 'FlateDecode' }) : ctx.stream(ops, { InkoraOverlay: true });
+    const post = flatten && maxSide !== Infinity ? ctx.stream(await deflate(ops), { ...mark, Filter: 'FlateDecode' }) : ctx.stream(ops, mark);
     Contents.insert(0, ctx.register(pre));
     Contents.push(ctx.register(post));
   }
@@ -368,7 +385,7 @@ async function addSheets(pdfDoc, doc, p, split, scale, tiles) {
       c.width = Math.ceil(g.measureText(text).width) + 4; c.height = Math.ceil(size * q * 1.5);
       g.font = font; g.fillStyle = color; g.textBaseline = 'alphabetic';
       g.fillText(text, 2, size * q * 1.1);
-      words.set(key, { ref: await embedCanvas(pdfDoc, c), w: c.width / q, h: c.height / q, base: size * 1.1, name: 'InkoraText' + words.size });
+      words.set(key, { ref: await embedCanvas(pdfDoc, c), w: c.width / q, h: c.height / q, base: size * 1.1, name: 'FlatText' + words.size });
     }
     const w = words.get(key);
     page.node.setXObject(PDFName.of(w.name), w.ref);
@@ -380,8 +397,8 @@ async function addSheets(pdfDoc, doc, p, split, scale, tiles) {
     const page = pdfDoc.addPage([pw, ph]), { clip: c, tile } = s, back = tile ? c : s;
     let ops = `q ${f5(s.k)} 0 0 ${f5(-s.k)} ${f5(-s.x * s.k)} ${f5((s.y + s.h) * s.k)} cm\n${patternOps(p.pattern, s.w, s.h, { endless: true, clip: back, at: p.fit, gap: SHEET_GAP / s.k })}`;
     for (const [i, r] of s.runs.entries()) {
-      page.node.setXObject(PDFName.of('InkoraPage' + i), (await formOf(r.annots, s.k, scale)).ref);
-      ops += `q ${r.whole ? '' : `${f2(c.x)} ${f2(c.y)} ${f2(c.w)} ${f2(c.h)} re W n `}1 0 0 -1 0 ${f2(p.h)} cm /InkoraPage${i} Do Q\n`;
+      page.node.setXObject(PDFName.of('FlatPage' + i), (await formOf(r.annots, s.k, scale)).ref);
+      ops += `q ${r.whole ? '' : `${f2(c.x)} ${f2(c.y)} ${f2(c.w)} ${f2(c.h)} re W n `}1 0 0 -1 0 ${f2(p.h)} cm /FlatPage${i} Do Q\n`;
     }
     ops += 'Q\n';
     if (tile && sheets.length > 1) {
@@ -403,10 +420,11 @@ async function addOverview(pdfDoc, p, sheets, area, [pw, ph], write, form) {
   const page = pdfDoc.addPage([pw, ph]), top = 78, k = Math.min(1, (pw - 56) / area.w, (ph - top - 28) / area.h);
   const X = (n) => 28 + (n - area.x) * k, Y = (n) => ph - top - (n - area.y) * k;
   let ops = `q ${f5(k)} 0 0 ${f5(-k)} ${f5(X(0))} ${f5(Y(0))} cm\n${f2(area.x)} ${f2(area.y)} ${f2(area.w)} ${f2(area.h)} re W n\n${patternOps(p.pattern, area.w, area.h, { endless: true, clip: area, at: p.fit, gap: SHEET_GAP / k })}`;
-  page.node.setXObject(PDFName.of('InkoraAll'), (await form(k)).ref);
-  ops += `q 1 0 0 -1 0 ${f2(p.h)} cm /InkoraAll Do Q\nQ\n`;
-  // Namen so groß, wie die Kästchen es zulassen; bei sehr vielen Blättern sieht man sie erst beim Hineinzoomen
-  const size = Math.min(10, 0.3 * Math.min(...sheets.map((s) => s.tile.core.w * k)), 0.4 * Math.min(...sheets.map((s) => s.tile.core.h * k)));
+  page.node.setXObject(PDFName.of('FlatAll'), (await form(k)).ref);
+  ops += `q 1 0 0 -1 0 ${f2(p.h)} cm /FlatAll Do Q\nQ\n`;
+  // jeder Name so groß, wie sein Kästchen es zulässt (ein schmales macht die anderen nicht kleiner); die Rahmen richten sich nach dem mittleren
+  const sizeOf = ({ core: c, name }) => Math.min(10, (0.55 * c.w * k) / (0.6 * name.length + 0.8), 0.4 * c.h * k);
+  const size = sheets.map((s) => sizeOf(s.tile)).sort((a, b) => a - b)[sheets.length >> 1];
   ops += `q 0.427 0.29 1 RG 0.427 0.29 1 rg ${f5(size * 0.11)} w [${f5(size * 0.5)} ${f5(size * 0.3)}] 0 d\n`;
   const edge = (x0, y0, x1, y1) => `${f5(X(x0))} ${f5(Y(y0))} m ${f5(X(x1))} ${f5(Y(y1))} l S\n`;
   for (const { tile: { core: c, left, up } } of sheets) { // gemeinsame Kanten nur einmal, sonst füllen sich die Lücken der Strichelung
@@ -416,9 +434,13 @@ async function addOverview(pdfDoc, p, sheets, area, [pw, ph], write, form) {
   ops += 'Q\n' + await write(page, t('Übersicht'), 28, 44, 16, '#1b1b1f', { bold: true }) + await write(page, t('So liegen die Blätter nebeneinander.'), 28, 61, 10, '#6b7080');
   setContent(pdfDoc, page, ops);
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  for (const { tile: { core: c, name } } of sheets) {
-    const w = bold.widthOfTextAtSize(name, size) + size * 0.8, x = X(c.x + c.w) - w - size * 0.35, y = Y(c.y) - size * 1.75;
-    page.drawRectangle({ x, y, width: w, height: size * 1.4, color: rgb(0.427, 0.29, 1) });
+  const drawn = p.annots.map((a) => [a, bbox(a)]);
+  for (const { tile } of sheets) {
+    const { core: c, name } = tile, size = sizeOf(tile), gap = size * 0.35, w = bold.widthOfTextAtSize(name, size) + size * 0.8, h = size * 1.4;
+    // in eine Ecke, in der nichts steht; sind alle belegt, oben rechts
+    const corners = [[1, 0], [1, 1], [0, 1], [0, 0]].map(([r, u]) => [r ? c.x + c.w - (w + gap) / k : c.x + gap / k, u ? c.y + c.h - (h + gap) / k : c.y + gap / k]);
+    const [x0, y0] = corners.find(([x, y]) => !drawn.some(([a, b]) => touches(a, b, x, y, x + w / k, y + h / k))) || corners[0], x = X(x0), y = Y(y0) - h;
+    page.drawRectangle({ x, y, width: w, height: h, color: rgb(0.427, 0.29, 1) });
     page.drawText(name, { x: x + size * 0.4, y: y + size * 0.35, size, font: bold, color: rgb(1, 1, 1) });
   }
 }
