@@ -46,3 +46,6 @@ LicenseLangString InkoraLizenz 1042 "${__FILEDIR__}\license\ko.txt"
   !insertmacro MUI_PAGE_INIT
   !insertmacro MUI_PAGEDECLARATION_LICENSE "$(InkoraLizenz)"
 !macroend
+
+; fehlt in der polnischen Sprachdatei von Tauri (sonst leere Meldung)
+LangString noPermissionToCloseApp 1045 "Brak uprawnień do zamknięcia programu {{product_name}}. Zamknij go ręcznie i spróbuj ponownie."
