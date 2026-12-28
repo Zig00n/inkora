@@ -12,6 +12,7 @@ import LICENSE from '../LICENSE.md?raw';
 // unverbindliche Übersetzungen der Nutzungsbedingungen, je App-Sprache (verbindlich bleibt LICENSE.md)
 const LICENSE_TR = import.meta.glob('../docs/LICENSE.*.md', { query: '?raw', import: 'default', eager: true });
 import { LANG_NAMES } from './i18n.js';
+import { checkSetting, checkToolOpts } from './sicher.js';
 
 /** Sprachen hinzufügen/entfernen (alle stecken in der App; hier wird nur gewählt, welche zur Auswahl stehen). true = geändert */
 
@@ -144,7 +145,10 @@ const KEY = 'inkora.settings.v1';
 
 export function loadSettings() {
   try {
-    return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+    // Unbrauchbares (z. B. aus einer fremden Einstellungsdatei) fällt auf den Standard zurück, sonst startet Inkora womöglich nicht mehr
+    for (const k of Object.keys(s)) if (Object.hasOwn(DEFAULTS, k)) { const v = checkSetting(k, s[k], DEFAULTS[k]); if (v === undefined) delete s[k]; else s[k] = v; }
+    return { ...structuredClone(DEFAULTS), ...s };
   } catch {
     return structuredClone(DEFAULTS);
   }
@@ -665,14 +669,18 @@ async function importTheme(app, done) {
   if (text == null) return;
   try {
     const d = JSON.parse(text);
-    for (const k of THEME_KEYS) if (k in d) app.settings[k] = d[k];
+    const ok = THEME_KEYS.map((k) => [k, checkSetting(k, d?.[k], DEFAULTS[k])]).filter(([, v]) => v !== undefined);
+    if (!ok.length) throw new Error('keine Design-Datei');
+    Object.assign(app.settings, Object.fromEntries(ok));
     app.settings.theme = 'eigen';
     done();
   } catch { app.toast('Ungültige Design-Datei', true); }
 }
 
 /* ---------- Alle Einstellungen exportieren / importieren ---------- */
-const NOT_EXPORTED = new Set(['lastUpdateCheck']); // gerätebezogen
+const NOT_EXPORTED = new Set(['lastUpdateCheck', 'telemetryAsked']); // gerätebezogen
+/** Kommen beim Import nur auf ausdrücklichen Wunsch mit: wohin gespeichert und was verschickt wird. [Schlüssel, Beschriftung, dazugehörige Schlüssel] */
+const ASK = [['openDirPath', 'Ordner zum Öffnen', ['openDir']], ['exportDirPath', 'Ordner zum Speichern', ['exportDir']], ['grammar', 'Grammatik & Stil prüfen (LanguageTool)', []], ['usageData', 'Anonyme Nutzungsdaten senden', []], ['crashReports', 'Absturzberichte senden', []]];
 const blobToDataUrl = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
 
 export async function exportAll(app) {
@@ -685,20 +693,22 @@ export async function exportAll(app) {
   if (await saveTextAs(`inkora-einstellungen-${date}.json`, JSON.stringify(data, null, 2))) app.toast('Einstellungen exportiert');
 }
 
-/** Prüft eine Export-Datei und liefert die übernehmbaren Teile (nur bekannte Schlüssel) */
+/** Prüft eine Export-Datei und liefert die übernehmbaren Teile (nur bekannte Schlüssel mit brauchbaren Werten); asks: nur nach Rückfrage */
 export function parseSettingsFile(text) {
   const d = JSON.parse(text);
   if (d?.format !== 'inkora-settings' || typeof d.settings !== 'object' || !d.settings) throw new Error('Keine Inkora-Einstellungsdatei');
-  const settings = {};
+  const settings = {}, asks = {};
   for (const [k, v] of Object.entries(d.settings)) {
-    if (!(k in DEFAULTS) || NOT_EXPORTED.has(k)) continue;
-    if (DEFAULTS[k] === null || typeof v === typeof DEFAULTS[k] || (k === 'defaultPattern' && v && typeof v === 'object')) settings[k] = v; // falscher Typ: Wert verwerfen
+    if (!Object.hasOwn(DEFAULTS, k) || NOT_EXPORTED.has(k)) continue;
+    const x = checkSetting(k, v, DEFAULTS[k]);
+    if (x !== undefined) settings[k] = x;
   }
+  for (const [k, , more] of ASK) if (settings[k]) for (const q of [...more, k]) if (q in settings) { asks[q] = settings[q]; delete settings[q]; }
   const bgOk = typeof d.bgImage === 'string' && d.bgImage.startsWith('data:image/');
   if (!bgOk) delete settings.bgImage; // ohne mitgeliefertes Bild das eigene behalten
-  const toolOpts = d.toolOpts && typeof d.toolOpts === 'object' ? d.toolOpts : null;
+  const toolOpts = d.toolOpts ? checkToolOpts(d.toolOpts) : null;
   const bg = bgOk ? d.bgImage : null;
-  return { settings, toolOpts, bg };
+  return { settings, asks, toolOpts, bg };
 }
 
 export async function importAll(app, done) {
@@ -706,12 +716,18 @@ export async function importAll(app, done) {
   if (text == null) return;
   let p;
   try { p = parseSettingsFile(text); } catch (e) { return app.toast('Ungültige Datei: ' + e.message, true); }
-  const ok = await modal('Einstellungen importieren', h('div', { style: { maxWidth: '420px' } }, `${Object.keys(p.settings).length} Einstellungen${p.bg ? ' und ein Hintergrundbild' : ''} werden übernommen. Deine aktuellen Einstellungen werden dabei ersetzt.`),
+  const extra = ASK.filter(([k]) => p.asks[k]).map(([k, label, more]) => {
+    const box = h('input', { type: 'checkbox' });
+    return { box, keys: [...more, k], el: h('label.tool-check', {}, box, h('span', {}, label), typeof p.asks[k] === 'string' ? h('span.notr', { style: { overflowWrap: 'anywhere' } }, ': ' + p.asks[k]) : null) };
+  });
+  const ok = await modal('Einstellungen importieren', h('div', { style: { maxWidth: '420px' } }, `${Object.keys(p.settings).length} Einstellungen${p.bg ? ' und ein Hintergrundbild' : ''} werden übernommen. Deine aktuellen Einstellungen werden dabei ersetzt.`,
+    extra.length ? h('p', { style: { margin: '12px 0 6px' } }, 'Das nur ankreuzen, wenn du der Datei vertraust:') : null, extra.map((q) => q.el)),
     [{ label: 'Abbrechen', value: false }, { label: 'Importieren', value: true, primary: true }]);
   if (!ok) return;
   const s = app.settings;
   Object.assign(s, p.settings);
-  if (p.toolOpts) for (const [t, o] of Object.entries(p.toolOpts)) if (app.toolOpts[t] && o && typeof o === 'object') Object.assign(app.toolOpts[t], o);
+  for (const q of extra) if (q.box.checked) for (const k of q.keys) if (k in p.asks) s[k] = p.asks[k];
+  if (p.toolOpts) for (const [t, o] of Object.entries(p.toolOpts)) Object.assign(app.toolOpts[t] ||= {}, o);
   if (p.bg) { await idbSet('bgImage', await (await fetch(p.bg)).blob()); s.bgImage = true; }
   app.saveSettings(); app.saveToolOpts();
   await applySettings(s);

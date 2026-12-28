@@ -5,6 +5,7 @@ import { uid } from './util.js';
 import { cleanCuts } from './draw.js';
 import { fitBox, shiftAnnot } from './endless.js';
 import { t } from './i18n.js';
+import { checkAnnots, checkAssets, checkEndless } from './sicher.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -117,22 +118,25 @@ export class Doc {
     } catch (e) {
       console.warn('Anhänge nicht lesbar', e);
     }
-    if (data) {
+    if (data && typeof data === 'object') {
+      const assets = (data.assets = checkAssets(data.assets));
       // Die Anmerkungen kommen aus dem JSON: Ebene nicht anzeigen und beim Speichern ersetzen. Ohne JSON (flacher Export) ist sie der Inhalt und bleibt
       src.own = true;
       src.ocConfig = hidden;
-      for (const [i, sp] of (data.pages || []).entries()) {
-        if (!pages[i] || !Array.isArray(sp.annots)) continue;
-        if (sp.endless && (await sameEndless(pdf, i, pages[i], sp.endless, units.get(i) || 1))) {
+      for (const [i, sp] of (Array.isArray(data.pages) ? data.pages : []).entries()) {
+        if (!pages[i] || !Array.isArray(sp?.annots)) continue;
+        let annots = checkAnnots(sp.annots, (id) => Object.hasOwn(assets, id));
+        const e = checkEndless(sp.endless);
+        if (e && (await sameEndless(pdf, i, pages[i], e, units.get(i) || 1))) {
           // endlose Seite wächst weiter: Hintergrund wird neu gezeichnet, die gespeicherte PDF-Seite beim nächsten Speichern ersetzt
-          const { x = 0, y = 0 } = sp.endless; // links/oberhalb des Anfangs Geschriebenes liegt wieder im Negativen
-          pages[i] = { ...Doc.blankPage(sp.endless.pattern, sp.endless.w, sp.endless.h, true), base: sp.endless.base, x, y };
+          const { x, y } = e; // links/oberhalb des Anfangs Geschriebenes liegt wieder im Negativen
+          pages[i] = { ...Doc.blankPage(e.pattern, e.w, e.h, true), base: e.base, x, y };
           src.regen.push(i);
-          sp.annots = sp.annots.map((a) => shiftAnnot(a, x, y));
+          annots = annots.map((a) => shiftAnnot(a, x, y));
         }
-        pages[i].annots = cleanCuts(sp.annots, uid); // ältere Dateien: Unsichtbares weg, Radierspuren verkleinern
+        pages[i].annots = cleanCuts(annots, uid); // ältere Dateien: Unsichtbares weg, Radierspuren verkleinern
       }
-    }
+    } else data = null;
     return { src, pages, data, attachments };
   }
 
@@ -142,9 +146,9 @@ export class Doc {
     this.pages = pages;
     this.attachments = attachments;
     if (data) {
-      this.assets = data.assets || {};
+      this.assets = data.assets;
       // Lesezeichen verweisen auf Seitenindex
-      this.bookmarks = (data.bookmarks || []).filter((b) => pages[b.page]).map((b) => ({ id: uid(), title: b.title, pageId: pages[b.page].id }));
+      this.bookmarks = (Array.isArray(data.bookmarks) ? data.bookmarks : []).filter((b) => Object.hasOwn(pages, b?.page)).map((b) => ({ id: uid(), title: String(b.title ?? ''), pageId: pages[b.page].id }));
     }
   }
 

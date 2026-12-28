@@ -14,6 +14,7 @@ import { buildPdf, printDoc } from './export.js';
 import { loadSettings, storeSettings, applySettings, openSettings, autosaveMode } from './settings.js';
 import { initI18n, resolveLang, fileWord, t as tr } from './i18n.js';
 import { bbox, unionBox, restack, putOnTop, transformAnnot, measureStamp, patternList, patternLabel, patternKey } from './draw.js';
+import { checkOpts, checkToolOpts } from './sicher.js';
 import { Ruler } from './ruler.js';
 import { cursorFor } from './cursor.js';
 import { BLOCK_CSS } from './rasterize.js';
@@ -1009,7 +1010,7 @@ class App {
     const all = Object.fromEntries([...TOOLS, ...TOOLS2].map(([k, ic, title]) => [k, { ic, title }]));
     favs.forEach((f, i) => {
       const b = iconBtn(all[f.tool]?.ic || 'Star', `Favorit: ${all[f.tool]?.title.split(' (')[0] || f.tool}${f.opts.width ? ' · ' + f.opts.width : ''} – Rechtsklick = entfernen`, () => {
-        Object.assign(this.toolOpts[f.tool] ||= {}, structuredClone(f.opts));
+        Object.assign(this.toolOpts[f.tool] ||= {}, checkOpts(f.opts));
         this.saveToolOpts();
         this.setTool(f.tool);
       }, { small: true });
@@ -1385,7 +1386,7 @@ class App {
 
   loadToolOpts() {
     try {
-      const saved = JSON.parse(localStorage.getItem('inkora.tools') || '{}');
+      const saved = checkToolOpts(JSON.parse(localStorage.getItem('inkora.tools') || '{}'));
       const o = structuredClone(DEFAULT_TOOL_OPTS);
       for (const k of Object.keys(o)) Object.assign(o[k], saved[k] || {});
       return o;
@@ -1902,8 +1903,10 @@ class App {
     let hint = null;
     const ws = this.workspace;
     const isFiles = (e) => e.dataTransfer?.types.includes('Files');
+    // Links und Text von außen neben ein Eingabefeld gezogen: nichts tun, sonst öffnet der Browser die Adresse anstelle von Inkora
+    const block = (e) => { if (!e.dataTransfer?.types.includes('text/inkora-page') && !e.target.closest?.('input,textarea,[contenteditable="true"]')) { e.preventDefault(); if (e.type === 'dragover') e.dataTransfer.dropEffect = 'none'; } };
     document.addEventListener('dragover', (e) => {
-      if (!isFiles(e)) return;
+      if (!isFiles(e)) return block(e);
       e.preventDefault();
       if (!hint) { hint = h('div.drop-hint', {}, 'PDF oder Bild hier ablegen'); ws.append(hint); }
     });
@@ -1911,7 +1914,7 @@ class App {
     document.addEventListener('drop', async (e) => {
       hint?.remove();
       hint = null;
-      if (!isFiles(e)) return;
+      if (!isFiles(e)) return block(e);
       e.preventDefault();
       for (const f of e.dataTransfer.files) {
         if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await this.openFile({ name: f.name, path: null, bytes: new Uint8Array(await f.arrayBuffer()) });

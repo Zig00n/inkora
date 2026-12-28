@@ -244,8 +244,9 @@ export const fillAlpha = (a) => a.fillOp ?? (a.opacity ?? 1) * 0.35;
 /** Freihand-Strich als SVG-Element (Vektor – scharf in jedem Zoom). Gleiche Kurve wie drawInk. */
 const n2 = (v) => Math.round(v * 100) / 100;
 const attr = (c) => String(c || '#000').replace(/["<>&]/g, '');
+const num = (v) => +v || 0; // Zahlen landen im Markup: nie Text aus einer Datei hineinlassen
 /** Radier-Maske als SVG-Pfade (schwarz = weg) */
-const cutPaths = (cuts) => cuts.map((c) => `<path d="${c.pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('')}${c.pts.length === 1 ? 'h0.01' : ''}" fill="none" stroke="#000" stroke-width="${2 * c.r}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+const cutPaths = (cuts) => cuts.map((c) => `<path d="${c.pts.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('')}${c.pts.length === 1 ? 'h0.01' : ''}" fill="none" stroke="#000" stroke-width="${num(2 * c.r)}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
 
 export function inkSvg(a) {
   if (!a.points?.length) return '';
@@ -254,16 +255,16 @@ export function inkSvg(a) {
   const box = `x="${n2(b.x - m)}" y="${n2(b.y - m)}" width="${n2(b.w + 2 * m)}" height="${n2(b.h + 2 * m)}"`;
   // feste ID: gleicher Strich → gleiches Markup, sonst baut patchSvg jeden radierten Strich bei jedem Neuzeichnen neu auf.
   // In geteilter Ansicht doppelt vorhanden, aber mit identischem Inhalt – harmlos
-  const id = 'cut-' + a.id;
+  const id = 'cut-' + String(a.id).replace(/[^\w-]/g, '');
   return `<mask id="${id}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${cutPaths(a.cut)}</mask><g mask="url(#${id})">${inkSvgPlain(a)}</g>`;
 }
 
 function inkSvgPlain(a) {
   const pts = a.points;
   const op = a.opacity ?? 1;
-  const o = op < 1 ? ` opacity="${op}"` : '';
+  const o = op < 1 ? ` opacity="${num(op)}"` : '';
   const poly = (q) => q.map(([x, y], i) => (i ? 'L' : 'M') + n2(x) + ' ' + n2(y)).join('') + 'Z';
-  const fill = a.fill ? `<path d="${poly(pts)}" fill="${attr(a.fill)}" opacity="${fillAlpha(a)}"/>` : '';
+  const fill = a.fill ? `<path d="${poly(pts)}" fill="${attr(a.fill)}" opacity="${num(fillAlpha(a))}"/>` : '';
   if (!a.width) return fill; // reine Füllfläche
   if (a.pressure && !a.hl && !a.straight) return fill + `<path d="${inkPolys(pts, a.width).map(poly).join('')}" fill="${attr(a.color)}"${o}/>`;
   let d;
@@ -277,7 +278,7 @@ function inkSvgPlain(a) {
     const l = pts[pts.length - 1];
     d += `L${n2(l[0])} ${n2(l[1])}`;
   }
-  return fill + `<path d="${d}" fill="none" stroke="${attr(a.color)}" stroke-width="${a.width}" stroke-linecap="${a.hl ? 'square' : 'round'}" stroke-linejoin="round"${o}/>`;
+  return fill + `<path d="${d}" fill="none" stroke="${attr(a.color)}" stroke-width="${num(a.width)}" stroke-linecap="${a.hl ? 'square' : 'round'}" stroke-linejoin="round"${o}/>`;
 }
 
 /** Pfeilspitze: Ende der Linie verkürzen + Dreieck (gleich wie Canvas & PDF) */
@@ -313,11 +314,11 @@ export function annotSvg(o, min = 0) {
     return svg;
   }
   const op = a.opacity ?? 1;
-  const alpha = op < 1 ? ` opacity="${op}"` : '';
-  const st = `stroke="${attr(a.color)}" stroke-width="${a.width}"`;
+  const alpha = op < 1 ? ` opacity="${num(op)}"` : '';
+  const st = `stroke="${attr(a.color)}" stroke-width="${num(a.width)}"`;
   if (a.type === 'line') {
     const { ex, ey, tri } = arrowGeom(a);
-    const dash = a.dash ? ` stroke-dasharray="${a.width * 3} ${a.width * 2}"` : '';
+    const dash = a.dash ? ` stroke-dasharray="${num(a.width * 3)} ${num(a.width * 2)}"` : '';
     let s = `<path d="M${n2(a.x1)} ${n2(a.y1)}L${n2(ex)} ${n2(ey)}" fill="none" ${st} stroke-linecap="round"${dash}/>`;
     if (tri) s += `<path d="M${tri.map(([x, y]) => n2(x) + ' ' + n2(y)).join('L')}Z" fill="${attr(a.color)}"/>`;
     return `<g${alpha}>${s}</g>`;
@@ -326,7 +327,7 @@ export function annotSvg(o, min = 0) {
   const shape = (extra) => (a.type === 'rect'
     ? `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(hh)}" ${extra}/>`
     : `<ellipse cx="${n2(x + w / 2)}" cy="${n2(y + hh / 2)}" rx="${n2(w / 2)}" ry="${n2(hh / 2)}" ${extra}/>`);
-  const fill = a.fill ? shape(`fill="${attr(a.fill)}" opacity="${fillAlpha(a)}"`) : '';
+  const fill = a.fill ? shape(`fill="${attr(a.fill)}" opacity="${num(fillAlpha(a))}"`) : '';
   return fill + shape(`fill="none" ${st}${alpha}`);
 }
 

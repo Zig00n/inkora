@@ -4,6 +4,7 @@ import { addAttachment, saveAttachment } from './features.js';
 import { renderFullPage } from './export.js';
 import { thumbBox } from './endless.js';
 import { pdfjs } from './doc.js';
+import { plainText } from './sicher.js';
 
 const TYPE_NAMES = { ink: 'Freihand', line: 'Linie', rect: 'Rechteck', ellipse: 'Ellipse', text: 'Text', note: 'Notiz', stamp: 'Stempel', image: 'Bild', markup: 'Textmarkierung', label: 'Beschriftung' };
 
@@ -339,8 +340,8 @@ export class Sidebar {
       p.append(h('div.panel-title', {}, `Seite ${i + 1}`, h('small', { style: { color: 'var(--muted)', fontWeight: 400 } }, `(${pg.annots.length})`)));
       for (const a of pg.annots) {
         count++;
-        const txt = a.type === 'text' ? stripHtml(a.html).slice(0, 80) : a.type === 'note' ? a.text?.slice(0, 80) : a.type === 'stamp' || a.type === 'label' || a.type === 'markup' ? a.text : '';
-        const sw = h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%', background: a.color || '#888', marginRight: '6px', verticalAlign: 'middle' } });
+        const txt = a.type === 'text' ? plainText(a.html).slice(0, 80) : a.type === 'note' ? a.text?.slice(0, 80) : a.type === 'stamp' || a.type === 'label' || a.type === 'markup' ? a.text : '';
+        const sw = h('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%', backgroundColor: a.color || '#888', marginRight: '6px', verticalAlign: 'middle' } });
         p.append(h('div.list-item', {
           onclick: () => {
             const v = this.viewer;
@@ -414,7 +415,7 @@ export class Sidebar {
         }
       }
       for (const a of pg.annots) {
-        const t = a.type === 'text' ? stripHtml(a.html) : a.type === 'note' ? a.text || '' : a.type === 'stamp' ? a.text : '';
+        const t = a.type === 'text' ? plainText(a.html) : a.type === 'note' ? a.text || '' : a.type === 'stamp' ? a.text : '';
         const k = norm(t).indexOf(nq);
         if (k >= 0) hits.push({ snippet: t.slice(Math.max(0, k - 30), k + q.length + 40), at: k - Math.max(0, k - 30), annot: a });
       }
@@ -454,12 +455,6 @@ export class Sidebar {
     this.show('search');
     this.searchInput.select();
   }
-}
-
-function stripHtml(html) {
-  const d = document.createElement('div');
-  d.innerHTML = (html || '').replace(/<\/(div|p|li|tr|h1|h2)>/g, ' ');
-  return d.textContent.replace(/\s+/g, ' ').trim();
 }
 
 export { icon };

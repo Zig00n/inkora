@@ -1,5 +1,7 @@
 // Rendert HTML-Textfelder (inkl. Tabellen/Listen) als Bild – für PDF-Export, Druck und Miniaturen.
 
+import { inert } from './sicher.js';
+
 /** Absatzformate der Textfelder – Bildschirm (main.js) und Export nutzen dieselben Regeln */
 export const BLOCK_CSS = `
 .tb h1{font-size:1.7em;margin:.1em 0;font-weight:600}.tb h2{font-size:1.35em;margin:.1em 0;font-weight:600}
@@ -27,7 +29,7 @@ const TB_CSS = BLOCK_CSS + `
 
 export function textBoxStyle(a) {
   const s = { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px' };
-  if (a.bg) s.background = a.bg;
+  if (a.bg) s.backgroundColor = a.bg;
   if (a.border) s.borderColor = a.border;
   if (a.font) s.fontFamily = a.font;
   if (a.size) s.fontSize = a.size + 'px';
@@ -69,11 +71,11 @@ export function textMetrics(a) {
 export function rasterizeTextBox(a, scale) {
   return new Promise((resolve) => {
     const m = textMetrics(a), w = m.w, h = Math.max(Math.ceil((a.h || 30) * 1.1 + 8), m.h + 4);
-    const div = document.createElement('div');
+    const div = inert.createElement('div'); // nur zum Umwandeln in Text
     div.className = 'tb';
     div.innerHTML = a.html || '';
     div.style.width = Math.ceil(a.w) + 'px';
-    if (a.bg) div.style.background = a.bg;
+    if (a.bg) div.style.backgroundColor = a.bg;
     if (a.border) div.style.borderColor = a.border;
     if (a.font) div.style.fontFamily = a.font;
     if (a.size) div.style.fontSize = a.size + 'px';

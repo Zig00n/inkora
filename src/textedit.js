@@ -3,6 +3,7 @@ import { seenAt } from './draw.js';
 import { h, icon, iconBtn, menu, modal, uid, escapeHtml, numCombo } from './util.js';
 import * as ON from './schreibhilfen.js';
 import { attachGrammar, detachGrammar } from './grammar.js';
+import { cleanRichText } from './sicher.js';
 
 const FONT_CANDIDATES = ['Calibri', 'Segoe UI', 'Arial', 'Verdana', 'Times New Roman', 'Georgia', 'Cambria', 'Consolas', 'Comic Sans MS', 'Segoe Print', 'Ink Free',
   'Aptos', 'Aptos Display', 'Aptos Serif', 'Arial Black', 'Arial Narrow', 'Arial Rounded MT Bold', 'Bahnschrift', 'Baskerville Old Face', 'Bell MT', 'Book Antiqua', 'Bookman Old Style', 'Bradley Hand ITC', 'Brush Script MT', 'Calibri Light', 'Candara', 'Cascadia Code', 'Castellar', 'Century', 'Century Gothic', 'Century Schoolbook', 'Constantia', 'Cooper Black', 'Corbel', 'Courier New', 'Curlz MT', 'Ebrima', 'Elephant', 'Footlight MT Light', 'Forte', 'Franklin Gothic Medium', 'Freestyle Script', 'French Script MT', 'Gabriola', 'Garamond', 'Gill Sans MT', 'Goudy Old Style', 'Harrington', 'Impact', 'Jokerman', 'Kristen ITC', 'Leelawadee UI', 'Lucida Bright', 'Lucida Calligraphy', 'Lucida Console', 'Lucida Handwriting', 'Lucida Sans Unicode', 'Magneto', 'Microsoft Sans Serif', 'Mistral', 'Monotype Corsiva', 'MV Boli', 'Old English Text MT', 'Palace Script MT', 'Palatino Linotype', 'Papyrus', 'Perpetua', 'Ravie', 'Rockwell', 'Script MT Bold', 'Segoe Script', 'Showcard Gothic', 'Sitka Text', 'Stencil', 'Sylfaen', 'Tahoma', 'Tempus Sans ITC', 'Trebuchet MS', 'Tw Cen MT', 'Viner Hand ITC', 'Vivaldi', 'Vladimir Script',
@@ -122,6 +123,11 @@ export class TextEditor {
       if (r === 'changed') document.execCommand('insertText', false, e.data);
     };
     el.onpaste = (e) => this.onPaste(e);
+    // Markierten Text im Feld verschieben macht der Browser; alles von außen geht denselben geprüften Weg wie Einfügen
+    let own = false;
+    el.ondragstart = () => { own = true; };
+    el.ondragend = () => { own = false; };
+    el.ondrop = (e) => { if (!own && !e.dataTransfer.types.includes('Files')) this.onDrop(e); };
     el.onmousedown = (e) => this.todoClick(e);
     if (this.app.settings.grammar) attachGrammar(el, this.app.settings);
     this.syncBar();
@@ -143,7 +149,7 @@ export class TextEditor {
     if (el) {
       el.contentEditable = 'false';
       el.classList.remove('editing');
-      el.onkeydown = el.oninput = el.onpaste = el.onmousedown = el.onbeforeinput = null;
+      el.onkeydown = el.oninput = el.onpaste = el.onmousedown = el.onbeforeinput = el.ondragstart = el.ondragend = el.ondrop = null;
     }
     const clearGrow = () => { if (el) el.style.minWidth = el.style.maxWidth = ''; };
     if (a && el) {
@@ -153,7 +159,7 @@ export class TextEditor {
         page.annots = page.annots.filter((q) => q.id !== a.id);
         if (!ed.isNew) doc.pushUndo(ed.snap);
       } else {
-        a.html = cleanHtml(el.innerHTML);
+        a.html = cleanRichText(el.innerHTML, { edit: true });
         const w0 = a.w;
         // Größe an den Text anpassen (Auto-Wachsen oder Button „An Text anpassen“), mit etwas Spielraum
         const fit = !!this.app.toolOpts.text?.fit;
@@ -177,7 +183,7 @@ export class TextEditor {
     const el = this.viewer.objElement(ed.pageId, ed.annotId);
     const a = doc.pageById(ed.pageId)?.annots.find((q) => q.id === ed.annotId);
     if (!el || !a || !el.textContent.replace(/​/g, '').trim()) return;
-    a.html = cleanHtml(el.innerHTML);
+    a.html = cleanRichText(el.innerHTML, { edit: true });
     a.h = Math.max(a.h, Math.ceil(el.offsetHeight)); // gewachsener Text wird nicht abgeschnitten
     // mitwachsendes Feld: Breite mitspeichern, sonst bleibt die Startbreite (40) und der Text bricht nach dem Öffnen nach jeder Silbe um
     if (el.style.width === 'max-content') a.w = Math.max(a.w, Math.ceil(el.offsetWidth) + 2);
@@ -208,15 +214,27 @@ export class TextEditor {
     if (dx || dy) box.scrollBy({ left: dx, top: dy, behavior: 'instant' });
   }
 
-  onPaste(e) {
-    const html = e.clipboardData.getData('text/html');
-    const text = e.clipboardData.getData('text/plain');
+  /** Tabellen formatiert, sonst nur den Text einfügen. false = nichts davon dabei */
+  insertData(data) {
+    const html = data.getData('text/html'), text = data.getData('text/plain');
+    if (html && /<table/i.test(html)) document.execCommand('insertHTML', false, cleanRichText(html, { edit: true }));
+    else if (text) document.execCommand('insertText', false, text);
+    else return false;
+    return true;
+  }
+
+  onDrop(e) {
     e.preventDefault();
-    if (html && /<table/i.test(html)) {
-      document.execCommand('insertHTML', false, sanitizePasted(html));
-    } else if (text) {
-      document.execCommand(text ? 'insertText' : 'delete', false, text);
-    } else {
+    const el = this.el(), pos = document.caretPositionFromPoint?.(e.clientX, e.clientY), r = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    const node = pos ? pos.offsetNode : r?.startContainer;
+    el.focus({ preventScroll: true });
+    if (node && el.contains(node)) getSelection().collapse(node, pos ? pos.offset : r.startOffset);
+    this.insertData(e.dataTransfer);
+  }
+
+  onPaste(e) {
+    e.preventDefault();
+    if (!this.insertData(e.clipboardData)) {
       // Bild aus Zwischenablage → als Bild-Anmerkung einfügen
       const item = [...e.clipboardData.items].find((i) => i.type.startsWith('image/'));
       if (item) this.app.pasteImageFile(item.getAsFile());
@@ -244,7 +262,7 @@ export class TextEditor {
         if (!a) continue; // unter einem Bild
         viewer.doc.checkpoint();
         li.classList.toggle('done');
-        a.html = cleanHtml(tb.innerHTML);
+        a.html = cleanRichText(tb.innerHTML, { edit: true });
         viewer.redrawPage(v.id);
         return true;
       }
@@ -410,6 +428,7 @@ export class TextEditor {
     document.execCommand('styleWithCSS', false, true);
     document.execCommand('fontSize', false, '7');
     this.el().querySelectorAll('span[style*="xxx-large"], font[size="7"]').forEach((n) => {
+      if (n.localName === 'span') { n.style.fontSize = px + 'px'; return; } // fett, Farbe … stehen im selben Element
       const s = document.createElement('span');
       s.style.fontSize = px + 'px';
       s.innerHTML = n.innerHTML;
@@ -425,7 +444,7 @@ export class TextEditor {
     else this.exec('foreColor', c);
   }
 
-  /** Stil für den Text, der an der Schreibmarke als Nächstes getippt wird: leerer Span mit Nullbreite-Zeichen (cleanHtml entfernt es) */
+  /** Stil für den Text, der an der Schreibmarke als Nächstes getippt wird: leerer Span mit Nullbreite-Zeichen (cleanRichText entfernt es) */
   caretStyle(css) {
     const sel = getSelection();
     if (!sel.rangeCount) return;
@@ -746,22 +765,6 @@ export class TextEditor {
     }
     this.btn.list.classList.toggle('active', inList);
   }
-}
-
-/** Entfernt Bearbeitungs-Artefakte */
-export function cleanHtml(html) {
-  return html.replace(/​/g, '').replace(/ contenteditable="[^"]*"/g, '');
-}
-
-function sanitizePasted(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc.querySelectorAll('script,style,meta,link,iframe,object').forEach((n) => n.remove());
-  doc.querySelectorAll('*').forEach((n) => {
-    for (const at of [...n.attributes]) {
-      if (at.name.startsWith('on') || at.name === 'class' || at.name === 'id' || (at.name === 'href' && /^\s*javascript/i.test(at.value))) n.removeAttribute(at.name);
-    }
-  });
-  return doc.body.innerHTML;
 }
 
 export { escapeHtml, icon };

@@ -547,7 +547,7 @@ export class Viewer {
       } else {
         el.style.left = a.x + 'px';
         el.style.top = a.y + 'px';
-        el.style.background = a.color || '#ffd43b';
+        el.style.backgroundColor = a.color || '#ffd43b';
       }
     }
     for (const [id, el] of have) if (!keep.has(id)) el.remove();
