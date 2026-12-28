@@ -137,3 +137,27 @@ test('Sentry: Fehlerberichte und Feedback ohne Namen, Pfade und Klicks auf Dokum
   await warte(200);
   gleich(post.length, 0);
 });
+
+test('Übersetzung: alle Meldungen aus der Sicherheitsprüfung, in jeder Sprache', async () => {
+  const texte = [D.PROTECTED, 'Geschützte PDFs (Kopier- oder Druckschutz) lassen sich nicht einfügen.', 'Diese PDF ist beschädigt. Inkora kann sie anzeigen, aber nicht zuverlässig speichern.',
+    'Diese PDF hat zu viele Seiten.', 'Diese PDF ist beschädigt und lässt sich nicht öffnen.', 'Diese PDF enthält zu viele oder zu große Anhänge.',
+    'In dieser PDF sind Anhänge beschädigt. Beim Speichern gehen sie verloren.', 'Inkora darf nur Dateien öffnen, die du selbst ausgewählt hast. Wähle diese bitte über „Öffnen“.',
+    'Vorsicht bei diesem Anhang', 'Diese Datei kann Programme starten und deinem Computer schaden. Speichere sie nur, wenn du weißt, woher sie kommt.', 'Trotzdem speichern',
+    'Das nur ankreuzen, wenn du der Datei vertraust:', 'Ordner zum Öffnen', 'Ordner zum Speichern',
+    '12 Einstellungen werden übernommen. Deine aktuellen Einstellungen werden dabei ersetzt.', '12 Einstellungen und ein Hintergrundbild werden übernommen. Deine aktuellen Einstellungen werden dabei ersetzt.'];
+  const zusammen = ['Datei konnte nicht geöffnet werden: Diese PDF hat zu viele Seiten.', 'Speichern fehlgeschlagen: ' + D.PROTECTED, '„Akte.pdf“ konnte nicht eingefügt werden: Diese PDF hat zu viele Seiten.'];
+  const offen = [];
+  for (const l of ['en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'tr', 'uk', 'zh']) {
+    // jede Sprache in einem eigenen Rahmen: eingestellt wird sie einmal je Seite
+    const f = document.createElement('iframe');
+    const aus = new Promise((r) => { window.uebersetzt = r; });
+    f.srcdoc = `<script type="module">import { initI18n, t } from '/src/i18n.js'; initI18n('${l}'); parent.uebersetzt(${JSON.stringify([...texte, ...zusammen])}.map(t));</${'script'}>`;
+    document.body.append(f);
+    const r = await aus;
+    f.remove();
+    texte.forEach((x, i) => { if (r[i] === x) offen.push(l + ': ' + x); });
+    // zusammengesetzt: der hintere Teil steht übersetzt im Ganzen, der Dateiname bleibt
+    [3, 0, 3].forEach((k, i) => { const z = r[texte.length + i]; if (!z.includes(r[k]) || (i === 2 && !z.includes('Akte.pdf'))) offen.push(l + ': ' + z); });
+  }
+  gleich(offen, []);
+});
