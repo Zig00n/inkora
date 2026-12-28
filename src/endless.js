@@ -223,7 +223,7 @@ export function touches(a, b, x0, y0, x1, y1) {
  *  Passt alles auch so lesbar auf ein Blatt, kommen die gewöhnlichen Blätter zurück (area null) */
 export function tilesFor(p, [pw, ph]) {
   const plain = sheetsFor(p, [pw, ph]), c = contentBox(p, true);
-  if (!c || plain[0].k >= READABLE) return { sheets: plain, area: null };
+  if (!c || plain[0].k >= READABLE || ((c.r - c.l) / pw) * ((c.b - c.t) / ph) > 20000) return { sheets: plain, area: null };
   const U = pw - 2 * EDGE, V = ph - EDGE - FOOT, pad = 12, x0 = 0 - p.fit[0], y0 = 0 - p.fit[1], R = c.r + pad, B = c.b + pad;
   const fit = (w) => { for (let n = 1; ; n++) { const k = Math.min(1, (n * (U - GLUE) + (n > 1 ? GLUE / 2 : GLUE)) / w); if (k >= NEAR) return [n, k]; } };
   let L = c.l - pad, T = c.t - pad, [n, k] = fit(R - L);

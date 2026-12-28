@@ -420,9 +420,16 @@ export async function addAttachment(app) {
   if (files.length) { doc.markDirty(true); app.sidebar.show('attach'); toast(`${files.length} Anhang/Anhänge hinzugefügt`); }
 }
 
+/** Dateien, die beim Öffnen Programme oder Makros starten können */
+const RISKY = new Set(('exe com scr pif bat cmd ps1 psm1 vbs vbe js jse wsf wsh hta msi msp msc jar lnk url reg cpl dll sys inf scf chm hlp appx msix appxbundle msixbundle application appref-ms iso img vhd vhdx xll wll '
+  + 'docm dotm xlsm xltm xlam xlsb pptm potm ppam ppsm sldm sh bash zsh command app pkg dmg deb rpm run appimage desktop scpt workflow terminal py pyw pl rb').split(' '));
+export const isRisky = (name) => { const m = /\.([^.]+)$/.exec(name.replace(/[.\s]+$/, '')); return !!m && RISKY.has(m[1].toLowerCase()); };
+
 export async function saveAttachment(app, at) {
-  const ext = (at.name.split('.').pop() || 'bin').toLowerCase();
-  const path = await platform.pickSavePath(at.name, ext, 'Anhang', app.startDir('export'));
+  const name = at.name.replace(/[\\/:*?"<>|]/g, '_'), ext = (name.split('.').pop() || 'bin').toLowerCase();
+  if (isRisky(name) && !(await modal('Vorsicht bei diesem Anhang', h('div', {}, h('p', {}, h('b.notr', {}, at.name)), h('p', {}, 'Diese Datei kann Programme starten und deinem Computer schaden. Speichere sie nur, wenn du weißt, woher sie kommt.')),
+    [{ label: 'Abbrechen', value: false, primary: true }, { label: 'Trotzdem speichern', value: true, danger: true }]))) return;
+  const path = await platform.pickSavePath(name, ext, 'Anhang', app.startDir('export'));
   if (path) { await platform.saveBytes(path, at.data, true); toast('Gespeichert ✓'); }
 }
 
@@ -450,7 +457,7 @@ export function startRecovery(app) {
       try {
         store[d.id] = { name: d.name, path: d.path, t: Date.now(), bytes: await buildPdf(d, { overlay: false }) };
         d._recVer = d.undoStack.length + ':' + d.redoStack.length;
-        changed = true;
+        await idbSet(REC, store); // sofort: scheitert das nächste Dokument, ist dieses schon sicher
       } catch (e) { console.warn('Wiederherstellungsdaten', e); }
     }
     for (const id of Object.keys(store)) if (!app.docs.some((d) => d.id === id && d.dirty)) { delete store[id]; changed = true; }

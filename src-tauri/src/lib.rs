@@ -82,6 +82,15 @@ fn init_sentry() -> sentry::ClientInitGuard {
         e.server_name = None; // Rechnername
         // Ohne Angabe nimmt Sentry die IP der Verbindung und leitet daraus Stadt/Land ab: leere Adresse vorgeben
         e.user = Some(sentry::User { ip_address: Some(sentry::protocol::IpAddress::Exact([0, 0, 0, 0].into())), ..Default::default() });
+        // Fehlertexte nennen oft die Datei, um die es ging
+        e.message = e.message.map(|m| dateien::ohne_pfade(&m));
+        if let Some(l) = &mut e.logentry {
+            l.message = dateien::ohne_pfade(&l.message);
+            l.params.clear();
+        }
+        for x in e.exception.values.iter_mut() {
+            x.value = x.value.take().map(|v| dateien::ohne_pfade(&v));
+        }
         Some(e)
     }));
     sentry::init(("https://003d342f5d64f25059e18c5421a3a43d@o4512594584731648.ingest.de.sentry.io/4512594611077200", o))

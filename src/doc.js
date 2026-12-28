@@ -13,6 +13,11 @@ export const OCG_NAME = 'Inkora-Anmerkungen';
 export const DATA_FILE = 'inkora-anmerkungen.json';
 export const PROTECTED = 'Diese PDF ist geschützt (Kopier- oder Druckschutz). Inkora kann sie anzeigen, aber nicht speichern.';
 
+/** Grenzen für absichtlich kaputte Dateien, normale PDFs liegen weit darunter. layerTime: ms für die Ebenenliste */
+export const LIMITS = { pages: 50000, attachments: 2000, attachmentBytes: 1e9, layerTime: 2500, imagePixels: 3e8 };
+/** Steuerzeichen und unsichtbare Zeichen weg: sie können aus „…fdp.exe“ scheinbar „…exe.pdf“ machen */
+const cleanName = (n) => String(n ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').trim() || 'Anhang';
+
 export const PAPER = {
   A4: [595.28, 841.89],
   A5: [419.53, 595.28],
@@ -37,6 +42,7 @@ export class Doc {
     this.undoStack = [];
     this.redoStack = [];
     this.dirty = false;
+    this.lost = 0; // unlesbare Anhänge
     this.locked = false; // geschützte PDF: nur ansehen, speichern geht nicht
     this.outline = null;
     this.listeners = new Set();
@@ -48,9 +54,9 @@ export class Doc {
   pdfFor(p) { return this.sources.get(p.src || 'main')?.pdf; }
   ocFor(p) { return this.sources.get(p.src || 'main')?.ocConfig || null; }
 
-  static async open(file) {
+  static async open(file, opts) {
     const d = new Doc(file);
-    await d.load();
+    await d.load(opts);
     return d;
   }
 
@@ -68,9 +74,24 @@ export class Doc {
     return { id: uid(), kind: 'blank', pattern, w, h, rot: 0, annots: [], ...(grow ? { grow: true, base: [w, h] } : {}) };
   }
 
-  /** Lädt eine PDF als Quelle und liefert {src, pages, data} */
-  static async loadSource(bytes, id = uid()) {
+  /** Lädt eine PDF als Quelle und liefert {src, pages, data}. signal bricht ab.
+   *  Jede PDF bekommt ihren eigenen Hintergrundprozess: rechnet er sich an einer kaputten Datei fest, lässt er sich nur so beenden */
+  static async loadSource(bytes, id = uid(), { signal } = {}) {
+    const worker = new pdfjs.PDFWorker({ verbosity: pdfjs.VerbosityLevel.ERRORS }); // Warnungen zu kaputten Dateien können Millionen sein
+    let abort;
+    const stopped = new Promise((_, no) => { abort = () => no(new Error('Öffnen abgebrochen')); });
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort);
+    try { return await Promise.race([Doc.readSource(bytes, id, worker), stopped]); }
+    catch (e) { worker.destroy(); throw e; }
+    finally { signal?.removeEventListener('abort', abort); }
+  }
+
+  static async readSource(bytes, id, worker) {
     const pdf = await pdfjs.getDocument({
+      worker,
+      verbosity: pdfjs.VerbosityLevel.ERRORS,
+      maxImageSize: LIMITS.imagePixels,
       data: bytes.slice(),
       cMapUrl: '/pdfjs/cmaps/',
       cMapPacked: true,
@@ -79,17 +100,22 @@ export class Doc {
       iccUrl: '/pdfjs/iccs/',
       isEvalSupported: false,
     }).promise;
-    const src = { id, bytes, pdf, ocConfig: null, own: false, regen: [], locked: !!(await pdf.getMetadata().catch(() => null))?.info?.EncryptFilterName };
+    if (pdf.numPages > LIMITS.pages) throw new Error('Diese PDF hat zu viele Seiten.');
+    const src = { id, bytes, pdf, worker, ocConfig: null, own: false, regen: [], locked: !!(await pdf.getMetadata().catch(() => null))?.info?.EncryptFilterName };
 
     let hidden = null; // Anzeige ohne die eigene Ebene (aus früherem Speichern)
-    try {
-      const cfg = await pdf.getOptionalContentConfig();
+    let late;
+    const layers = pdf.getOptionalContentConfig().catch(() => null); // null: PDF ohne Ebenen
+    const cfg = await Promise.race([layers, new Promise((r) => { late = setTimeout(r, LIMITS.layerTime, 'hängt'); })]);
+    clearTimeout(late);
+    if (cfg === 'hängt') throw new Error('Diese PDF ist beschädigt und lässt sich nicht öffnen.');
+    if (cfg) {
       let found = false;
       for (const [gid, group] of cfg) {
         if (group?.name === OCG_NAME) { cfg.setVisibility(gid, false); found = true; }
       }
       if (found) hidden = cfg;
-    } catch { /* PDF ohne Ebenen */ }
+    }
 
     const n = pdf.numPages;
     const pages = new Array(n), units = new Map();
@@ -104,21 +130,24 @@ export class Doc {
     }
 
     // Gespeicherte, bearbeitbare Anmerkungen + andere Anhänge
-    let data = null;
-    const attachments = [];
+    let data = null, lost = 0, size = 0;
+    const attachments = [], tooMuch = new Error('Diese PDF enthält zu viele oder zu große Anhänge.');
     try {
       // PDF.js ≥ 6: Map mit Metadaten, Inhalt wird separat (lazy) geholt
       const att = await pdf.getAttachments();
       const entries = att instanceof Map ? [...att.entries()] : Object.entries(att || {});
+      if (entries.length > LIMITS.attachments) throw tooMuch;
       for (const [key, a] of entries) {
         let content = a.content;
         // ein kaputter Anhang darf die anderen und die Anmerkungen nicht mitreißen
         try { if (!content && pdf.getAttachmentContent) content = await pdf.getAttachmentContent(key); } catch (e) { console.warn('Anhang nicht lesbar', a.filename, e); }
-        if (!content) continue;
+        if (!content) { lost++; continue; }
+        if ((size += content.length) > LIMITS.attachmentBytes) throw tooMuch;
         if (a.filename === DATA_FILE) data = JSON.parse(new TextDecoder().decode(content));
-        else attachments.push({ name: a.filename, data: content });
+        else attachments.push({ name: cleanName(a.filename), data: content });
       }
     } catch (e) {
+      if (e === tooMuch) throw e;
       console.warn('Anhänge nicht lesbar', e);
     }
     if (data && typeof data === 'object') {
@@ -140,13 +169,14 @@ export class Doc {
         pages[i].annots = cleanCuts(annots, uid); // ältere Dateien: Unsichtbares weg, Radierspuren verkleinern
       }
     } else data = null;
-    return { src, pages, data, attachments };
+    return { src, pages, data, attachments, lost };
   }
 
-  async load() {
-    const { src, pages, data, attachments } = await Doc.loadSource(this.bytes, 'main');
+  async load(opts) {
+    const { src, pages, data, attachments, lost } = await Doc.loadSource(this.bytes, 'main', opts);
     this.sources.set('main', src);
     this.locked = src.locked;
+    this.lost = lost;
     this.pages = pages;
     this.attachments = attachments;
     if (data) {
@@ -159,10 +189,23 @@ export class Doc {
   /** Weitere PDF ins Dokument laden (Seiten werden nicht eingefügt) */
   async addPdf(bytes) {
     const { src, pages, data } = await Doc.loadSource(bytes);
-    if (src.locked) { src.pdf.loadingTask?.destroy(); throw new Error('Geschützte PDFs (Kopier- oder Druckschutz) lassen sich nicht einfügen.'); }
+    if (src.locked) { closeSource(src); throw new Error('Geschützte PDFs (Kopier- oder Druckschutz) lassen sich nicht einfügen.'); }
     this.sources.set(src.id, src);
-    if (data?.assets) Object.assign(this.assets, data.assets);
+    this.adoptAssets(pages, data?.assets);
     return pages;
+  }
+
+  /** Quelle wieder vergessen, von der keine Seite übernommen wurde */
+  dropSource(id) { const s = this.sources.get(id); if (s) { this.sources.delete(id); closeSource(s); } }
+
+  /** Bilder dieser Seiten aus from übernehmen, unter neuen Nummern: gleiche ersetzten sonst vorhandene Bilder */
+  adoptAssets(pages, from = {}) {
+    const ids = new Map();
+    for (const p of pages) for (const a of p.annots) {
+      if (!a.asset || !Object.hasOwn(from, a.asset)) continue;
+      if (!ids.has(a.asset)) { const id = uid(); ids.set(a.asset, id); this.assets[id] = from[a.asset]; }
+      a.asset = ids.get(a.asset);
+    }
   }
 
   /** Größe der Seite in pt (inkl. Drehung) */
@@ -272,8 +315,14 @@ export class Doc {
   }
 
   destroy() {
-    for (const s of this.sources.values()) (s.pdf?.loadingTask || s.pdf)?.destroy?.(); // PDF.js 6: nur noch über loadingTask
+    this.sources.forEach(closeSource);
   }
+}
+
+/** Erst PDF.js aufräumen lassen (Schriften …), dann den Hintergrundprozess beenden, auch wenn er nicht mehr antwortet */
+function closeSource(s) {
+  const done = Promise.resolve((s.pdf?.loadingTask || s.pdf)?.destroy?.()).catch(() => {}); // PDF.js 6: nur noch über loadingTask
+  Promise.race([done, new Promise((r) => setTimeout(r, 3000))]).then(() => s.worker?.destroy());
 }
 
 /** Ist die gespeicherte PDF-Seite noch die von Inkora? In einem anderen Programm gedreht, beschnitten oder

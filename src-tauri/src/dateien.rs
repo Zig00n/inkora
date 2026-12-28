@@ -139,9 +139,48 @@ pub fn markiere_fremd(pfad: &str) {
     let _ = pfad;
 }
 
+/// Pfade aus Fehlermeldungen entfernen, bevor sie verschickt werden: sie enthalten Benutzer- und Dateinamen.
+/// Lieber zu viel als zu wenig: weg ist alles bis zum nächsten Anführungszeichen oder Zeilenende
+pub fn ohne_pfade(t: &str) -> String {
+    const ORDNER: [&str; 8] = ["/Users/", "/home/", "/Volumes/", "/private/", "/mnt/", "/media/", "/run/", "/tmp/"];
+    let mut aus = String::with_capacity(t.len());
+    let mut rest = t;
+    let mut davor = ' ';
+    while let Some(c) = rest.chars().next() {
+        let b = rest.as_bytes();
+        let laufwerk = b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') && !davor.is_ascii_alphabetic();
+        if laufwerk || rest.starts_with("\\\\") || ORDNER.iter().any(|o| rest.starts_with(o)) {
+            aus.push_str("<Pfad>");
+            let ende = rest.find(|c| matches!(c, '"' | '\'' | '<' | '>' | '|' | '\r' | '\n')).unwrap_or(rest.len());
+            rest = &rest[ende..];
+            davor = ' ';
+        } else {
+            aus.push(c);
+            davor = c;
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    aus
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meldungen_ohne_pfade() {
+        for (ein, aus) in [
+            ("open \"C:\\\\Users\\\\Geheim\\\\Akte 1.pdf\" failed", "open \"<Pfad>\" failed"),
+            ("Fehler bei C:/Users/Geheim/Akte.pdf", "Fehler bei <Pfad>"),
+            ("Datei \\\\server\\Geheim\\a.pdf\nZeile 2", "Datei <Pfad>\nZeile 2"),
+            ("'/home/geheim/Akte.pdf' und '/Users/geheim/x'", "'<Pfad>' und '<Pfad>'"),
+            ("file:///media/usb/Geheim.pdf", "file://<Pfad>"),
+            ("index out of bounds: the len is 3 but the index is 5", "index out of bounds: the len is 3 but the index is 5"),
+            ("src/lib.rs:12:5 äöü 1/2 a:b", "src/lib.rs:12:5 äöü 1/2 a:b"),
+        ] {
+            assert_eq!(ohne_pfade(ein), aus);
+        }
+    }
 
     fn ordner(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("inkora-test-{}-{name}", std::process::id()));

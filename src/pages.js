@@ -193,7 +193,7 @@ export class Pages {
       h('div.pick-grid', {}, tiles)),
     [{ label: 'Abbrechen', value: false }, { label: `Nach Seite ${at} einfügen`, value: true, primary: true }]);
     if (!ok || !chosen.size) {
-      doc.sources.delete(pages[0]?.src); // nichts übernommen: Quelle wieder vergessen
+      doc.dropSource(pages[0]?.src);
       if (ok) toast('Keine Seite ausgewählt.', true);
       return;
     }
@@ -238,7 +238,7 @@ export class Pages {
         if (!doc.sources.has(key)) doc.sources.set(key, (await Doc.loadSource(cb.doc.sources.get(s).bytes, key)).src);
         p.src = key;
       }
-      Object.assign(doc.assets, cb.doc.assets);
+      doc.adoptAssets(pages, cb.doc.assets);
     }
     doc.checkpoint();
     for (const p of pages) { p.id = uid(); p.annots.forEach((a) => (a.id = uid())); }

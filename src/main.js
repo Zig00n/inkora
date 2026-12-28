@@ -175,11 +175,13 @@ class App {
     const wait = this.showLoading(f.name);
     try {
       await new Promise((r) => setTimeout(r, 30)); // Ladekreis erst anzeigen lassen
-      const loading = (async () => Doc.open({ ...f, bytes: f.bytes ?? await platform.readFile(f.path) }))();
+      const stop = new AbortController();
+      const loading = (async () => Doc.open({ ...f, bytes: f.bytes ?? await platform.readFile(f.path) }, { signal: stop.signal }))();
       const doc = await Promise.race([loading, wait.cancelled]);
-      if (!doc) { loading.then((d) => d.destroy(), () => {}); return; } // abgebrochen
+      if (!doc) { stop.abort(); loading.then((d) => d.destroy(), () => {}); return; } // abgebrochen
       this.addDoc(doc);
       if (doc.locked) toast(PROTECTED, true, 8000); // gleich sagen, nicht erst nach einer Stunde Arbeit beim Speichern
+      if (doc.lost) toast('In dieser PDF sind Anhänge beschädigt. Beim Speichern gehen sie verloren.', true, 8000);
       if (f.path) this.addRecent(f.path, f.name);
       this.resumePage(doc);
       T.track('document_opened');

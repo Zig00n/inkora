@@ -12,9 +12,17 @@ let settings = null, sentry = null, aptabase = null;
 /** Pfade (Windows, macOS, Linux) aus Texten entfernen: können Benutzer- und Dateinamen enthalten */
 // Bis zur ersten Dateiendung (Namen mit Leerzeichen), sonst bis zum nächsten Leerzeichen
 const END = String.raw`(?:[^"'<>|\r\n]*?\.[A-Za-z0-9]{1,5}(?=[\s"'<>|,;:)\]]|$)|[^\s"'<>|]*)`;
-const WIN = new RegExp(String.raw`(?<![A-Za-z])[A-Za-z]:[\\/]` + END, 'g');
+const WIN = new RegExp(String.raw`(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\(?=[^\s\\]))` + END, 'g'); // auch \\Server\Freigabe
 const UNIX = new RegExp(String.raw`(?<![\w:/])/(?:Users|home|Volumes|private|mnt|media)/` + END, 'g');
 export const scrub = (t) => (typeof t === 'string' ? t.replace(WIN, '<Pfad>').replace(UNIX, '<Pfad>') : t);
+
+/** Wo geklickt wurde, nur aus Elementnamen und Klassen: Beschriftungen und Hinweise enthalten Dateinamen, Pfade und Text aus Dokumenten */
+function where(el) {
+  const out = [];
+  for (let i = 0; el?.tagName && i < 5; i++, el = el.parentElement) out.unshift([el.tagName.toLowerCase(), ...el.classList].join('.'));
+  return out.join(' > ');
+}
+const crumb = (b, hint) => (settings?.crashReports && b.category === 'ui.click' ? { category: b.category, timestamp: b.timestamp, message: where(hint?.event?.target) } : null);
 
 function clean(e) {
   if (!settings?.crashReports) return null;
@@ -33,15 +41,18 @@ async function syncCrash() {
 }
 
 /** Sentry laden; Fehlerberichte filtert clean() trotzdem nach der Einstellung (für Feedback auch ohne Zustimmung zu Absturzberichten) */
-async function loadSentry() {
+export async function loadSentry(more = {}) {
   if (!sentry) {
     sentry = await import('@sentry/browser');
     sentry.init({
       dsn: DSN, release: 'inkora@' + VERSION, sendDefaultPii: false,
       environment: import.meta.env.DEV ? 'development' : 'production',
-      beforeSend: clean, beforeBreadcrumb: (b) => (b.category === 'ui.click' ? b : null),
+      beforeSend: clean, beforeBreadcrumb: crumb,
       integrations: (all) => all.filter((i) => i.name !== 'BrowserSession'), // keine Start-Meldungen: nur bei Fehlern senden
+      ...more, // Tests: eigener Versand
     });
+    // beforeSend läuft nicht für Feedback: hier geht nur mit, was das Fenster verspricht
+    sentry.addEventProcessor((e) => { if (e.type === 'feedback') { delete e.breadcrumbs; delete e.extra; delete e.tags; } return e; });
     sentry.setUser({ ip_address: '0.0.0.0' }); // keine IP speichern, auch nicht beim Feedback
   }
   return sentry;

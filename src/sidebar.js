@@ -144,7 +144,6 @@ export class Sidebar {
     for (const b of list) {
       const i = doc.pageIndex(b.pageId);
       p.append(h('div.list-item', {
-        title: b.title,
         onclick: () => this.viewer.scrollToPage(i),
         ondblclick: () => this.renameBookmark(b),
         oncontextmenu: (e) => {
@@ -154,7 +153,7 @@ export class Sidebar {
             { label: 'Löschen', icon: 'Trash2', onclick: () => { doc.bookmarks = doc.bookmarks.filter((x) => x !== b); doc.markDirty(true); this.renderBookmarks(); } },
           ]);
         },
-      }, icon('Bookmark'), ' ', b.title, h('small', {}, `  S. ${i + 1}`)));
+      }, icon('Bookmark'), ' ', h('span.notr', { title: b.title }, b.title), h('small', {}, `  S. ${i + 1}`)));
     }
   }
 
@@ -178,7 +177,7 @@ export class Sidebar {
             { label: 'Entfernen', icon: 'Trash2', onclick: () => { doc.attachments = doc.attachments.filter((x) => x !== at); doc.markDirty(true); this.renderAttach(); } },
           ]);
         },
-      }, icon('Paperclip'), ' ', at.name, h('small', {}, `  ${kb} KB`)));
+      }, icon('Paperclip'), ' ', h('span.notr', {}, at.name), h('small', {}, `  ${kb} KB`)));
     }
   }
 

@@ -132,7 +132,8 @@ const part = (x) => { const r = lookup(x.trim()); return r == null ? x : x.repla
 /** Genauer Text, Regel (mit übersetzten Platzhaltern) oder Präfix/Suffix wie „Speichern fehlgeschlagen: …“ */
 function lookup(t) {
   if (t.startsWith('✓ ')) { const r = lookup(t.slice(2)); return r && '✓ ' + r; } // ausgewählter Menüpunkt
-  let r = L.strings[t];
+  let r = Object.hasOwn(L.strings, t) ? L.strings[t] : null;
+  if (r == null && t.length > 1000) return null; // so lang ist nur Text aus Dateien, an dem die Regeln minutenlang suchen könnten
   if (r == null) RULE_PATTERNS.some((re, i) => re.test(t) && L.rules[i] != null && ((r = t.replace(re, (...m) => L.rules[i].replace(/\$(\d)/g, (_, k) => part(m[k] ?? '')))), true));
   if (r == null) {
     const p = L.pre.find((k) => t.startsWith(k) && t.length > k.length);

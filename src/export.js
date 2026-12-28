@@ -3,7 +3,7 @@ import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFSt
 import { OCG_NAME, DATA_FILE, PROTECTED, pdfjs, PAPER } from './doc.js';
 import { removeAttachments, safeAttachmentNames, numberPages, sweep } from './aufraeumen.js';
 import { fittedPage, rasterRegions, sheetsFor, tilesFor, touches } from './endless.js';
-import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, minWidth, bbox, arrowGeom } from './draw.js';
+import { drawPageAnnots, loadImages, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, minWidth, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
 import { viewportTransform, mMul, mInv } from './util.js';
 import { t } from './i18n.js';
@@ -79,14 +79,7 @@ async function embedCanvas(pdfDoc, c) {
   return ctx.register(ctx.stream(zc, { ...base, ColorSpace: 'DeviceRGB', SMask: smask }));
 }
 
-function waitImages(doc, page) {
-  const ids = page.annots.filter((a) => a.type === 'image').map((a) => a.asset);
-  return Promise.all(ids.map((id) => new Promise((res) => {
-    const img = new Image();
-    img.onload = img.onerror = res;
-    img.src = doc.assets[id];
-  })));
-}
+const waitImages = (doc, page) => loadImages(doc, page.annots.filter((a) => a.type === 'image').map((a) => a.asset));
 
 /** Entfernt Inkora-Overlays eines früheren Speicherns. Nur wenn die Datei auch die bearbeitbaren Daten dazu hat (own), denn dann werden sie
  *  neu gezeichnet. Sonst (flacher Export, Anhang von einem anderen Programm entfernt) sind sie der Inhalt selbst und werden fester Teil der Seite */

@@ -1,17 +1,26 @@
 // Zeichnen von Anmerkungen auf Canvas + Treffertest + Geometrie.
 
-const imgCache = new Map(); // assetId -> HTMLImageElement
+const imgCache = new WeakMap(); // Dokument -> Map(Bildnummer -> { src, img }): dieselbe Nummer kann in zwei Dokumenten vorkommen
 
-export function getImage(doc, assetId, onLoad) {
-  let img = imgCache.get(assetId);
-  if (!img) {
-    img = new Image();
-    img.onload = () => onLoad?.();
-    img.src = doc.assets[assetId];
-    imgCache.set(assetId, img);
+function cached(doc, id) {
+  let m = imgCache.get(doc);
+  if (!m) imgCache.set(doc, (m = new Map()));
+  const src = doc.assets[id];
+  let e = m.get(id);
+  if (e?.src !== src || !e) {
+    m.set(id, (e = { src, img: new Image() }));
+    if (src) e.img.src = src;
   }
-  return img.complete && img.naturalWidth ? img : null;
+  return e.img;
 }
+export function getImage(doc, assetId, onLoad) {
+  const img = cached(doc, assetId);
+  if (img.complete && img.naturalWidth) return img;
+  if (onLoad) img.addEventListener('load', () => onLoad(), { once: true });
+  return null;
+}
+/** Wartet, bis diese Bilder zum Zeichnen bereit sind */
+export const loadImages = (doc, ids) => Promise.all([...new Set(ids)].map((id) => cached(doc, id).decode().catch(() => {})));
 
 export const PATTERNS = {
   blank: 'Leer',
@@ -93,7 +102,10 @@ function endlessShapes(pattern, B, [ax, ay] = [0, 0], gap = 0) {
   const row = (y, c, lw) => lines.push({ x1: B.x, y1: y, x2: B.x + B.w, y2: y, c, lw });
   const col = (x, c, lw) => lines.push({ x1: x, y1: B.y, x2: x, y2: B.y + B.h, c, lw });
   const edge = (x, c, lw) => { if (x - ax >= B.x && x - ax <= B.x + B.w) col(x - ax, c, lw); }; // Randlinie
-  const grid = (sx, sy, r, c) => { const Y = ys(sy, sx); for (const x of xs(sx, sx)) for (const y of Y) dots.push({ x, y, r, c }); };
+  const grid = (sx, sy, r, c) => {
+    while ((B.w / sx) * (B.h / sx) > 2e6) sx *= 2; // riesige Seiten: nicht mehr Punkte, als ein PDF-Programm noch zeichnet
+    const Y = ys(sy, sx); for (const x of xs(sx, sx)) for (const y of Y) dots.push({ x, y, r, c });
+  };
   if (pattern && typeof pattern === 'object') {
     const c = pattern.color || light, lw = +pattern.lw || 0.6, step = Math.max(2, +pattern.step || 8) * mm, first = (+pattern.top || 0) * mm || step;
     if (pattern.type === 'grid') for (const x of xs(step, step)) col(x, c, lw);
@@ -169,10 +181,12 @@ function centerline(pts) {
     const l = out[out.length - 1];
     if (Math.hypot(x - l[0], y - l[1]) > 0.05) out.push([x, y, p]);
   };
-  let s = P[0];
+  let s = P[0], len = 0;
+  for (let i = 1; i < P.length; i++) len += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+  const fine = Math.max(0.6, len / 20000); // Striche über 4 m Länge gröber, sonst rechnet sich die App an einem fest
   for (let i = 1; i < P.length - 1; i++) {
     const c = P[i], e = [(c[0] + P[i + 1][0]) / 2, (c[1] + P[i + 1][1]) / 2, (c[2] + P[i + 1][2]) / 2];
-    const n = Math.max(2, Math.ceil((Math.hypot(c[0] - s[0], c[1] - s[1]) + Math.hypot(e[0] - c[0], e[1] - c[1])) / 0.6));
+    const n = Math.max(2, Math.ceil((Math.hypot(c[0] - s[0], c[1] - s[1]) + Math.hypot(e[0] - c[0], e[1] - c[1])) / fine));
     for (let k = 1; k <= n; k++) {
       const t = k / n, u = 1 - t;
       add(u * u * s[0] + 2 * u * t * c[0] + t * t * e[0], u * u * s[1] + 2 * u * t * c[1] + t * t * e[1], u * s[2] + t * e[2]);
@@ -905,7 +919,7 @@ export function bakeCut(a) {
   const gone = (x, y) => ring.every(([dx, dy]) => cov(x + dx, y + dy));
   const step = Math.max(hw / 3, 0.05);
   const dead = (p, q) => {
-    const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step);
+    const n = Math.min(5000, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
     for (let k = 0; k <= n; k++) { const t = n ? k / n : 0; if (!gone(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)) return false; }
     return true;
   };
