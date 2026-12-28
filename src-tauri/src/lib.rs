@@ -1,9 +1,12 @@
+mod dateien;
 mod haptics;
 
-use std::path::PathBuf;
+use dateien::Freigaben;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, State, Window};
+use tauri_plugin_dialog::{DialogExt, FilePath};
 
 /// macOS reicht zu öffnende Dateien als Ereignis. Some(liste) = Oberfläche noch nicht bereit, sammeln.
 struct PendingFiles(Mutex<Option<Vec<String>>>);
@@ -84,22 +87,85 @@ fn init_sentry() -> sentry::ClientInitGuard {
     sentry::init(("https://003d342f5d64f25059e18c5421a3a43d@o4512594584731648.ingest.de.sentry.io/4512594611077200", o))
 }
 
-fn pdf_args(args: impl Iterator<Item = String>) -> Vec<String> {
-    args.filter(|a| a.to_lowercase().ends_with(".pdf")).collect()
+/// PDF-Pfade aus Startargumenten, vollständig (sonst gälten sie nur im Ordner des Aufrufs)
+fn pdf_args(args: impl Iterator<Item = String>, ordner: &Path) -> Vec<String> {
+    args.filter(|a| a.to_lowercase().ends_with(".pdf")).map(|a| ordner.join(a).to_string_lossy().into_owned()).collect()
+}
+
+/// Meldung der Dateibefehle für Pfade, die der Nutzer nie gewählt hat (platform.js kennt sie)
+const NICHT_FREIGEGEBEN: &str = "nicht freigegeben";
+
+/// Vom Nutzer gewählter Pfad: freigeben und so liefern, wie die Oberfläche ihn anzeigt
+fn gewaehlt(frei: &Freigaben, pfade: Vec<FilePath>) -> Vec<String> {
+    let l: Vec<String> = pfade.into_iter().filter_map(|p| p.simplified().into_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect();
+    frei.erlaube(&l);
+    l
+}
+
+/// Startordner eines Dialogs mit den Trennzeichen des Systems
+fn start_ordner(dir: Option<PathBuf>) -> Option<PathBuf> {
+    dir.map(|d| d.components().collect::<PathBuf>()).filter(|d| !d.as_os_str().is_empty())
+}
+
+/// „Öffnen“-Dialog für PDFs. Er läuft hier und nicht in der Oberfläche: nur was der Nutzer darin wählt, ist danach lesbar.
+#[tauri::command]
+async fn pick_open(window: Window, frei: State<'_, Freigaben>, dir: Option<PathBuf>, filter: String) -> Result<Vec<String>, String> {
+    let mut d = window.dialog().file().add_filter(filter, &["pdf"]);
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        d = d.set_parent(&window);
+    }
+    if let Some(o) = start_ordner(dir) {
+        d = d.set_directory(o);
+    }
+    Ok(gewaehlt(&frei, d.blocking_pick_files().unwrap_or_default()))
+}
+
+/// „Speichern unter“-Dialog. None = abgebrochen
+#[tauri::command]
+async fn pick_save(window: Window, frei: State<'_, Freigaben>, dir: Option<PathBuf>, name: String, filter: String, ext: String) -> Result<Option<String>, String> {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default().to_string();
+    let mut d = window.dialog().file().set_parent(&window).add_filter(filter, &[ext.as_str()]).set_file_name(name);
+    if let Some(o) = start_ordner(dir) {
+        d = d.set_directory(o);
+    }
+    Ok(gewaehlt(&frei, d.blocking_save_file().into_iter().collect()).pop())
+}
+
+/// Ordner wählen (fester Startordner in den Einstellungen); gibt keine Dateien frei
+#[tauri::command]
+async fn pick_folder(window: Window, dir: Option<PathBuf>) -> Result<Option<String>, String> {
+    let mut d = window.dialog().file();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        d = d.set_parent(&window);
+    }
+    if let Some(o) = start_ordner(dir) {
+        d = d.set_directory(o);
+    }
+    Ok(d.blocking_pick_folder().and_then(|p| p.simplified().into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// Beim ersten Start nach dem Update: „Zuletzt geöffnet“ bleibt ohne neue Auswahl nutzbar
+#[tauri::command]
+fn import_recent(frei: State<Freigaben>, paths: Vec<String>) {
+    frei.uebernehmen(&paths);
 }
 
 /// Liest eine Datei und gibt die Bytes ohne JSON-Umweg zurück (schnell auch bei großen PDFs).
 #[tauri::command]
-fn read_file(path: String) -> Result<Response, String> {
+fn read_file(frei: State<Freigaben>, path: String) -> Result<Response, String> {
+    if !frei.darf_lesen(&path) {
+        return Err(NICHT_FREIGEGEBEN.into());
+    }
     std::fs::read(&path)
         .map(Response::new)
         .map_err(|e| format!("Datei konnte nicht gelesen werden: {e}"))
 }
 
-/// Schreibt Bytes (roher Request-Body) in die Datei aus dem Header "x-path".
-/// Erst in eine Temp-Datei, dann umbenennen, damit ein Absturz nie eine halbe PDF hinterlässt.
+/// Schreibt Bytes (roher Request-Body) in die Datei aus dem Header "x-path". "x-foreign": Inhalt stammt aus einer PDF (Anhang).
 #[tauri::command]
-fn write_file(request: Request<'_>) -> Result<(), String> {
+fn write_file(frei: State<Freigaben>, request: Request<'_>) -> Result<(), String> {
     let path = request
         .headers()
         .get("x-path")
@@ -109,12 +175,14 @@ fn write_file(request: Request<'_>) -> Result<(), String> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Ungültige Daten".into());
     };
-    let tmp = format!("{path}.inkora-tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Speichern fehlgeschlagen (Datei evtl. in anderem Programm geöffnet): {e}")
-    })
+    if !frei.darf_schreiben(&path) {
+        return Err(NICHT_FREIGEGEBEN.into());
+    }
+    dateien::schreibe(&path, bytes).map_err(|e| format!("Speichern fehlgeschlagen (Datei evtl. in anderem Programm geöffnet): {e}"))?;
+    if request.headers().contains_key("x-foreign") {
+        dateien::markiere_fremd(&path);
+    }
+    Ok(())
 }
 
 /// Windows-Einstellungsseite „Stift und Windows Ink“ (obere Stifttaste wird dort belegt)
@@ -220,8 +288,10 @@ fn shell_new_machine(on: bool) -> Result<bool, String> {
 
 /// PDF-Pfad, mit dem die App gestartet wurde (Doppelklick im Explorer / "Öffnen mit").
 #[tauri::command]
-fn startup_files(pending: tauri::State<PendingFiles>) -> Vec<String> {
-    let mut files = pdf_args(std::env::args().skip(1));
+fn startup_files(pending: State<PendingFiles>, frei: State<Freigaben>) -> Vec<String> {
+    // args_os: ein Name mit ungültigen Zeichen würde args() abstürzen lassen
+    let mut files = pdf_args(std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()), &std::env::current_dir().unwrap_or_default());
+    frei.erlaube(&files);
     files.extend(pending.0.lock().unwrap().take().unwrap_or_default());
     files
 }
@@ -304,6 +374,15 @@ fn linux_pen(app: &tauri::App) {
     });
 }
 
+/// Adressen, unter denen Tauri die Oberfläche ausliefert (Windows http(s)://tauri.localhost, sonst tauri://localhost) bzw. der Entwicklungsserver
+fn eigene_seite(u: &tauri::Url) -> bool {
+    match (u.scheme(), u.host_str()) {
+        ("tauri", _) | ("http" | "https", Some("tauri.localhost")) => true,
+        ("http", Some("localhost")) => cfg!(debug_assertions) && u.port() == Some(5173),
+        _ => false,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _sentry = init_sentry(); // hält den Berichts-Client bis zum Ende offen
@@ -323,16 +402,19 @@ pub fn run() {
     }
     if tabs && !cfg!(target_os = "macos") {
         // Zweiter Start (z. B. Doppelklick auf PDF): Dateien an das offene Fenster geben, dort als Tab öffnen
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-            let _ = app.emit("open-files", pdf_args(args.into_iter().skip(1)));
+            let files = pdf_args(args.into_iter().skip(1), Path::new(&cwd));
+            app.state::<Freigaben>().erlaube(&files);
+            let _ = app.emit("open-files", files);
         }));
     }
     builder
         .manage(PendingFiles(Mutex::new(Some(Vec::new()))))
+        .manage(Freigaben::new(app_dir().map(|d| d.join("freigegeben.txt"))))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -346,19 +428,25 @@ pub fn run() {
             // Hauptfenster hier statt aus der Konfiguration ("create": false): nur so darf die Seite die
             // Zwischenablage lesen (Rechtsklick → Einfügen von Bildern aus anderen Programmen)
             let cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("Fenster „main“ fehlt in tauri.conf.json");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.enable_clipboard_access().build()?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+                .enable_clipboard_access()
+                // Im Fenster läuft nur Inkora selbst: keine fremde Seite, auch nicht durch einen hineingezogenen Link
+                .on_navigation(|u| u.scheme() == "about" || eigene_seite(u))
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .build()?;
             #[cfg(target_os = "linux")]
             linux_pen(app);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, shell_new_machine, set_menu_texts, haptics::pen_haptic])
+        .invoke_handler(tauri::generate_handler![pick_open, pick_save, pick_folder, import_recent, read_file, write_file, startup_files, set_open_mode, set_crash_reports, test_crash, open_pen_settings, set_new_template, shell_new_machine, set_menu_texts, haptics::pen_haptic])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Inkora")
         .run(|_app, _event| {
             // macOS: Doppelklick auf eine PDF / „Öffnen mit“
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = _event {
-                let files = pdf_args(urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()));
+                let files = pdf_args(urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()), Path::new("/"));
+                _app.state::<Freigaben>().erlaube(&files);
                 let state = _app.state::<PendingFiles>();
                 let mut pending = state.0.lock().unwrap();
                 match pending.as_mut() {

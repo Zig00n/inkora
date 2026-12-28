@@ -1,7 +1,7 @@
 // Inkora – Hauptmodul
 import { isMac, h, icon, iconBtn, menu, modal, toast, uid, clamp, numCombo, keyCombo, colorPicker, isWebKitGTK } from './util.js';
 import * as platform from './platform.js';
-import { Doc } from './doc.js';
+import { Doc, PROTECTED } from './doc.js';
 import { Viewer } from './viewer.js';
 import { Input, DRAW_TOOLS, TEXT_TOOLS, stampText } from './input.js';
 import * as F from './features.js';
@@ -150,6 +150,7 @@ class App {
     document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = Date.now(); else if (hidAt && Date.now() - hidAt > 20000) setTimeout(wake, 300); });
     window.__inkoraHasDirty = () => this.docs.some((d) => d.dirty);
     platform.onCloseRequested(() => this.confirmQuit());
+    await platform.importRecent(this.getRecent().map((r) => r.path));
     await platform.onOpenFiles((f) => this.openFile(f));
     for (const f of await platform.startupFiles()) await this.openFile(f);
     platform.setOpenMode(this.settings.openMode || 'tabs');
@@ -178,12 +179,13 @@ class App {
       const doc = await Promise.race([loading, wait.cancelled]);
       if (!doc) { loading.then((d) => d.destroy(), () => {}); return; } // abgebrochen
       this.addDoc(doc);
+      if (doc.locked) toast(PROTECTED, true, 8000); // gleich sagen, nicht erst nach einer Stunde Arbeit beim Speichern
       if (f.path) this.addRecent(f.path, f.name);
       this.resumePage(doc);
       T.track('document_opened');
     } catch (e) {
       console.error(e);
-      toast(e?.name === 'PasswordException' ? 'Passwortgeschützte PDFs werden noch nicht unterstützt.' : 'Datei konnte nicht geöffnet werden: ' + (e.message || e), true, 5000);
+      toast(e?.name === 'PasswordException' ? 'Passwortgeschützte PDFs werden noch nicht unterstützt.' : e === platform.NOT_ALLOWED ? 'Inkora darf nur Dateien öffnen, die du selbst ausgewählt hast. Wähle diese bitte über „Öffnen“.' : 'Datei konnte nicht geöffnet werden: ' + (e.message || e), true, 5000);
       return false;
     } finally { wait.close(); }
   }
@@ -368,7 +370,7 @@ class App {
     clearTimeout(doc.autosaveT);
     const s = this.settings;
     const mode = autosaveMode(s);
-    if (mode === 'off' || !doc.dirty || !doc.path || doc.path.startsWith('download:') || !platform.isTauri) return;
+    if (mode === 'off' || !doc.dirty || doc.locked || !doc.path || doc.path.startsWith('download:') || !platform.isTauri) return;
     doc.autosaveT = setTimeout(() => {
       if (!this.docs.includes(doc) || !doc.dirty) return;
       if (this.input.drag) return this.scheduleAutosave(doc); // nicht mitten im Strich; offene Textfelder speichert save() mit
@@ -460,6 +462,7 @@ class App {
   /* ================= Speichern / Drucken ================= */
   async save(doc = this.doc, saveAs = false, flatten = false, quiet = false) {
     if (!doc) return false;
+    if (doc.locked) { if (!quiet) toast(PROTECTED, true, 6000); return false; }
     if (this.viewer?.editing) { if (quiet) this.text.flush(doc); else this.text.finish(); } // automatisch: Textfeld bleibt offen
     if (flatten && !(await F.askEndless(this, doc))) return false;
     let path = flatten ? null : doc.path;
@@ -496,6 +499,7 @@ class App {
       this.renderTabs();
       return true;
     } catch (e) {
+      if (e === platform.NOT_ALLOWED && !saveAs) { status.textContent = ''; return quiet ? false : this.save(doc, true, flatten); } // Datei nie selbst gewählt: Speicherort erfragen
       console.error(e);
       status.textContent = '';
       toast('Speichern fehlgeschlagen: ' + (e.message || e), true, 6000);

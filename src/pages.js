@@ -3,7 +3,7 @@ import { uid, menu, toast, h, modal } from './util.js';
 import * as platform from './platform.js';
 import { fileWord, t as tr } from './i18n.js';
 import { buildPdf, renderFullPage } from './export.js';
-import { Doc, PAPER, PAGE_SIZES } from './doc.js';
+import { Doc, PAPER, PAGE_SIZES, PROTECTED } from './doc.js';
 import { endlessSplit } from './features.js';
 import { shiftAnnot, thumbBox } from './endless.js';
 
@@ -207,17 +207,19 @@ export class Pages {
   async extract(indices, flatten = false) {
     const doc = this.doc;
     if (!doc || !indices.length) return;
-    const sub = Object.create(Object.getPrototypeOf(doc));
-    Object.assign(sub, doc, { pages: indices.map((i) => doc.pages[i]), attachments: [] }); // Lesezeichen der gewählten Seiten bleiben
+    if (doc.locked) return toast(PROTECTED, true, 6000);
     const set = this.app.settings;
     const name = doc.name.replace(/\.pdf$/i, '') + (set.exportNamePages !== false ? ` (${fileWord(indices.length > 1 ? 'Seiten' : 'Seite')} ${indices.map((i) => i + 1).join(', ')})` : '') + (flatten && set.exportNameFlat !== false ? ` (${fileWord('flach')})` : '') + '.pdf';
     const path = await platform.pickSavePath(name.length > 120 ? tr('Auszug') + '.pdf' : name, 'pdf', 'PDF-Dokument', this.app.startDir('export'));
     if (!path) return;
-    await platform.saveBytes(path, await buildPdf(sub, { flatten, scale: this.app.settings.exportScale, split: endlessSplit(this.app), tiles: this.app.settings.endlessTiles }));
+    try {
+      await platform.saveBytes(path, await buildPdf(await extractDoc(doc, indices), { flatten, scale: this.app.settings.exportScale, split: endlessSplit(this.app), tiles: this.app.settings.endlessTiles }));
+    } catch (e) { console.error(e); return toast('Speichern fehlgeschlagen: ' + (e.message || e), true, 6000); }
     toast(flatten ? 'Exportiert ✓' : 'Seiten extrahiert ✓');
   }
 
   copyPages(indices) {
+    if (this.doc.locked) return toast('Geschützte PDFs (Kopier- oder Druckschutz) lassen sich nicht einfügen.', true, 6000);
     this.app.pageClipboard = { doc: this.doc, pages: structuredClone(indices.map((i) => this.doc.pages[i])) };
     toast(`${indices.length} Seite(n) kopiert`);
   }
@@ -266,4 +268,30 @@ export class Pages {
       { label: 'Kopierte Seiten einfügen', icon: 'ClipboardPaste', disabled: !this.app.pageClipboard, onclick: () => this.pastePages(at) },
     ]);
   }
+}
+
+/** Teil-Dokument aus den Seiten indices, zum Speichern. Das offene Dokument bleibt unverändert */
+export async function extractDoc(doc, indices) {
+  const sub = Object.create(Object.getPrototypeOf(doc)), assets = { ...doc.assets };
+  // Zugeschnittene Bilder: der abgeschnittene Teil soll nicht unbemerkt mit weitergegeben werden
+  const cropped = async (a) => {
+    if (a.type !== 'image' || !a.crop) return a;
+    const { crop, ...rest } = a, asset = uid();
+    assets[asset] = await cropImage(doc.assets[a.asset], crop);
+    return { ...rest, asset };
+  };
+  const pages = [];
+  for (const i of indices) { const p = doc.pages[i]; pages.push(p.annots.some((a) => a.crop) ? { ...p, annots: await Promise.all(p.annots.map(cropped)) } : p); }
+  return Object.assign(sub, doc, { pages, assets, attachments: [] }); // Lesezeichen der gewählten Seiten bleiben
+}
+
+/** Nur den Ausschnitt { x, y, w, h } (Anteile 0–1) eines Bildes als eigenes Bild */
+async function cropImage(url, c) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const W = img.naturalWidth, H = img.naturalHeight, x = Math.round(c.x * W), y = Math.round(c.y * H), cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round((c.x + c.w) * W) - x); cv.height = Math.max(1, Math.round((c.y + c.h) * H) - y);
+  cv.getContext('2d').drawImage(img, -x, -y);
+  return /^data:image\/jpe?g/i.test(url) ? cv.toDataURL('image/jpeg', 0.93) : cv.toDataURL('image/png');
 }

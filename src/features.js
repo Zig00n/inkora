@@ -423,7 +423,7 @@ export async function addAttachment(app) {
 export async function saveAttachment(app, at) {
   const ext = (at.name.split('.').pop() || 'bin').toLowerCase();
   const path = await platform.pickSavePath(at.name, ext, 'Anhang', app.startDir('export'));
-  if (path) { await platform.saveBytes(path, at.data); toast('Gespeichert ✓'); }
+  if (path) { await platform.saveBytes(path, at.data, true); toast('Gespeichert ✓'); }
 }
 
 /* ---------- Automatisch wiederherstellen ---------- */
@@ -446,7 +446,7 @@ export function startRecovery(app) {
     const store = (await idbGet(REC)) || {};
     let changed = false;
     for (const d of app.docs) {
-      if (!d.dirty || d._recVer === d.undoStack.length + ':' + d.redoStack.length) continue;
+      if (!d.dirty || d.locked || d._recVer === d.undoStack.length + ':' + d.redoStack.length) continue;
       try {
         store[d.id] = { name: d.name, path: d.path, t: Date.now(), bytes: await buildPdf(d, { overlay: false }) };
         d._recVer = d.undoStack.length + ':' + d.redoStack.length;

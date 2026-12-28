@@ -11,6 +11,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export const OCG_NAME = 'Inkora-Anmerkungen';
 export const DATA_FILE = 'inkora-anmerkungen.json';
+export const PROTECTED = 'Diese PDF ist geschützt (Kopier- oder Druckschutz). Inkora kann sie anzeigen, aber nicht speichern.';
 
 export const PAPER = {
   A4: [595.28, 841.89],
@@ -36,6 +37,7 @@ export class Doc {
     this.undoStack = [];
     this.redoStack = [];
     this.dirty = false;
+    this.locked = false; // geschützte PDF: nur ansehen, speichern geht nicht
     this.outline = null;
     this.listeners = new Set();
   }
@@ -77,7 +79,7 @@ export class Doc {
       iccUrl: '/pdfjs/iccs/',
       isEvalSupported: false,
     }).promise;
-    const src = { id, bytes, pdf, ocConfig: null, own: false, regen: [] };
+    const src = { id, bytes, pdf, ocConfig: null, own: false, regen: [], locked: !!(await pdf.getMetadata().catch(() => null))?.info?.EncryptFilterName };
 
     let hidden = null; // Anzeige ohne die eigene Ebene (aus früherem Speichern)
     try {
@@ -110,7 +112,8 @@ export class Doc {
       const entries = att instanceof Map ? [...att.entries()] : Object.entries(att || {});
       for (const [key, a] of entries) {
         let content = a.content;
-        if (!content && pdf.getAttachmentContent) content = await pdf.getAttachmentContent(key);
+        // ein kaputter Anhang darf die anderen und die Anmerkungen nicht mitreißen
+        try { if (!content && pdf.getAttachmentContent) content = await pdf.getAttachmentContent(key); } catch (e) { console.warn('Anhang nicht lesbar', a.filename, e); }
         if (!content) continue;
         if (a.filename === DATA_FILE) data = JSON.parse(new TextDecoder().decode(content));
         else attachments.push({ name: a.filename, data: content });
@@ -143,6 +146,7 @@ export class Doc {
   async load() {
     const { src, pages, data, attachments } = await Doc.loadSource(this.bytes, 'main');
     this.sources.set('main', src);
+    this.locked = src.locked;
     this.pages = pages;
     this.attachments = attachments;
     if (data) {
@@ -155,6 +159,7 @@ export class Doc {
   /** Weitere PDF ins Dokument laden (Seiten werden nicht eingefügt) */
   async addPdf(bytes) {
     const { src, pages, data } = await Doc.loadSource(bytes);
+    if (src.locked) { src.pdf.loadingTask?.destroy(); throw new Error('Geschützte PDFs (Kopier- oder Druckschutz) lassen sich nicht einfügen.'); }
     this.sources.set(src.id, src);
     if (data?.assets) Object.assign(this.assets, data.assets);
     return pages;

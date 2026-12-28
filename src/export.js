@@ -1,6 +1,7 @@
 // Speichern als PDF (Anmerkungen sichtbar in jedem PDF-Programm + bearbeitbar in Inkora) und Drucken.
 import { PDFDocument, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream, PDFRef, StandardFonts, rgb, decodePDFRawStream } from 'pdf-lib';
-import { OCG_NAME, DATA_FILE, pdfjs, PAPER } from './doc.js';
+import { OCG_NAME, DATA_FILE, PROTECTED, pdfjs, PAPER } from './doc.js';
+import { removeAttachments, safeAttachmentNames, numberPages, sweep } from './aufraeumen.js';
 import { fittedPage, rasterRegions, sheetsFor, tilesFor, touches } from './endless.js';
 import { drawPageAnnots, patternShapes, drawPattern, isHl, inkPolys, fillAlpha, isVector, layerOf, stacks, minWidth, bbox, arrowGeom } from './draw.js';
 import { drawObjects } from './rasterize.js';
@@ -91,13 +92,14 @@ function waitImages(doc, page) {
  *  neu gezeichnet. Sonst (flacher Export, Anhang von einem anderen Programm entfernt) sind sie der Inhalt selbst und werden fester Teil der Seite */
 function stripOldOverlay(pdfDoc, page, own) {
   const ctx = pdfDoc.context, images = new Set();
-  let all = false; // bis 0.4.2 stand nicht dabei, welche Bilder dazugehören: dann alle eigenen
+  let found = false, all = false; // all: bis 0.4.2 stand nicht dabei, welche Bilder dazugehören: dann alle eigenen
   const contents = page.node.Contents();
   if (contents instanceof PDFArray) {
     for (let i = contents.size() - 1; i >= 0; i--) {
       const ref = contents.get(i);
       const s = ctx.lookup(ref);
       if ((s instanceof PDFRawStream || s instanceof PDFStream) && s.dict.get(MARK)) {
+        found = true;
         if (!own) { keepOverlay(ctx, ref, s); continue; }
         const list = s.dict.lookupMaybe(IMAGES, PDFArray);
         if (list) for (const name of list.asArray()) images.add(name); else all = true;
@@ -107,6 +109,7 @@ function stripOldOverlay(pdfDoc, page, own) {
     }
   }
   if (!own) return;
+  if (!found) return cutMerged(ctx, page.node, contents);
   // alte Overlay-Bilder entfernen
   const res = page.node.Resources();
   const xo = res?.lookupMaybe(PDFName.of('XObject'), PDFDict);
@@ -123,32 +126,30 @@ function stripOldOverlay(pdfDoc, page, own) {
   }
 }
 
+const toText = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s; };
+
+/** Ein anderes Programm hat die Inhalte der Seite zusammengelegt, die Kennzeichen sind weg: die eigene Ebene aus den Zeichenbefehlen schneiden,
+ *  sonst bliebe Gelöschtes in anderen PDF-Programmen sichtbar */
+function cutMerged(ctx, node, contents) {
+  const dict = (key) => { const d = node.Resources()?.lookup(PDFName.of(key)); return d instanceof PDFDict ? d : null; };
+  const name = (o) => { const n = o instanceof PDFDict && o.lookup(PDFName.of('Name')); return n?.decodeText?.(); };
+  const layers = (dict('Properties')?.entries() || []).filter(([, v]) => name(ctx.lookup(v)) === OCG_NAME).map(([k]) => k.asString().replace(/[^\w/]/g, '\\$&'));
+  const parts = (contents instanceof PDFArray ? contents.asArray() : [contents]).map((r) => ctx.lookup(r));
+  if (!layers.length || !parts.every((s) => s instanceof PDFRawStream)) return;
+  let text;
+  try { text = parts.map((s) => toText(decodePDFRawStream(s).decode())).join('\n'); } catch { return; }
+  const cut = [], rest = text.replace(new RegExp(`/OC\\s*(?:${layers.join('|')})\\s+BDC\\s[^]*?\\sEMC(?=\\s|$)`, 'g'), (m) => { cut.push(m); return ''; });
+  if (!cut.length) return;
+  node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(Uint8Array.from(rest, (c) => c.charCodeAt(0)))));
+  const drawn = (s) => new Set([...s.matchAll(/\/([^\s/]+)\s+Do\b/g)].map((m) => m[1])), still = drawn(rest);
+  for (const n of drawn(cut.join('\n'))) if (!still.has(n)) dict('XObject')?.delete(PDFName.of(n));
+}
+
 /** Overlay ohne bearbeitbare Daten: gehört ab jetzt fest zur Seite und nicht mehr zur eigenen Ebene */
 function keepOverlay(ctx, ref, s) {
   const ops = s instanceof PDFRawStream ? new TextDecoder('latin1').decode(decodePDFRawStream(s).decode()) : '';
   if (ops.includes('/OC /InkoraOC BDC')) ctx.assign(ref, ctx.flateStream(ops.replace('/OC /InkoraOC BDC', '/Inkora BMC')));
   else s.dict.delete(MARK);
-}
-
-function removeOldAttachment(pdfDoc) {
-  const ctx = pdfDoc.context;
-  const names = pdfDoc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
-  const ef = names?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
-  const arr = ef?.lookupMaybe(PDFName.of('Names'), PDFArray);
-  if (!arr) return;
-  for (let i = arr.size() - 2; i >= 0; i -= 2) {
-    const n = arr.lookup(i);
-    const s = n?.decodeText?.() ?? n?.asString?.();
-    { // alle Anhänge entfernen – sie werden aus doc.attachments neu geschrieben
-      const specRef = arr.get(i + 1);
-      const spec = ctx.lookup(specRef);
-      const efRef = spec instanceof PDFDict ? spec.lookupMaybe(PDFName.of('EF'), PDFDict)?.get(PDFName.of('F')) : null;
-      if (efRef instanceof PDFRef) ctx.delete(efRef);
-      if (specRef instanceof PDFRef) ctx.delete(specRef);
-      arr.remove(i + 1);
-      arr.remove(i);
-    }
-  }
 }
 
 function getOrCreateOcg(pdfDoc) {
@@ -190,9 +191,13 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   const pdfDoc = doc.bytes
     ? await PDFDocument.load(doc.bytes, { ignoreEncryption: true, updateMetadata: false })
     : await PDFDocument.create();
+  if (pdfDoc.isEncrypted) throw new Error(PROTECTED); // pdf-lib kann nicht entschlüsseln und würde Unlesbares schreiben
   const ctx = pdfDoc.context;
   const pages = doc.pages.map(fittedPage);
   const srcPages = doc.bytes ? pdfDoc.getPages() : [];
+  // pdf-lib und die Anzeige (PDF.js) lesen beschädigte Dateien manchmal verschieden: dann lägen die Anmerkungen auf anderen Seiten
+  if (doc.bytes && srcPages.length !== doc.sources.get('main').pdf.numPages) throw new Error('Diese PDF ist beschädigt. Inkora kann sie anzeigen, aber nicht zuverlässig speichern.');
+  let nr = numberPages(pdfDoc);
   // Erst alle alten Overlays entfernen (Ressourcen können zwischen Seiten geteilt sein)
   for (const sp of srcPages) stripOldOverlay(pdfDoc, sp, doc.sources.get('main')?.own);
 
@@ -215,6 +220,8 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
   // Seiten aus weiteren eingefügten PDFs übernehmen
   for (const [s, idxs] of foreign) {
     const other = await PDFDocument.load(doc.sources.get(s).bytes, { ignoreEncryption: true, updateMetadata: false });
+    if (other.isEncrypted) throw new Error(PROTECTED);
+    nr = numberPages(other, nr);
     for (const op of other.getPages()) stripOldOverlay(other, op, doc.sources.get(s).own);
     const cp = await pdfDoc.copyPages(other, idxs.map((i) => doc.pages[i].index));
     idxs.forEach((i, k) => copies.set(i, cp[k]));
@@ -308,7 +315,7 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
     Contents.push(ctx.register(post));
   }
 
-  removeOldAttachment(pdfDoc);
+  removeAttachments(pdfDoc);
   for (const at of doc.attachments || []) {
     await pdfDoc.attach(at.data, at.name, { modificationDate: new Date() });
   }
@@ -326,8 +333,10 @@ export async function buildPdf(doc, { flatten = false, scale = 3, progress, over
       modificationDate: new Date(),
     });
   }
+  await safeAttachmentNames(pdfDoc);
   pdfDoc.setModificationDate(new Date());
   pdfDoc.setProducer('Inkora');
+  await sweep(pdfDoc);
   return pdfDoc.save({ useObjectStreams: true });
 }
 

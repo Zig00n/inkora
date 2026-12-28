@@ -35,10 +35,7 @@ export async function saveTextAs(defaultName, text, ext = 'json', label = 'Inkor
 /** Öffnet PDF-Dateien. Liefert [{name, path, bytes}]; lazy: ohne bytes (liest später openFile); dir: Startordner */
 export async function pickPdfs(lazy = false, dir) {
   if (isTauri) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    let sel = await open({ multiple: true, defaultPath: dir || undefined, filters: [{ name: t('PDF-Dokumente'), extensions: ['pdf'] }] });
-    if (!sel) return [];
-    if (!Array.isArray(sel)) sel = [sel];
+    const sel = await invoke('pick_open', { dir: dir || null, filter: t('PDF-Dokumente') });
     return Promise.all(sel.map(async (path) => ({ name: baseName(path), path, bytes: lazy ? null : await readFile(path) })));
   }
   const files = await pickViaInput('application/pdf', true);
@@ -57,28 +54,31 @@ export async function pickImageDataUrl() {
 
 /** Ordner wählen (Einstellungen: fester Startordner). null = abgebrochen */
 export async function pickFolder(dir) {
-  if (!isTauri) return null;
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  return open({ directory: true, defaultPath: dir || undefined });
+  return isTauri ? invoke('pick_folder', { dir: dir || null }) : null;
 }
+
+/** Der Rust-Kern liest und schreibt nur Dateien, die der Nutzer selbst gewählt hat (Dialog, Doppelklick) */
+export const NOT_ALLOWED = 'nicht freigegeben';
+/** Einmalig nach dem Update: „Zuletzt geöffnet“ freigeben. Vor dem Öffnen der ersten Datei aufrufen */
+export async function importRecent(paths) { if (isTauri) await invoke('import_recent', { paths }).catch(() => {}); }
 
 export async function readFile(path) {
   const buf = await invoke('read_file', { path });
   return new Uint8Array(buf);
 }
 
-export async function writeFile(path, bytes) {
-  await invoke('write_file', bytes, { headers: { 'x-path': encodeURIComponent(path) } });
+/** foreign: Inhalt stammt aus einer PDF (Anhang) – das System warnt dann vor dem Öffnen wie bei einem Download */
+export async function writeFile(path, bytes, foreign = false) {
+  await invoke('write_file', bytes, { headers: { 'x-path': encodeURIComponent(path), ...(foreign ? { 'x-foreign': '1' } : {}) } });
 }
 
 /** Fragt Speicherort ab (dir: Startordner). Browser: null (dann wird heruntergeladen). */
 export async function pickSavePath(defaultName, ext = 'pdf', label = 'PDF-Dokument', dir) {
   if (!isTauri) return 'download:' + defaultName;
-  const { save } = await import('@tauri-apps/plugin-dialog');
-  return save({ defaultPath: dir ? dir.replace(/[\\/]+$/, '') + (dir.includes('\\') ? '\\' : '/') + defaultName : defaultName, filters: [{ name: t(label), extensions: [ext] }] });
+  return invoke('pick_save', { dir: dir || null, name: defaultName, filter: t(label), ext });
 }
 
-export async function saveBytes(path, bytes) {
+export async function saveBytes(path, bytes, foreign = false) {
   if (path.startsWith('download:')) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: /\.pdf$/i.test(path) ? 'application/pdf' : 'application/octet-stream' }));
@@ -87,7 +87,7 @@ export async function saveBytes(path, bytes) {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     return;
   }
-  await writeFile(path, bytes);
+  await writeFile(path, bytes, foreign);
 }
 
 export async function startupFiles() {

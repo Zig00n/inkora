@@ -67,7 +67,7 @@ if (exists) { // erneuter Aufruf nach Abbruch: Windows ist schon online, nur Mac
 }
 
 // 2. Mac- und Linux-Build von GitHub abwarten, holen und hier signieren (der Schlüssel verlässt den PC nicht)
-const sign = (f) => execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'sign', '-f', path.join(os.homedir(), '.inkora-keys', 'updater.key'), '-p', '', f], { stdio: 'ignore' });
+const sign = (f) => execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'sign', '-f', path.join(os.homedir(), '.inkora-keys', 'updater.key'), '-p', '', '--app-version', version, f], { stdio: 'ignore' });
 const findRun = async (workflow) => {
   for (let i = 0; i < 150; i++) { // bis 10 Min.: GitHub-Läufe stehen manchmal lange in der Warteschlange
     const id = run('gh', 'run', 'list', '--repo', repo, '--workflow', workflow, '--branch', tag, '--commit', sha, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""');

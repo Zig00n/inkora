@@ -86,4 +86,19 @@ test('App: Textfeld wie gewohnt bearbeiten', async () => {
   a.undo(); gleich(annot().html, 'Text'); a.redo();
 });
 
+test('App: geschützte PDF ansehen, klarer Hinweis statt kaputter Datei', async () => {
+  const a = await app(), w = rahmen.contentWindow, root = w.document.getElementById('toast-root'), HINWEIS = /geschützt.*nicht speichern/;
+  root.replaceChildren();
+  await a.openFile({ name: 'geschuetzt.pdf', path: null, bytes: new Uint8Array(await (await fetch(new URL('./geschuetzt.pdf', import.meta.url))).arrayBuffer()) });
+  gleich([a.doc.name, root.children.length], ['geschuetzt.pdf', 1]);
+  wahr(HINWEIS.test(root.textContent), 'beim Öffnen: ' + root.textContent);
+  a.doc.markDirty(true);
+  for (const flach of [false, true]) {
+    root.replaceChildren();
+    gleich(await a.save(a.doc, false, flach), false);
+    wahr(HINWEIS.test(root.textContent) && !/fehlgeschlagen/.test(root.textContent), 'beim Speichern: ' + root.textContent);
+  }
+  a.doc.markDirty(false);
+});
+
 export const rahmenZu = () => { rahmen?.remove(); rahmen = null; };

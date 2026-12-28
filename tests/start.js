@@ -1,5 +1,6 @@
 import { tests } from './pruef.js';
 import './sicherheit.test.js';
+import './speichern.test.js';
 import './app.test.js';
 
 const nur = new URLSearchParams(location.search).get('nur');
